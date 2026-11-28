@@ -306,3 +306,12 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   with separate bull, bear, risk and summary stages and an Open saved result action.
 - Validation: 90 backend/HTTP and 28 Chromium tests passed, including opening a
   running review directly, leaving it, reopening from Home and reloading the result.
+
+### Review readability during the real session (item 9)
+- [x] Replace the unbroken review with a takeaway, three reviewer cards and
+  expandable evidence, disagreements and missing information. Use reading-width
+  paragraphs, interface typography and claim labels. Keep the saved report intact.
+- [x] PDF citations retain their page links. Saved-fact citations open the frozen
+  evidence instead of pointing at a nonexistent heading in the review.
+- The existing calculated trade check is still available when a review proposes
+  a trade. A richer before/after presentation and inline decisions remain open.

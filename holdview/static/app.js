@@ -8,6 +8,7 @@ import { setupAgentUI } from "./agents-ui.js";
 import { balanceViews } from "./balances-ui.js";
 import { workspaceViews } from "./workspace-views.js";
 import { setupFilesUI } from "./files-ui.js";
+import { reviewView } from "./review-ui.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) =>
@@ -354,7 +355,13 @@ async function loadTickerTab() {
     const review = state.data.reviews.find(
       (r) => r.kind === "review" && r.ticker === state.ticker,
     );
-    target.innerHTML = `<div class="card"><div class="card-header"><div><h2>Decision summary · ${esc(state.ticker)}</h2><p class="card-subtitle">${review ? "Sources attached · inspect original evidence" : "Run independent bull, bear and risk passes from the same frozen facts."}</p></div>${button(review ? "Run new review" : "Run review", "review", `data-symbol="${state.ticker}"`, true)}</div>${review?.proposal ? button("Check proposed trade", "review-proposal", `data-symbol="${state.ticker}"`) : ""}${review ? `<div class="markdown">${markdown(review.body)}</div><details class="metadata"><summary>Evidence and agent provenance</summary><pre>${esc(JSON.stringify({ ...review, body: undefined }, null, 2))}</pre></details>` : '<p class="muted">No review yet. Your selected agents run only when you start a review.</p>'}</div>`;
+    target.innerHTML = reviewView({
+      review,
+      ticker: state.ticker,
+      markdown,
+      esc,
+      button,
+    });
     const past = state.data.journal.filter((j) => j.ticker === state.ticker);
     if (past.length)
       target.innerHTML += `<div class="card"><h2>Past decisions and what happened</h2>${past.map(journalCard).join("")}</div>`;

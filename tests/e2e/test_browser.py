@@ -803,6 +803,58 @@ def test_account_balances_categories_and_clickable_allocations(browser_page,app)
     assert page.get_by_label('Balance account',exact=True).bounding_box()['width'] < 390
 
 
+def test_review_is_scannable_without_losing_evidence_or_reviewer_detail(browser_page,app):
+    from holdview.store import markdown_record,now
+    page=browser_page
+    store=app['store']
+    source=store.rows('research/index.csv')[0]
+    evidence='reviews/evidence-synthetic.md'
+    store.write(evidence,'# Frozen fact pack\n\nSynthetic saved facts.')
+    body=('> Investment policy is unknown or incomplete; portfolio fit cannot be assessed against your preferences.\n\n'
+          '## Decision summary\n\n[Inference] Wait for the next results before deciding whether to add.\n\n'
+          '[Fact] This position summary was saved with the review.\n\n'
+          '### Shared conclusions\n\n'
+          '| Observation | Source |\n| --- | --- |\n'
+          '| Customer demand grew. | [Research page](<'+source['path']+'#page=2>) |\n\n'
+          '### Disagreements\n\n[Analyst opinion] Demand may not turn into cash as quickly as expected.\n\n'
+          '### Missing evidence\n\nThe timing of customer payments is not known.\n\n'
+          '### Decisions for you\n\nDecide how much uncertainty you are willing to accept.\n\n'
+          '## Independent agent passes\n\n'
+          '### Bull\n\n## Position\n\n[Inference] Growing demand supports the business.\n\n'
+          '## Evidence\n\nBull supporting detail must remain available.\n\n'
+          '### Bear\n\n## Position\n\n[Inference] High spending could outpace cash receipts.\n\n'
+          '### Risk\n\n## Position\n\n[Inference] Your time horizon is needed to judge portfolio fit.\n')
+    path='reviews/review-NVDA-scannable.md'
+    store.write(path,markdown_record({'kind':'review','ticker':'NVDA','created':now(),'evidence':evidence,'attachments':[source]},body))
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    page.reload()
+    review=page.locator('.review-view')
+    expect(review.get_by_role('heading',name='NVDA review',exact=True)).to_be_visible()
+    expect(review.get_by_role('heading',name='Decision summary',exact=True)).to_have_count(0)
+    expect(review.locator('.review-policy-note')).to_contain_text('Your investing goals aren’t set yet')
+    expect(review.locator('.review-takeaway')).to_contain_text('Wait for the next results')
+    expect(review.locator('.review-takeaway .claim-inference')).to_have_text('Inference')
+    expect(review.locator('.review-perspective')).to_have_count(3)
+    expect(review.get_by_text('Bull supporting detail must remain available.')).to_be_hidden()
+    review.get_by_text('Read full bull analysis',exact=True).click()
+    expect(review.get_by_text('Bull supporting detail must remain available.')).to_be_visible()
+    review.get_by_text('Read full bull analysis',exact=True).click()
+    expect(review.get_by_role('link',name='Research page',exact=True)).to_be_hidden()
+    review.get_by_text('What the reviewers agree on',exact=True).click()
+    expect(review.get_by_role('table')).to_be_visible()
+    review.get_by_role('link',name='Research page',exact=True).click()
+    expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
+    expect(page.locator('#pdfCanvas')).to_be_visible(timeout=15000)
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    page.reload()
+    page.set_viewport_size({'width':390,'height':844})
+    expect(review.locator('.review-takeaway')).to_be_visible()
+    assert review.evaluate('(el) => el.scrollWidth <= el.clientWidth')
+    review.get_by_role('button',name='Saved facts',exact=True).click()
+    expect(page.locator('#mainContent')).to_contain_text('Synthetic saved facts')
+    assert next(r for r in store.records('reviews') if r['path']==path)['body']==body
+
+
 def test_review_pdf_citation_opens_named_source_at_the_cited_page(browser_page,app):
     import io
     from pypdf import PdfWriter

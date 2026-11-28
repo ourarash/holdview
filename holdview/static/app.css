@@ -2242,6 +2242,131 @@ th {
 .metadata pre {
   white-space: pre-wrap;
 }
+.review-view .markdown {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.review-view .markdown > :first-child {
+  margin-top: 0;
+}
+.review-view .markdown > :last-child {
+  margin-bottom: 0;
+}
+.review-view .markdown p,
+.review-view .markdown li {
+  max-width: 76ch;
+}
+.review-view .markdown table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.review-view .markdown h2 {
+  font-size: 18px;
+}
+.review-policy-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  margin-bottom: 22px;
+}
+.review-takeaway {
+  border-left: 3px solid var(--primary);
+  padding: 2px 18px;
+  margin: 24px 0 28px;
+}
+.review-takeaway h3,
+.review-section-label {
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+.review-takeaway .markdown {
+  font-size: 16px;
+}
+.review-perspectives {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.review-perspective {
+  min-width: 0;
+  padding: 18px;
+  background: var(--surface-note);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.review-perspective h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.review-role-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin: 4px 0 15px;
+}
+.review-perspective .markdown {
+  font-size: 13px;
+}
+.review-perspective details {
+  margin-top: 16px;
+}
+.review-perspective:has(details[open]) {
+  grid-column: 1 / -1;
+}
+.review-view summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.review-view details > .markdown {
+  padding-top: 16px;
+}
+.review-section {
+  padding: 17px 0;
+  border-top: 1px solid var(--border);
+}
+.review-section > summary {
+  font-size: 14px;
+}
+.review-sources {
+  margin-top: 20px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.review-sources > p {
+  font-size: 11px;
+  color: var(--text-muted);
+  max-width: 85ch;
+}
+.review-sources > details {
+  margin-top: 16px;
+}
+.claim-pill {
+  display: inline-block;
+  vertical-align: 1px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font: 500 10px/1.6 var(--font-ui);
+  background: var(--surface-muted);
+  color: var(--text-soft);
+}
+.claim-fact {
+  background: var(--surface-info);
+  color: var(--text-info, var(--text-main));
+}
+.claim-opinion {
+  background: var(--surface-warn);
+  color: var(--text-warning);
+}
+@media (max-width: 1050px) {
+  .review-perspectives {
+    grid-template-columns: 1fr;
+  }
+}
 .workspace-title {
   display: flex;
   align-items: center;

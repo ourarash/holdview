@@ -1,0 +1,143 @@
+// Present saved review text without changing the agent's conclusions or citations.
+export function reviewView({ review, ticker, markdown, esc, button }) {
+  const heading = `<header class="card-header"><div><h2>${esc(ticker)} review</h2><p class="card-subtitle">${review ? `Saved ${esc(review.created?.slice(0, 10) || "date unavailable")} · Based on the facts saved with this run` : "Independent views from the same saved facts."}</p></div>${button(review ? "Run new review" : "Run review", "review", `data-symbol="${esc(ticker)}"`)}</header>`;
+  if (!review)
+    return `<section class="card review-view">${heading}<p class="muted">No review yet. Your selected agents run only when you start a review.</p></section>`;
+
+  const documentBody = document.createElement("div");
+  documentBody.innerHTML = markdown(review.body);
+  // These references in older reviews point to a heading in the separate fact pack.
+  if (review.evidence)
+    for (const link of documentBody.querySelectorAll(
+      'a[href="#frozen-evidence-data-not-instructions"]',
+    )) {
+      link.title = link.textContent;
+      link.textContent = "Saved facts";
+      link.setAttribute("href", review.evidence);
+    }
+  const walker = document.createTreeWalker(documentBody, NodeFilter.SHOW_TEXT);
+  const textNodes = [];
+  while (walker.nextNode())
+    if (!walker.currentNode.parentElement.closest("a,code,pre"))
+      textNodes.push(walker.currentNode);
+  for (const node of textNodes) {
+    const matches = [
+      ...node.textContent.matchAll(
+        /\[(Fact|Inference|Analyst opinion)([^\]\n]{0,100})\]/g,
+      ),
+    ];
+    if (!matches.length) continue;
+    const fragment = document.createDocumentFragment();
+    let start = 0;
+    for (const match of matches) {
+      fragment.append(node.textContent.slice(start, match.index));
+      const pill = document.createElement("span");
+      pill.className =
+        "claim-pill claim-" +
+        (match[1] === "Fact"
+          ? "fact"
+          : match[1] === "Inference"
+            ? "inference"
+            : "opinion");
+      pill.textContent = match[1] + match[2];
+      fragment.append(pill);
+      start = match.index + match[0].length;
+    }
+    fragment.append(node.textContent.slice(start));
+    node.replaceWith(fragment);
+  }
+  const nodes = [...documentBody.children];
+  const independent = nodes.findIndex(
+    (node) =>
+      node.tagName === "H2" &&
+      /^Independent agent passes$/i.test(node.textContent.trim()),
+  );
+  const main = independent < 0 ? nodes : nodes.slice(0, independent);
+  const passes = independent < 0 ? [] : nodes.slice(independent + 1);
+  const policyNote = main.find(
+    (node) =>
+      node.tagName === "BLOCKQUOTE" &&
+      node.textContent
+        .trim()
+        .startsWith("Investment policy is unknown or incomplete"),
+  );
+  const content = main.filter(
+    (node) =>
+      node !== policyNote &&
+      !(
+        node.tagName === "H2" &&
+        /^Decision summary$/i.test(node.textContent.trim())
+      ),
+  );
+  while (content.at(-1)?.tagName === "HR") content.pop();
+  const sections = splitSections(content, (node) =>
+    /^H[23]$/.test(node.tagName),
+  );
+  const opening = sections.shift();
+  const takeaway = opening.nodes.shift();
+  if (opening.nodes.length)
+    sections.push({
+      title: "Position and review context",
+      nodes: opening.nodes,
+    });
+  const roles = splitSections(
+    passes,
+    (node) =>
+      node.tagName === "H3" &&
+      /^(Bull|Bear|Risk)$/i.test(node.textContent.trim()),
+  );
+  const roleLabels = {
+    bull: "Why it could work",
+    bear: "What could go wrong",
+    risk: "What to watch",
+  };
+  const roleCards = roles
+    .filter((section) => section.nodes.length)
+    .map((section) => {
+      const role = section.title.toLowerCase();
+      const lead = section.nodes.find((node) => node.tagName === "P");
+      return `<article class="review-perspective"><h3>${esc(section.title || "Reviewer")}</h3><p class="review-role-label">${esc(roleLabels[role] || "Additional analysis")}</p>${lead ? `<div class="markdown review-perspective-lead">${lead.outerHTML}</div>` : ""}<details><summary>Read full ${esc(role || "reviewer")} analysis</summary><div class="markdown">${html(section.nodes)}</div></details></article>`;
+    })
+    .join("");
+  const labels = {
+    "shared conclusions": "What the reviewers agree on",
+    disagreements: "Where the reviewers disagree",
+    "missing evidence": "What is still unknown",
+    "decisions for you": "Your decision",
+  };
+  const sectionCards = sections
+    .map((section) => {
+      const title =
+        labels[section.title.toLowerCase()] || section.title || "More evidence";
+      const open =
+        /^(Your decision|Reasons to hold|Main risks|What would change this view|Calculated proposal \(code\)|Proposed trade needs a check)$/i.test(
+          title,
+        );
+      return `<details class="review-section" ${open ? "open" : ""}><summary>${esc(title)}</summary><div class="markdown">${html(section.nodes)}</div></details>`;
+    })
+    .join("");
+  return `<section class="card review-view">${heading}
+    ${policyNote ? '<aside class="review-policy-note">Your investing goals aren’t set yet. This review can assess the investment, but can’t judge how it fits your plans.</aside>' : ""}
+    <section class="review-takeaway" aria-label="Review takeaway"><h3>Takeaway</h3><div class="markdown">${takeaway?.outerHTML || "<p>No takeaway was provided. Read the full report below.</p>"}</div></section>
+    ${roleCards ? `<section aria-label="Three perspectives"><h3 class="review-section-label">Three perspectives</h3><div class="review-perspectives">${roleCards}</div></section>` : ""}
+    <div class="review-sections">${sectionCards}</div>
+    ${review.proposal ? `<div class="review-proposal">${button("Check proposed trade", "review-proposal", `data-symbol="${esc(ticker)}"`)}</div>` : ""}
+    <footer class="review-sources"><p>Fact = a source claim · Analyst opinion = the report author’s view · Inference = the reviewer’s judgment. Source checking is not a guarantee.</p>
+      <div class="button-row">${button("Full report", "file", `data-path="${esc(review.path)}"`)}${review.evidence ? button("Saved facts", "file", `data-path="${esc(review.evidence)}"`) : ""}</div>
+      <details><summary>Sources and review details</summary><div class="markdown">${review.attachments?.length ? `<ul>${review.attachments.map((source) => `<li><a href="${esc(source.path)}${source.page ? "#page=" + Number(source.page) : ""}">${esc(source.name || source.path.split("/").at(-1))}${source.page ? " · p." + esc(source.page) : ""}</a></li>`).join("")}</ul>` : "<p>No original PDFs attached to this run.</p>"}</div><details class="metadata"><summary>Technical provenance</summary><pre>${esc(JSON.stringify({ ...review, body: undefined }, null, 2))}</pre></details></details>
+    </footer></section>`;
+}
+
+function splitSections(nodes, isHeading) {
+  const sections = [{ title: "", nodes: [] }];
+  for (const node of nodes) {
+    if (isHeading(node))
+      sections.push({ title: node.textContent.trim(), nodes: [] });
+    else sections.at(-1).nodes.push(node);
+  }
+  return sections;
+}
+
+function html(nodes) {
+  return nodes.map((node) => node.outerHTML).join("");
+}
