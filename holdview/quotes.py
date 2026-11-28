@@ -5,7 +5,8 @@ from decimal import Decimal, InvalidOperation
 
 def latest_quote(store, ticker, fallback=None):
     candidates = []
-    bases = [f"prices/{ticker}"]
+    from .price_cache import active_base
+    bases = [active_base(store, ticker)]
     for interval in ("1m", "5m", "15m", "1h"):
         bases.append(f"prices/cache/yahoo/{interval}/{ticker}")
     for base in bases:

@@ -13,7 +13,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .imports import import_csv, SCHEMAS
+from .imports import parse_csv, SCHEMAS
+from .price_cache import active_base, active_rows, activate
 from .store import csv_text, digest, now
 
 
@@ -178,18 +179,16 @@ def refresh_prices(store, ticker, source, *, use_cache=False, interval="1d"):
         raise ValueError("Choose yahoo, tiingo or fmp; local CSVs are imported directly")
     adjustment = {"yahoo": "Yahoo OHLC restored to nominal historical prices using reported splits; adjusted close includes splits/dividends when supplied",
                   "tiingo": "split and dividend adjusted close", "fmp": "provider adjusted close when supplied; raw OHLC"}[source]
-    result = import_csv(store, {"kind": "prices", "ticker": ticker, "content": csv_text(rows, SCHEMAS["prices"]), "source": source,
-                               "adjustment": adjustment, "replace_history": source == "yahoo", "source_details": details})
-    # An unchanged response is still a successful freshness check. Keep that
-    # timestamp current without creating duplicate exports or re-fetching on render.
-    if source == "yahoo" and result.get("duplicate"):
-        with store.lock:
-            metadata = [{"source": source, "fetched": now(), "adjustment": adjustment, **details}]
-            store.put_rows(f"prices/cache/yahoo/{ticker}-source.csv", metadata)
-            active = store.rows(f"prices/{ticker}-source.csv")
-            if active and active[0]["source"] == "yahoo":
-                store.put_rows(f"prices/{ticker}-source.csv", metadata)
-    return result
+    # Provider responses are caches, not user exports. Validate before replacing
+    # anything, then update the selected-history pointer under the store lock.
+    rows = parse_csv("prices", csv_text(rows, SCHEMAS["prices"]))
+    cache = price_cache_base(ticker, source)
+    metadata = [{"source": source, "fetched": now(), "adjustment": adjustment, **details}]
+    with store.lock:
+        store.put_rows(cache + ".csv", rows, SCHEMAS["prices"])
+        store.put_rows(cache + "-source.csv", metadata)
+        activate(store, ticker, source)
+    return {"rows": len(rows), "ticker": ticker, "interval": interval}
 
 
 def refresh_many(store, tickers=None, use_cache=False):
@@ -289,7 +288,7 @@ def adjusted_chart_rows(rows):
 
 
 def prices_for_chart(store, ticker, source="", interval="1d"):
-    base = price_cache_base(ticker, source, interval)
+    base = price_cache_base(ticker, source, interval) if source else active_base(store, ticker)
     metadata = store.rows(base + "-source.csv")
     rows, adjusted = adjusted_chart_rows(store.rows(base + ".csv"))
     note = "OHLC adjusted for splits/dividends using the provider's adjusted close; volume as supplied." if adjusted else "Unadjusted OHLC: adjustment data is incomplete; splits/dividends may affect this chart."
@@ -315,7 +314,7 @@ def prices_for_chart(store, ticker, source="", interval="1d"):
 def event_study(store, ticker, events):
     if not events or len(events) > 500:
         raise ValueError("Confirm between 1 and 500 sourced events")
-    price_data = {t: sorted(store.rows(f"prices/{t}.csv"), key=lambda r: r["date"]) for t in {ticker, "SPY"}}
+    price_data = {t: sorted(active_rows(store, t), key=lambda r: r["date"]) for t in {ticker, "SPY"}}
     if any(not rows for rows in price_data.values()):
         raise ValueError("This needs cached OHLC price history for the ticker and SPY")
     results, windows = [], []
@@ -376,7 +375,7 @@ def decision_scorecard(store):
         month = (day.month - 1 + months) % 12 + 1
         return day.replace(year=year, month=month, day=min(day.day, monthrange(year, month)[1]))
     def growth(symbol, baseline_date, baseline_price, end):
-        rows = store.rows(f"prices/{symbol}.csv")
+        rows = active_rows(store, symbol)
         start = next((r for r in rows if r['date'] == baseline_date), None)
         finish = next((r for r in rows if r['date'] >= end.isoformat()), None)
         if not start or not finish or not start['adjusted_close'] or not finish['adjusted_close']:
@@ -413,7 +412,7 @@ def decision_scorecard(store):
                         if fill['date'] > target.isoformat():
                             continue
                         change = growth(entry['ticker'], fill['date'], fill['price'], target)
-                        spy_rows = store.rows('prices/SPY.csv')
+                        spy_rows = active_rows(store, 'SPY')
                         baseline = next((r for r in spy_rows if r['date'] == fill['date']), None)
                         alternative = growth('SPY', fill['date'], baseline['close'], target) if baseline else None
                         if change is None or alternative is None:
@@ -447,14 +446,14 @@ def portfolio_what_if(store, start, end, cap_largest_pct=None):
         if holding['asset_type'] in {'cash','money_market'}:
             values.append({'ticker':holding['ticker'], 'weight':holding['weight_total'], 'return_pct':0})
             continue
-        prices = store.rows(f"prices/{holding['ticker']}.csv")
+        prices = active_rows(store, holding['ticker'])
         first = next((r for r in prices if r['date'] >= start), None)
         last = next((r for r in reversed(prices) if r['date'] <= end), None)
         if not first or not last or first['date'] >= last['date'] or not first['adjusted_close'] or not last['adjusted_close']:
             skipped.append(holding['ticker']); continue
         values.append({'ticker':holding['ticker'], 'weight':holding['weight_total'], 'return_pct':(float(last['adjusted_close'])/float(first['adjusted_close'])-1)*100})
     total_return = sum(r['weight']/100*r['return_pct'] for r in values) if not skipped and p['values_complete'] else None
-    spy = store.rows('prices/SPY.csv')
+    spy = active_rows(store, 'SPY')
     first = next((r for r in spy if r['date'] >= start), None)
     last = next((r for r in reversed(spy) if r['date'] <= end), None)
     benchmark = (float(last['adjusted_close'])/float(first['adjusted_close'])-1)*100 if first and last and first['adjusted_close'] and last['adjusted_close'] else None

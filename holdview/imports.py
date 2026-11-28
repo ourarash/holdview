@@ -184,6 +184,8 @@ def import_csv(store, data):
             store.put_rows(cache + "-source.csv", source_meta)
             store.put_rows(f"prices/{ticker}.csv", merged, SCHEMAS["prices"])
             store.put_rows(f"prices/{ticker}-source.csv", source_meta)
+            from .price_cache import activate
+            activate(store, ticker, "")
             snapshot_id = ""
         else:
             snap = store.snapshot()

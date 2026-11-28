@@ -23,7 +23,7 @@ def test_yahoo_without_keys_normalizes_exchange_days_and_keeps_missing_adjustmen
     assert rows[1]['adjusted_close']==''
     assert 'range=5y' in calls[0][0] and 'NVDA?' in calls[0][0]
     assert calls[0][1]['User-Agent']
-    assert store.rows('prices/NVDA-source.csv')[0]['currency']=='USD'
+    assert store.rows('prices/cache/yahoo/NVDA-source.csv')[0]['currency']=='USD'
     assert market.refresh_prices(store,'NVDA','yahoo',use_cache=True)['cached']
     assert len(calls)==1
     market.refresh_prices(store,'NVDA','yahoo')
@@ -31,15 +31,17 @@ def test_yahoo_without_keys_normalizes_exchange_days_and_keeps_missing_adjustmen
     assert market.refresh_prices(store,'NVDA','yahoo',use_cache=True)['cached']
     assert len(calls)==2
     assert not store.rows('snapshots/index.csv')
+    assert not list(store.path('exports').glob('*.csv'))
+    assert not store.path('prices/NVDA.csv').exists()
 
 
 def test_yahoo_errors_preserve_cached_prices_and_report_unknown_symbols(store,monkeypatch):
     monkeypatch.setattr(market,'fetch_json',lambda *args:chart_payload())
     market.refresh_prices(store,'NVDA','yahoo')
-    before=store.path('prices/NVDA.csv').read_bytes()
+    before=store.path('prices/cache/yahoo/NVDA.csv').read_bytes()
     monkeypatch.setattr(market,'fetch_json',lambda *args:{'chart':{'error':{'description':'No such ticker'},'result':None}})
     with pytest.raises(ValueError,match='No such ticker'):market.refresh_prices(store,'NVDA','yahoo')
-    assert store.path('prices/NVDA.csv').read_bytes()==before
+    assert store.path('prices/cache/yahoo/NVDA.csv').read_bytes()==before
     with pytest.raises(ValueError,match='Invalid ticker'):market.refresh_prices(store,'../NVDA','yahoo')
 
 
@@ -66,7 +68,7 @@ def test_yahoo_reconstructs_nominal_prices_for_pre_split_execution_baselines(sto
     assert float(rows[1]['close'])==112
     plotted,adjusted=market.adjusted_chart_rows(rows)
     assert adjusted and float(plotted[0]['open'])==pytest.approx(100)
-    assert store.rows('prices/NVDA-source.csv')[0]['ohlc_basis']=='nominal-v1'
+    assert store.rows('prices/cache/yahoo/NVDA-source.csv')[0]['ohlc_basis']=='nominal-v1'
 
 
 @pytest.mark.parametrize('interval,period',[('1m','5d'),('5m','1mo'),('15m','1mo'),('1h','1y')])
@@ -101,7 +103,7 @@ def test_weekly_monthly_aggregate_adjusted_daily_ohlcv_without_split_cliffs(stor
           dict(date='2024-01-30',open='100',high='120',low='95',close='110',volume='200',adjusted_close='110'),
           dict(date='2024-02-01',open='110',high='115',low='105',close='112',volume='300',adjusted_close='112')]
     import_csv(store,{'kind':'prices','ticker':'NVDA','source':'yahoo','content':csv_text(rows,SCHEMAS['prices'])})
-    original=store.path('prices/NVDA.csv').read_bytes()
+    original=store.path('prices/cache/yahoo/NVDA.csv').read_bytes()
     weekly=market.prices_for_chart(store,'NVDA','yahoo','1wk')
     assert len(weekly['rows'])==1
     bar=weekly['rows'][0]
@@ -110,7 +112,7 @@ def test_weekly_monthly_aggregate_adjusted_daily_ohlcv_without_split_cliffs(stor
     assert len(monthly['rows'])==2
     assert float(monthly['rows'][0]['close'])==110
     assert float(monthly['rows'][0]['volume'])==300
-    assert store.path('prices/NVDA.csv').read_bytes()==original
+    assert store.path('prices/cache/yahoo/NVDA.csv').read_bytes()==original
     with pytest.raises(ValueError,match='supported candle interval'):market.price_cache_base('NVDA','yahoo','bogus')
     with pytest.raises(ValueError,match='use Yahoo Finance'):market.price_cache_base('NVDA','tiingo','1h')
 

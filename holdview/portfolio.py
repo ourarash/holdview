@@ -246,7 +246,8 @@ def portfolio(store, today=None, *, raw=False):
         if quote.get("price") is not None:
             current_price = number(quote["price"])
         if journal and journal.get("price") and current_price:
-            history = store.rows(f"prices/{ticker}.csv")
+            from .price_cache import active_rows
+            history = active_rows(store, ticker)
             start = next((r for r in history if r["date"] == journal.get("price_as_of")), None)
             finish = next((r for r in reversed(history) if r["date"] <= quote.get("as_of", "")), None)
             if start and finish and start.get("adjusted_close") and finish.get("adjusted_close"):
