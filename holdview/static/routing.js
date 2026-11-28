@@ -31,7 +31,13 @@ export function setupRouting({
       if (route.view === "file" && route.path) await openFile(route.path);
       else if (route.view === "job" && route.id) await openJob(route.id);
       else if (route.view === "pdf" && route.path)
-        await openPdf(route.path, Number(route.page) || 1);
+        await openPdf(
+          route.path,
+          Number(route.page) || 1,
+          route.citation || route.quote
+            ? { quote: route.quote || "", context: route.context || "" }
+            : null,
+        );
       else if (
         route.view === "ticker" &&
         /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(route.ticker || "")

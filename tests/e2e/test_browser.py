@@ -175,6 +175,73 @@ def test_simple_decision_requires_a_choice_and_keeps_selected_review_and_optiona
     assert saved['recheck'] == (date.today() + timedelta(days=28)).isoformat()
 
 
+def test_pdf_citation_highlights_exact_text_and_survives_zoom_and_reload(browser_page, app):
+    from urllib.parse import quote
+    from holdview.store import markdown_record
+    page = browser_page
+    doc = app['api']('/api/state')['research'][0]
+    original = app['store'].path(doc['path']).read_bytes()
+    passage = 'sustained margin decline would challenge the demonstration thesis.'
+    source = quote(doc['path'], safe='/')
+    selected = 'reviews/review-NVDA-anchored.md'
+    body = f'## Decision summary\n\n[Fact] Synthetic risk statement. [Quoted passage]({source}#page=2&quote={quote(passage, safe="")}) · [Page only]({source}#page=2) · [Unmatched quote]({source}#page=2&quote=This%20sentence%20does%20not%20exist).'
+    app['store'].write(selected, markdown_record({'kind': 'review', 'ticker': 'NVDA', 'created': '2026-11-28T12:00:00Z'}, body))
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=review&review=' + quote(selected, safe=''))
+    page.reload()
+    page.get_by_role('link', name='Quoted passage', exact=True).click()
+    notice = page.locator('#pdfCitationNotice')
+    marks = page.locator('.pdf-quote-mark')
+    expect(notice).to_contain_text('Highlighted the exact quoted passage')
+    expect(marks).to_have_count(1)
+    before = marks.first.bounding_box()
+    page.get_by_label('PDF zoom', exact=True).select_option('75')
+    expect(marks).to_have_count(1)
+    page.wait_for_function('(width) => { const rect = document.querySelector(".pdf-quote-mark")?.getBoundingClientRect(); return rect && Math.abs(rect.width - width) > 1; }', arg=before['width'])
+    page.get_by_role('button', name='← Back', exact=True).click()
+    expect(page).to_have_url(re.compile('review=reviews%2Freview-NVDA-anchored.md'))
+    page.get_by_role('link', name='Quoted passage', exact=True).click()
+    page.reload()
+    expect(notice).to_contain_text('Highlighted the exact quoted passage')
+    expect(marks).to_have_count(1)
+    page.get_by_role('button', name='Clear highlight', exact=True).click()
+    expect(marks).to_have_count(0)
+    expect(notice).to_be_hidden()
+    assert 'quote=' not in page.url
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=review&review=' + quote(selected, safe=''))
+    page.get_by_role('link', name='Page only', exact=True).click()
+    expect(notice).to_contain_text('without an exact quote')
+    expect(notice).to_contain_text('From the review:')
+    expect(marks).to_have_count(0)
+    page.get_by_role('button', name='← Back', exact=True).click()
+    page.get_by_role('link', name='Unmatched quote', exact=True).click()
+    expect(notice).to_contain_text('could not be matched')
+    expect(marks).to_have_count(0)
+    page.get_by_role('button', name='‹ Prev', exact=True).click()
+    expect(notice).to_be_hidden()
+    assert app['store'].path(doc['path']).read_bytes() == original
+
+
+def test_pdf_quoted_passage_spanning_lines_reports_multiple_exact_matches(browser_page, app):
+    import io
+    from urllib.parse import quote
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import DecodedStreamObject, NameObject
+    from holdview.demo import sample_pdf
+    from holdview.research import upload_pdf
+    page = browser_page
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(sample_pdf())))
+    stream = DecodedStreamObject()
+    stream.set_data(b'BT /F1 12 Tf 60 710 Td (A sustained margin) Tj 0 -20 Td (decline would challenge the demonstration thesis.) Tj 0 -40 Td (A sustained margin) Tj 0 -20 Td (decline would challenge the demonstration thesis.) Tj ET')
+    writer.pages[1][NameObject('/Contents')] = writer._add_object(stream)
+    out = io.BytesIO(); writer.write(out)
+    doc = upload_pdf(app['store'], 'synthetic-wrapped-citation.pdf', out.getvalue())
+    passage = 'A sustained margin decline would challenge the demonstration thesis.'
+    page.goto(app['url'] + '/#view=pdf&page=2&path=' + quote(doc['path'], safe='') + '&quote=' + quote(passage, safe=''))
+    page.reload()
+    expect(page.locator('#pdfCitationNotice')).to_contain_text('Highlighted 2 exact matches')
+    assert page.locator('.pdf-quote-mark').count() >= 4
+
+
 def test_review_from_fake_cli_group_chat_and_policy_edit(browser_page,app):
     page=browser_page
     page.get_by_role('button',name=re.compile('^NVDA ')).first.click()

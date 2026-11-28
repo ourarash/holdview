@@ -410,3 +410,18 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   narrow-screen form, required action, optional price reminder, selected review,
   reload persistence and checked-lot proposal. The real ORCL form was inspected
   and closed without adding a journal entry.
+
+### PDF citation annotations
+- [x] PDF links can include an exact quoted passage. Highlight exact text on
+  the cited page, including passages across text items/lines and common PDF
+  ligatures. Recompute the overlay on zoom; retain the quote across reloads.
+- [x] Show explicit page-only and unmatched-quote notices. Never select a
+  guessed passage from a paraphrase; original PDF bytes remain unchanged.
+  Clear annotations on demand or when moving to another page. Back returns to
+  the selected review version. Future agent instructions request exact anchors.
+- Fixed PDF.js 6 text-layer font sizing and transforms, exposed by the zoom
+  test, so text selection and annotation geometry follow the rendered page.
+- Validation: 101 backend/HTTP and 38 Chromium tests passed. Coverage includes
+  zoom, reload, older page-only links, missing text, duplicate exact matches,
+  line wrapping and unchanged source bytes. A real ORCL filing passage matched
+  and highlighted on page 36. Older reviews keep their original page-only links.

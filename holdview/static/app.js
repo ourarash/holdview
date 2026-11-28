@@ -17,6 +17,7 @@ import {
   bindDecisionControls,
   baselineSummary,
 } from "./decision-form.js";
+import { highlightPdfQuote, citationNotice } from "./pdf-citations.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) =>
@@ -1014,17 +1015,33 @@ async function editFile(path) {
 function searchDialog() {
   researchTools.search();
 }
-async function openPdf(path, page = 1) {
+async function openPdf(path, page = 1, citation = null) {
   path = decodeURIComponent(path);
   const doc = state.data.research.find((d) => d.path === path);
   if (!doc) throw Error("Original PDF is not in the research library");
   if (state.view !== "pdf")
-    state.pdfBack = { view: state.view, ticker: state.ticker, tab: state.tab };
+    state.pdfBack = {
+      view: state.view,
+      ticker: state.ticker,
+      tab: state.tab,
+      reviewPath: state.reviewPath,
+    };
   state.view = "pdf";
   charts.stop();
   const opening = (state.pdfOpenSeq = (state.pdfOpenSeq || 0) + 1);
   const current = () => state.view === "pdf" && state.pdfOpenSeq === opening;
-  router.write({ view: "pdf", path, page });
+  state.pdfCitation = citation
+    ? { ...citation, page: Number(page) || 1 }
+    : null;
+  state.pdfCitationScroll = Boolean(citation?.quote);
+  router.write({
+    view: "pdf",
+    path,
+    page,
+    citation: citation ? "1" : "",
+    quote: citation?.quote,
+    context: citation?.context,
+  });
   state.selection = null;
   state.page = Number(page) || 1;
   state.zoom = "fit";
@@ -1046,7 +1063,7 @@ async function openPdf(path, page = 1) {
   state.pdfPages = result.pages;
   state.page = Math.max(1, Math.min(state.pdf.numPages, state.page));
   $("#mainContent").innerHTML =
-    `<div class="card-header" style="margin-bottom:14px"><div><div class="button-row">${button("← Back", "pdf-back")}<strong>${esc(doc.name)}</strong><span class="badge badge-neutral">${doc.pages} pages · original document</span></div><div class="button-row" style="margin-top:12px">${button("Focus view", "focus")}${button("+ Add page to agent", "pdf-attach-page")}${button("+ Add whole PDF", "pdf-attach-doc")}<a class="pill-btn" href="/api/file?path=${encodeURIComponent(path)}" target="_blank" rel="noopener">Open separately ↗</a></div></div></div><div class="pdf-toolbar">${button("‹ Prev", "pdf-prev")}<label>Page <input class="pdf-page-input" id="pdfPageInput" type="number" min="1" max="${doc.pages}" value="${state.page}" aria-label="PDF page"></label><span>/ ${doc.pages}</span>${button("Next ›", "pdf-next")}<span id="printedPageLabel" class="help"></span><div class="button-row pdf-tools-end"><input id="pdfSearch" placeholder="Find in whole PDF…" aria-label="Find in whole PDF"><select id="pdfZoom" aria-label="PDF zoom"><option value="fit">Fit width</option>${[75, 100, 125, 150, 200].map((x) => `<option value="${x}">${x}%</option>`).join("")}</select></div></div><div id="pdfSearchResults" class="pdf-search-results" hidden></div><div id="pdfStage" class="pdf-stage"><div id="pdfSheet" class="pdf-sheet"><canvas id="pdfCanvas"></canvas><div id="pdfTextLayer" class="textLayer"></div></div></div><div id="pdfSelection" class="selection-bar" hidden></div>`;
+    `<div class="card-header" style="margin-bottom:14px"><div><div class="button-row">${button("← Back", "pdf-back")}<strong>${esc(doc.name)}</strong><span class="badge badge-neutral">${doc.pages} pages · original document</span></div><div class="button-row" style="margin-top:12px">${button("Focus view", "focus")}${button("+ Add page to agent", "pdf-attach-page")}${button("+ Add whole PDF", "pdf-attach-doc")}<a class="pill-btn" href="/api/file?path=${encodeURIComponent(path)}" target="_blank" rel="noopener">Open separately ↗</a></div></div></div><div class="pdf-toolbar">${button("‹ Prev", "pdf-prev")}<label>Page <input class="pdf-page-input" id="pdfPageInput" type="number" min="1" max="${doc.pages}" value="${state.page}" aria-label="PDF page"></label><span>/ ${doc.pages}</span>${button("Next ›", "pdf-next")}<span id="printedPageLabel" class="help"></span><div class="button-row pdf-tools-end"><input id="pdfSearch" placeholder="Find in whole PDF…" aria-label="Find in whole PDF"><select id="pdfZoom" aria-label="PDF zoom"><option value="fit">Fit width</option>${[75, 100, 125, 150, 200].map((x) => `<option value="${x}">${x}%</option>`).join("")}</select></div></div><div id="pdfSearchResults" class="pdf-search-results" hidden></div><aside id="pdfCitationNotice" class="pdf-citation-notice" aria-label="Citation annotation" hidden></aside><div id="pdfStage" class="pdf-stage"><div id="pdfSheet" class="pdf-sheet"><canvas id="pdfCanvas"></canvas><div id="pdfQuoteOverlay" class="pdf-quote-overlay" aria-hidden="true"></div><div id="pdfTextLayer" class="textLayer"></div></div></div><div id="pdfSelection" class="selection-bar" hidden></div>`;
   $("#pdfPageInput").onchange = () =>
     changePdfPage(Number($("#pdfPageInput").value));
   $("#pdfZoom").onchange = () => {
@@ -1097,9 +1114,19 @@ async function changePdfPage(page) {
   if (!state.pdf) return;
   state.page = Math.max(1, Math.min(state.pdf.numPages, page));
   router.write(
-    { view: "pdf", path: state.pdfInfo.path, page: state.page },
+    {
+      view: "pdf",
+      path: state.pdfInfo.path,
+      page: state.page,
+      citation: state.pdfCitation?.page === state.page ? "1" : "",
+      quote:
+        state.pdfCitation?.page === state.page ? state.pdfCitation.quote : "",
+      context:
+        state.pdfCitation?.page === state.page ? state.pdfCitation.context : "",
+    },
     true,
   );
+  if (state.pdfCitation?.page !== state.page) state.pdfCitation = null;
   state.selection = null;
   $("#pdfSelection").hidden = true;
   $("#pdfPageInput").value = state.page;
@@ -1131,6 +1158,7 @@ async function drawPdf() {
   sheet.style.width = viewport.width + "px";
   sheet.style.height = viewport.height + "px";
   layer.replaceChildren();
+  $("#pdfQuoteOverlay").replaceChildren();
   layer.style.setProperty("--scale-factor", scale);
   layer.style.setProperty("--total-scale-factor", scale);
   sheet.style.setProperty("--scale-factor", scale);
@@ -1152,6 +1180,28 @@ async function drawPdf() {
     container: layer,
     viewport,
   }).render();
+  if (seq !== state.pdfSeq) return;
+  const overlay = $("#pdfQuoteOverlay"),
+    notice = $("#pdfCitationNotice");
+  const count =
+    state.pdfCitation?.page === state.page
+      ? highlightPdfQuote({
+          layer,
+          sheet,
+          overlay,
+          quote: state.pdfCitation.quote,
+        })
+      : 0;
+  notice.hidden = !state.pdfCitation;
+  notice.innerHTML = citationNotice({
+    citation: state.pdfCitation,
+    count,
+    esc,
+    button,
+  });
+  if (state.pdfCitationScroll && count)
+    overlay.firstElementChild?.scrollIntoView({ block: "center" });
+  state.pdfCitationScroll = false;
   if ($("#printedPageLabel"))
     $("#printedPageLabel").textContent =
       "Printed label: " + (state.pdfPages[state.page - 1]?.label || state.page);
@@ -1298,10 +1348,17 @@ document.addEventListener("click", async (e) => {
         const [path, hash] = href.split("#");
         if (!path.toLowerCase().endsWith(".pdf"))
           return await openFile(decodeURIComponent(path));
-        return await openPdf(
-          path,
-          Number(new URLSearchParams(hash).get("page") || 1),
-        );
+        const params = new URLSearchParams(hash);
+        const paragraph = e.target.closest("p, li, td")?.cloneNode(true);
+        paragraph
+          ?.querySelectorAll("a, button")
+          .forEach((node) => node.remove());
+        return await openPdf(path, Number(params.get("page") || 1), {
+          quote: params.get("quote") || "",
+          context:
+            paragraph?.textContent.replace(/\s+/g, " ").trim().slice(0, 400) ||
+            "",
+        });
       }
       if (href && /^(briefs|reviews|digests|journal)\//.test(href)) {
         e.preventDefault();
@@ -1425,7 +1482,15 @@ document.addEventListener("click", async (e) => {
         ticker: "",
         tab: "review",
       };
-      navigate(back.view, back.ticker, back.tab);
+      navigate(back.view, back.ticker, back.tab, back.reviewPath || "");
+    } else if (a === "pdf-clear-citation") {
+      state.pdfCitation = null;
+      $("#pdfQuoteOverlay").replaceChildren();
+      $("#pdfCitationNotice").hidden = true;
+      router.write(
+        { view: "pdf", path: state.pdfInfo.path, page: state.page },
+        true,
+      );
     } else if (a === "focus") {
       const shell = $("#appShell");
       if (!state.focusBefore) {
