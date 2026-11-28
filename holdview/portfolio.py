@@ -217,6 +217,10 @@ def portfolio(store, today=None, *, raw=False):
         review = next((r for r in reviews if r.get("ticker") == ticker and r.get("kind") == "review"), None)
         triggers = []
         event_keys = []
+        from .following.service import triggers as following_triggers
+        following_events = following_triggers(store, ticker, h, journal)
+        triggers.extend(e['text'] for e in following_events)
+        event_keys.extend(e['key'] for e in following_events)
         from .review_actions import pending_events
         for event in pending_events(store, review, journal):
             triggers.append('Sourced event: '+event['reason'])
@@ -305,6 +309,7 @@ def portfolio(store, today=None, *, raw=False):
             if changed:
                 status = "awaiting_decision" if review and review.get("created", "") > journal["created"] and review.get("queue_state") == queue_state else "needs_review"
         queue.append({"ticker": ticker, "triggers": list(dict.fromkeys(triggers)), "status": status,
+                      'following_events': following_events,
                       "never_reviewed": never_reviewed,
                       "watchlist": ticker not in grouped, "price": current_price, "quote": quote, "review": review.get("path", "") if review else "",
                       "queue_state": queue_state})

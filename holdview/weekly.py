@@ -62,7 +62,8 @@ def refresh_all(store):
             signals[ticker] = {'bar': result['bar'], 'label': result['label']}
         except ValueError as exc:
             signals[ticker] = {'error': str(exc)}
-    return {'tickers': statuses, 'signals': signals, **prices}
+    from .following.service import refresh as refresh_following
+    return {'tickers': statuses, 'signals': signals, 'following': refresh_following(store, p=p), **prices}
 
 
 class WeeklyReviews:

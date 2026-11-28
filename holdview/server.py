@@ -76,6 +76,7 @@ class App:
     def state(self):
         from .web_sources import saved_web_sources
         raw = portfolio(self.store, raw=True)
+        from .following.service import view as following_view
         p = out(raw)
         evidence = requests_view(self.store, raw)
         from .actions import action_for
@@ -86,6 +87,7 @@ class App:
             if signal.get('action'):
                 actions[ticker] = out(signal['action'])
         return {'setup': setup_state(self.store), "portfolio": p, "files": file_catalog(self.store), "brief_changes": changes_view(self.store), "research": self.store.rows("research/index.csv"),
+                'following': following_view(self.store, raw),
                 'actions': actions,
                 'signals': json.loads(exact_json(signals)),
                 "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
@@ -95,6 +97,24 @@ class App:
 
     def post(self, route, data):
         s = self.store
+        if route.startswith('/api/following/'):
+            from .following import service as following
+            if route == '/api/following/settings':
+                return following.save_settings(s, data)
+            if route == '/api/following/refresh':
+                return following.refresh(s)
+            if route == '/api/following/follow':
+                return following.follow(s, data.get('kind'), data.get('id'), remove=data.get('remove', False))
+            if route == '/api/following/action':
+                return following.action(s, data.get('id'), data.get('operation'))
+            if route == '/api/following/mapping':
+                return following.map_cusip(s, data)
+            if route == '/api/following/seen':
+                following.save(s, 'seen', {'at': now()})
+                return {'saved': True}
+            if route == '/api/following/congress/confirm':
+                from .following.congress import confirm
+                return confirm(s, data.get('id'), data.get('selected'))
         if route == '/api/chart/levels':
             from .chart_details import fibonacci
             from .market import prices_for_chart
@@ -324,6 +344,23 @@ def make_server(app, port=0, *, remote_only=False):
             try:
                 if path.path == "/api/state":
                     return self.send(app.state())
+                if path.path == '/api/following/search':
+                    from .following.sec import SEC
+                    from .following.service import people, items
+                    query = q.get('q', [''])[0]
+                    if q.get('kind') == ['congress']:
+                        members = {r['person_id']: {'id': r['person_id'], 'name': r['person']} for r in items(app.store)
+                                   if r['source_kind'] == 'congress' and query.casefold() in r['person'].casefold()}
+                        return self.send({'results': list(members.values())})
+                    return self.send({'results': SEC(app.store).search_managers(query, '4' if q.get('kind') == ['insiders'] else '13F-HR')})
+                if path.path == '/api/following/overlap':
+                    from .following.service import overlap
+                    from .signals import exact_json
+                    return self.send(json.loads(exact_json(overlap(app.store, q.get('id', [''])[0], portfolio(app.store, raw=True)))))
+                if path.path == '/api/following/proposals':
+                    from .following.service import load
+                    index = load(app.store, 'congress-proposals', [])
+                    return self.send({'proposals': [json.loads(app.store.path(r['path']).read_text()) for r in index[-10:]]})
                 if path.path == "/api/health":
                     return self.send({"ok": True})
                 if path.path == "/api/scorecard":
@@ -447,7 +484,7 @@ def make_server(app, port=0, *, remote_only=False):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("Request must be an object")
-                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/files/reveal"}):
+                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/files/reveal", '/api/following/congress/confirm'}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
                 self.send(app.post(urlparse(self.path).path, data))
             except (ValueError, KeyError, TypeError) as exc:

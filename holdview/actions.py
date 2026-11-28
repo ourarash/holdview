@@ -96,6 +96,10 @@ def action_for(store, ticker, p, technical=None):
                 label, layer, chips = 'Review now', 'events', event_chips
             else:
                 chips.extend(event_chips)
+    if queue.get('following_events'):
+        if layer != 'rules':
+            label, layer = 'Review now', 'events'
+        chips.extend({'kind': 'fact', 'text': e['text'], 'source': e['source']} for e in queue['following_events'])
     score = technical.get('score') if technical else None
     trend = technical.get('label', 'Unavailable') if technical else 'Unavailable'
     if score is not None and layer == 'baseline':

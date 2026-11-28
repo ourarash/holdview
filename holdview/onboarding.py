@@ -166,6 +166,8 @@ def overview_pack(store, position_state=None):
     payload['policy_status'] = {k: payload['policy_status'][k] for k in ('ready', 'policy_known', 'policy_missing', 'caps_confirmed', 'sec_ready')}
     from .signal_evidence import pack
     payload['signals'] = pack(store, p)
+    from .following.service import facts as following_facts
+    payload['following'] = following_facts(store)
     text = json.dumps(payload, default=str, ensure_ascii=False, separators=(',', ':'))
     from .file_catalog import input_signature
     return text, {'inputs_signature':input_signature(store), 'snapshot': p['snapshot']['id'], 'policy_hash': digest(payload['policy']), 'facts': facts}

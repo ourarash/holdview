@@ -94,6 +94,11 @@ def agreement(passes):
 
 def freshness(store, review):
     from .file_catalog import catalog, input_signature
+    from .following.service import signature, facts
+    current = signature(store, review['ticker'])
+    if (review.get('following_hash') is not None and current != review['following_hash']
+            or review.get('following_hash') is None and facts(store, review['ticker'])['items']):
+        return True, 'New or changed disclosed-activity evidence is available.'
     if review.get('inputs_signature') != input_signature(store, review['ticker']):
         return True, 'Relevant broker facts or policy changed, or the saved input signature is unavailable.'
     row = next((r for r in catalog(store) if r['path'] == review['path']), None)

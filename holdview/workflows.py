@@ -72,6 +72,8 @@ class Jobs:
                    'realized_history': self.store.rows('realized.csv'),
                    "filings": [r for r in self.store.rows("filings/events.csv") if not ticker or r["ticker"] == ticker]}
         from .quotes import latest_quote
+        from .following.service import facts as following_facts
+        payload['following'] = following_facts(self.store, ticker or None)
         if ticker:
             payload["market_quote"] = latest_quote(self.store, ticker)
             from .signal_evidence import pack as signal_pack
@@ -119,10 +121,12 @@ class Jobs:
         if chart:
             provenance["chart_hash"] = digest(json.dumps(payload["chart"], sort_keys=True))
         provenance['signals_hash'] = digest(json.dumps(payload['signals'], sort_keys=True))
+        from .following.service import signature as following_signature
+        provenance['following_hash'] = following_signature(self.store, ticker)
         return text, provenance
 
     def submit(self, kind, data):
-        if kind not in {"overview", "chat", "review", "brief", "digest", "group", "investigation", "signal", "transcript", "event_discovery"}:
+        if kind not in {"overview", "chat", "review", "brief", "digest", "group", "investigation", "signal", "transcript", "event_discovery", "congress"}:
             raise ValueError("Unknown agent workflow")
         ticker = str(data.get("ticker", "")).upper().strip()
         if ticker and any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^" for c in ticker):
@@ -147,13 +151,30 @@ class Jobs:
                 raise ValueError("No new reports: selected PDFs were already digested, or none were selected")
             data = {**data, "attachments": fresh}
         data = dict(data)
+        if kind == 'congress':
+            from .following.congress import official_url
+            official_url(data.get('official_url'))
+            attachments = data.get('attachments') or []
+            if len(attachments) != 1 or not attachments[0].get('path', '').endswith('.pdf'):
+                raise ValueError('This needs one uploaded official Congress PDF')
+            data['web'] = False
         data.pop('_retained', None)
         if data.get('reuse_review'):
             if kind != 'review':
                 raise ValueError('Only holding reviews support targeted updates')
             data['_retained'] = retained_passes(self.store, data['reuse_review'], ticker, data.get('rerun_roles'))
         # Freeze evidence synchronously at submission, before any agent starts.
-        context, provenance = overview_pack(self.store) if kind == 'overview' else self.context(ticker, data.get("attachments"), data.get("chart"))
+        if kind == 'congress':
+            selected = attach_context(self.store, data['attachments'])
+            data['attachments'] = [{**a, 'hash': evidence['hash']} for a, evidence in zip(data['attachments'], selected)]
+            context = json.dumps({'attachments': selected, 'policy': self.store.path('AGENTS.md').read_text(),
+                                  'as_of_day': self.store.today().isoformat(),
+                                  'policy_status': {'policy_known': False}, 'signals': []}, default=str)
+            provenance = {'attachments': [{k: v for k, v in r.items() if k != 'text'} for r in selected]}
+            if len(context) > 350_000:
+                raise ValueError('This needs a smaller selected official transaction PDF')
+        else:
+            context, provenance = overview_pack(self.store) if kind == 'overview' else self.context(ticker, data.get("attachments"), data.get("chart"))
         ident = uid()
         frozen_path = f"reviews/evidence-{ident}.md"
         self.store.write(frozen_path, markdown_record({"kind": "evidence", "created": now(), **provenance}, "# Frozen fact pack\n\n```json\n" + context + "\n```"), immutable=True)
@@ -180,8 +201,9 @@ class Jobs:
                 return json.loads(json.dumps(self.jobs[ident]))
         # Completed reviews can be reopened after restarting the local server.
         for record in self.store.records('reviews'):
-            if record.get('kind') == 'review' and record['path'].endswith('-' + ident + '.md'):
-                return {'id': ident, 'kind': 'review', 'ticker': record['ticker'],
+            if record.get('kind') in {'review', 'congress'} and record['path'].endswith('-' + ident + '.md'):
+                return {'id': ident, 'kind': record['kind'], 'ticker': record['ticker'],
+                    'congress_candidates': record.get('congress_candidates', []),
                     'created': record['created'], 'status': 'completed', 'path': record['path'],
                     'agent': '', 'text': record['body'], 'drafts': {}, 'progress': [], 'error': '',
                     'models': record.get('agents', []), 'agent_calls': record.get('agent_calls', {}),
@@ -329,6 +351,14 @@ class Jobs:
                 body, suggestions, notes = ingest_requests(self.store, body, ticker=ticker, requested_by=f"briefs/{ticker}.md", allowed_tickers={ticker}, persist=False)
                 job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 path = f"briefs/{ticker}.md"
+            elif kind == 'congress':
+                from .following.congress import TASK, candidates, propose
+                body = self._call(job, data, prefix+TASK+'\nOfficial filing URL: '+data['official_url'])
+                rows = candidates(self.store, body, data['attachments'][0], data['official_url'])
+                propose(self.store, ident, rows)
+                job['congress_candidates'] = rows
+                body = '# Congress proposal\n\n'+str(len(rows))+' sourced rows proposed. Confirm them in Research → Following → Congress before importing. No trade was placed.'
+                path = f'reviews/congress-{ident}.md'
             elif kind == "digest":
                 if not data.get("attachments"):
                     raise ValueError("Select at least one PDF to digest")
@@ -397,6 +427,8 @@ class Jobs:
                 raise InterruptedError("Stopped by you")
             meta = {"kind": kind, "ticker": ticker, "created": now(), **job["provenance"], "agents": job["models"], "sources_status": "attached; agent checking is not a guarantee", "proposal": job.get("proposal")}
             meta['signal_checks'] = job.get('signal_checks', {})
+            if kind == 'congress':
+                meta['congress_candidates'] = job['congress_candidates']
             if kind == 'review':
                 meta.update(action_assessment=job.get('action_assessment'), action_events=job.get('action_events', []),
                             action_event_checks=job.get('action_event_checks', {}))

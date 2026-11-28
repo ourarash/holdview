@@ -1,0 +1,5 @@
+<informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">
+  <infoTable><nameOfIssuer>SYNTHETIC ISSUER A</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>000000001</cusip><value>100</value><shrsOrPrnAmt><sshPrnamt>10</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>
+  <infoTable><nameOfIssuer>SYNTHETIC ISSUER A</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>000000001</cusip><value>150</value><shrsOrPrnAmt><sshPrnamt>15</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>
+  <infoTable><nameOfIssuer>SYNTHETIC ISSUER A</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>000000001</cusip><value>100</value><shrsOrPrnAmt><sshPrnamt>5</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt><putCall>PUT</putCall></infoTable>
+</informationTable>
