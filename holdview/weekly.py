@@ -1,0 +1,109 @@
+"""Bounded weekly refresh and review runs; each holding keeps its own result."""
+import json
+import threading
+import time
+
+from .market import refresh_many, refresh_filings
+from .onboarding import sec_contact_ready
+from .portfolio import portfolio
+from .store import markdown_record, now, uid
+from .web_sources import saved_web_sources
+
+
+PREFERENCE_KEYS = {'agent', 'model', 'effort', 'roles', 'role_models', 'role_efforts', 'web'}
+
+
+def review_defaults(store):
+    path = store.path('reviews/defaults.json')
+    return json.loads(path.read_text()) if path.exists() else {'agent': 'codex', 'roles': {r: 'codex' for r in ('bull', 'bear', 'risk')}, 'web': False}
+
+
+def save_defaults(store, data):
+    values = {k: v for k, v in data.items() if k in PREFERENCE_KEYS}
+    store.write('reviews/defaults.json', json.dumps(values))
+
+
+def refresh_all(store):
+    prices = refresh_many(store)
+    statuses = {}
+    for ticker in sorted(set(prices['results']) | set(prices['errors'])):
+        result = prices['results'].get(ticker, {})
+        statuses[ticker] = {'prices': 'error' if ticker in prices['errors'] else 'cached' if result.get('cached') else 'updated',
+                            'price_error': prices['errors'].get(ticker, '')}
+        if ticker == 'SPY':
+            statuses[ticker]['filings'] = 'skipped: benchmark ETF'
+        elif not sec_contact_ready(store):
+            statuses[ticker]['filings'] = 'skipped: set SEC contact to fetch filings and sectors'
+        else:
+            try:
+                fetched = refresh_filings(store, ticker)
+                statuses[ticker].update(filings='updated', filing_count=fetched['filings'], sector=fetched['sector'])
+            except ValueError as exc:
+                statuses[ticker].update(filings='error', filing_error=str(exc))
+            time.sleep(.12)  # Stay below SEC's documented ten requests/second.
+    return {'tickers': statuses, **prices}
+
+
+class WeeklyReviews:
+    def __init__(self, store, jobs):
+        self.store, self.jobs = store, jobs
+        self.runs, self.stops = {}, {}
+        self.lock = threading.RLock()
+
+    def start(self, data):
+        with self.lock:
+            if any(run['status'] in {'queued', 'running'} for run in self.runs.values()):
+                raise ValueError('A weekly review is already running. Open it from Home.')
+            queue = portfolio(self.store)['queue']
+            eligible = {row['ticker'] for row in queue if row['needs_attention']}
+            tickers = data.get('tickers') or [row['ticker'] for row in queue if row['needs_attention'] and row['status'] == 'needs_review'][:5]
+            if not tickers or len(tickers) > 5 or len(set(tickers)) != len(tickers) or any(t not in eligible for t in tickers):
+                raise ValueError('this needs one to five holdings from Needs a look')
+            ident = uid()
+            run = {'id': ident, 'kind': 'weekly_batch', 'created': now(), 'status': 'queued',
+                   'items': [{'ticker': ticker, 'status': 'queued'} for ticker in tickers]}
+            self.runs[ident], self.stops[ident] = run, threading.Event()
+            self._save(run)
+            threading.Thread(target=self._work, args=(ident,), daemon=True).start()
+            return json.loads(json.dumps(run))
+
+    def _save(self, run):
+        self.store.write('reviews/batch-' + run['id'] + '.md', markdown_record(run, '# Weekly holding reviews\n\nEach holding has a separate saved review.'))
+
+    def _work(self, ident):
+        run, stop = self.runs[ident], self.stops[ident]
+        run['status'] = 'running'
+        for item in run['items']:
+            if stop.is_set():
+                item['status'] = 'cancelled'; continue
+            try:
+                sources = [s for s in saved_web_sources(self.store) if s['ticker'] == item['ticker'] and s['available']]
+                source = next(iter(sources), None)
+                job = self.jobs.submit('review', {**review_defaults(self.store), 'ticker': item['ticker'],
+                                      'attachments': [{'path': source['context']}] if source else []})
+                item.update(status='running', job=job['id'])
+                self._save(run)
+                while job['status'] in {'queued', 'running'}:
+                    if stop.wait(.2):
+                        self.jobs.stop(job['id'])
+                    job = self.jobs.get(job['id'])
+                item.update(status=job['status'], path=job.get('path', ''), error=job.get('error', ''))
+            except Exception as exc:
+                item.update(status='failed', error=str(exc))
+            self._save(run)
+        run['status'] = 'cancelled' if stop.is_set() else 'completed'
+        self._save(run)
+
+    def list(self):
+        with self.lock:
+            saved = {r['id']: r for r in self.store.records('reviews') if r.get('kind') == 'weekly_batch'}
+            for ident, run in saved.items():
+                if ident not in self.runs and run['status'] in {'queued', 'running'}:
+                    run['status'] = 'interrupted'
+            return json.loads(json.dumps(sorted(saved.values(), key=lambda r: r['created'], reverse=True)[:5]))
+
+    def stop(self, ident):
+        if ident not in self.stops:
+            raise ValueError('This batch is no longer running')
+        self.stops[ident].set()
+        return {'message': 'Stopping the batch'}

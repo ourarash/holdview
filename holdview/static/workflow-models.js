@@ -1,9 +1,12 @@
 import { renderChatModelOptions } from "./proseview-model-picker.js";
 
 // The same provider-reported choices used by the chat and Group dock.
-export function mountModelPicker(root, { api, agent, label = "workflow" }) {
+export function mountModelPicker(
+  root,
+  { api, agent, label = "workflow", model = "", effort = "" },
+) {
   let provider = agent,
-    selection = { model: "", effort: "" },
+    selection = { model, effort },
     catalog,
     sequence = 0;
   root.classList.add("workflow-model-slot");
@@ -61,6 +64,7 @@ export function mountModelPicker(root, { api, agent, label = "workflow" }) {
       button.focus();
     }
   });
+  paint();
   return {
     get: () => ({ ...selection }),
     setAgent(value) {

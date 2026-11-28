@@ -103,9 +103,16 @@ export function setupSessionUI({
   }
   async function refreshFilings(ticker) {
     const run = async () => {
-      const result = await api("/api/filings/refresh", { ticker });
+      const result = await api(
+        ticker ? "/api/filings/refresh" : "/api/refresh-all",
+        ticker ? { ticker } : {},
+      );
       await refresh();
-      toast(result.filings + " filings cached");
+      toast(
+        ticker
+          ? result.filings + " filings cached"
+          : "Prices, filings and sector refresh finished",
+      );
     };
     if (state.data.setup.sec_ready) return run();
     modal(

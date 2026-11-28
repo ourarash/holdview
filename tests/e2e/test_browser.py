@@ -7,6 +7,20 @@ from playwright.sync_api import expect
 pytestmark=pytest.mark.e2e_browser
 
 
+def test_weekly_batch_reviews_show_individual_results_and_refresh_status(browser_page, app):
+    page = browser_page
+    page.route('**/api/refresh-all', lambda route: route.fulfill(json={'tickers':{'NVDA':{'prices':'updated','filings':'skipped: set SEC contact'}},'results':{},'errors':{},'quotes':{}}))
+    page.get_by_role('button', name='Refresh all', exact=True).click()
+    expect(page.locator('#modalBody')).to_contain_text('set SEC contact')
+    page.get_by_role('button', name='Close dialog', exact=True).click()
+    page.get_by_role('button', name='Review all flagged', exact=True).click()
+    panel = page.get_by_role('region', name='Weekly session', exact=True)
+    expect(panel).to_contain_text('completed', timeout=20000)
+    expect(panel.get_by_role('button', name='Read review', exact=True).first).to_be_visible()
+    panel.get_by_role('button', name='Read review', exact=True).first.click()
+    expect(page.locator('#jobStatus')).to_have_text('completed')
+
+
 def test_review_decision_loop_prefills_criteria_and_stays_in_session(browser_page, app):
     from holdview.store import markdown_record, now
     page = browser_page

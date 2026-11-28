@@ -10,6 +10,7 @@ import { workspaceViews } from "./workspace-views.js";
 import { setupFilesUI } from "./files-ui.js";
 import { reviewView } from "./review-ui.js";
 import { renderJobReviewers } from "./job-review.js";
+import { weeklyPanel, runRefresh } from "./weekly-ui.js";
 import { claimHelp } from "./claim-help.js";
 import { sourceLibrary, sourcePreparation } from "./source-prep.js";
 import {
@@ -237,9 +238,16 @@ function renderView() {
   if (state.view !== "ticker" || state.tab !== "chart") charts.stop();
   const content = $("#mainContent");
   if (state.view === "home") {
-    content.innerHTML = jobActivity() + sessionUI.card() + home();
+    content.innerHTML =
+      `<div id="weeklyPanel">${weeklyPanel({ data: state.data, esc, button })}</div>` +
+      sessionUI.card() +
+      home() +
+      jobActivity();
     sessionUI.mount();
-  } else if (state.view === "portfolio") content.innerHTML = portfolioView();
+  } else if (state.view === "portfolio")
+    content.innerHTML =
+      `<div class="button-row">${button("Refresh all", "refresh-all")}${button("Review all flagged", "review-all")}</div>` +
+      portfolioView();
   else if (state.view === "research") {
     content.innerHTML = researchView();
   } else if (state.view === "journal") content.innerHTML = journalView();
@@ -424,14 +432,20 @@ function workflowForm(kind, ticker = "") {
     signal: "Record a signal hypothesis",
     transcript: "Research an earnings transcript",
   };
+  const prefs = review ? state.data.review_defaults || {} : {};
+  const defaultAgent =
+    prefs.agent ||
+    (["codex", "claude", "agy"].includes(state.agent) ? state.agent : "codex");
   const docs = state.data.research;
   const body = modal(
     names[kind] || kind,
-    `<form id="workflowForm"><div class="form-grid">${["review", "brief", "signal", "transcript"].includes(kind) ? field("Ticker", "ticker", "text", ticker, "required") : field("Ticker (optional)", "ticker", "text", ticker)}${select("Agent / synthesis agent", "agent", agentOptions(), state.agent)}<div id="workflowModel"></div><label class="form-field wide">${kind === "transcript" ? "Quarter or focus (optional; defaults to the latest original IR transcript)" : "Question or research focus"}<textarea name="question" rows="3" ${group ? "required" : ""}></textarea></label>${review ? ["bull", "bear", "risk"].map((r) => `<div>${select(r[0].toUpperCase() + r.slice(1) + " agent", r, agentOptions(), state.agent)}<div id="workflowModel-${r}"></div></div>`).join("") : ""}<label class="form-field"><span><input name="web" type="checkbox" ${["brief", "transcript", "investigation"].includes(kind) ? "checked" : ""}> Allow web research</span></label></div>${docs.length ? `<details ${kind === "digest" ? "open" : ""}><summary>Attach original research</summary>${docs.map((d) => `<label class="form-field"><span><input type="checkbox" name="pdf" value="${esc(d.path)}" ${kind === "digest" ? "checked" : ""}> ${esc(d.name)} (${d.pages} pages)</span></label>`).join("")}</details>` : ""}<p class="help">Your policy, holdings, brief, digests, journal${charts.context() ? " and current chart" : ""} are frozen with this run.</p><button class="primary-pill" type="submit">Start ${kind}</button></form>`,
+    `<form id="workflowForm"><div class="form-grid">${["review", "brief", "signal", "transcript"].includes(kind) ? field("Ticker", "ticker", "text", ticker, "required") : field("Ticker (optional)", "ticker", "text", ticker)}${select("Agent / synthesis agent", "agent", agentOptions(), defaultAgent)}<div id="workflowModel"></div><label class="form-field wide">${kind === "transcript" ? "Quarter or focus (optional; defaults to the latest original IR transcript)" : "Question or research focus"}<textarea name="question" rows="3" ${group ? "required" : ""}></textarea></label>${review ? ["bull", "bear", "risk"].map((r) => `<div>${select(r[0].toUpperCase() + r.slice(1) + " agent", r, agentOptions(), prefs.roles?.[r] || defaultAgent)}<div id="workflowModel-${r}"></div></div>`).join("") : ""}<label class="form-field"><span><input name="web" type="checkbox" ${(review ? prefs.web : ["brief", "transcript", "investigation"].includes(kind)) ? "checked" : ""}> Allow web research</span></label></div>${docs.length ? `<details ${kind === "digest" ? "open" : ""}><summary>Attach original research</summary>${docs.map((d) => `<label class="form-field"><span><input type="checkbox" name="pdf" value="${esc(d.path)}" ${kind === "digest" ? "checked" : ""}> ${esc(d.name)} (${d.pages} pages)</span></label>`).join("")}</details>` : ""}<p class="help">Your policy, holdings, brief, digests, journal${charts.context() ? " and current chart" : ""} are frozen with this run.</p><button class="primary-pill" type="submit">Start ${kind}</button></form>`,
   );
   const picker = mountModelPicker($("#workflowModel"), {
     api,
-    agent: state.agent,
+    agent: defaultAgent,
+    model: prefs.model || "",
+    effort: prefs.effort || "",
     label: review ? "synthesis" : kind,
   });
   if (review || kind === "brief") {
@@ -455,7 +469,9 @@ function workflowForm(kind, ticker = "") {
     for (const role of ["bull", "bear", "risk"]) {
       rolePickers[role] = mountModelPicker($("#workflowModel-" + role), {
         api,
-        agent: state.agent,
+        agent: prefs.roles?.[role] || defaultAgent,
+        model: prefs.role_models?.[role] || "",
+        effort: prefs.role_efforts?.[role] || "",
         label: role,
       });
       $("#workflowForm").elements[role].onchange = (e) =>
@@ -1401,6 +1417,19 @@ document.addEventListener("click", async (e) => {
       $("#modal").open
     )
       $("#modal").close();
+    if (a === "refresh-all")
+      return await runRefresh({ api, modal, esc, refresh });
+    if (a === "review-all") {
+      await api("/api/reviews/batch", {});
+      await refresh();
+      toast("Weekly reviews started in the background");
+      return;
+    }
+    if (a === "stop-batch") {
+      await api("/api/reviews/batch/stop", { id: t.dataset.id });
+      await refresh();
+      return;
+    }
     if (a === "claim-help") {
       const help = claimHelp(t.dataset.claim, esc);
       if (help) modal(help.title, help.body);
@@ -1760,3 +1789,19 @@ function calendarDialog() {
     });
   };
 }
+
+setInterval(async () => {
+  if (
+    !state.data?.batches?.some((batch) =>
+      ["queued", "running"].includes(batch.status),
+    )
+  )
+    return;
+  try {
+    await refresh(false);
+    const slot = document.querySelector("#weeklyPanel");
+    if (slot) slot.innerHTML = weeklyPanel({ data: state.data, esc, button });
+  } catch {
+    /* A later poll can recover while the local server restarts. */
+  }
+}, 1500);

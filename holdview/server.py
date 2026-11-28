@@ -23,6 +23,7 @@ from .files import create_note, rename_file, reveal_file, capabilities as file_c
 from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
 from .onboarding import setup_state, save_setup, session_state, save_sec_contact
+from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults
 
 STATIC = Path(__file__).parent / "static"
 
@@ -34,6 +35,7 @@ class App:
         self.remote = remote
         self.model_catalogs = {}
         self.search_cache = {}
+        self.weekly = WeeklyReviews(store, self.jobs)
 
     def conversations(self, mode):
         """Latest saved turn in each conversation; transcripts remain Markdown."""
@@ -65,10 +67,17 @@ class App:
         return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
                 "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
+                'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/refresh-all':
+            return refresh_all(s)
+        if route == '/api/reviews/batch':
+            return self.weekly.start(data)
+        if route == '/api/reviews/batch/stop':
+            return self.weekly.stop(data['id'])
         if route == '/api/setup':
             return save_setup(s, data)
         if route == '/api/assets/classify':
@@ -155,7 +164,11 @@ class App:
                 s.put_rows("watchlist.csv", rows)
             return {"ticker": ticker}
         if route == "/api/jobs":
-            return self.jobs.submit(data.pop("kind"), data)
+            kind = data.pop('kind')
+            result = self.jobs.submit(kind, data)
+            if kind == 'review':
+                save_defaults(s, data)
+            return result
         if route == "/api/jobs/stop":
             return self.jobs.stop(data["id"])
         if route == "/api/prices/refresh":
