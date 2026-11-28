@@ -94,3 +94,28 @@ def test_caught_up_is_session_scoped_and_does_not_hide_pending_evidence(browser_
     page.reload()
     expect(page.get_by_role('heading',name='Caught up for this session',exact=True)).to_have_count(0)
     expect(page.locator('.session-queue')).to_contain_text('New filing')
+
+
+def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, app):
+    page=browser_page;store=app['store'];original=store.path('briefs/NVDA.md').read_bytes()
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=brief')
+    page.get_by_role('button',name='Update with agent',exact=True).click()
+    page.get_by_role('button',name='Start brief',exact=True).click()
+    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    page.get_by_role('button',name='Open saved result',exact=True).click()
+    card=page.get_by_role('complementary',name='Brief update',exact=True)
+    expect(card).to_contain_text('Updated by codex')
+    card.get_by_text('Expand diff',exact=True).click()
+    expect(card.locator('pre')).to_contain_text('Previous brief')
+    page.reload()
+    card.get_by_role('button',name='Undo update',exact=True).click()
+    expect(card).to_have_count(0)
+    assert store.path('briefs/NVDA.md').read_bytes()==original
+    page.get_by_role('button',name='Update with agent',exact=True).click()
+    page.get_by_role('button',name='Start brief',exact=True).click()
+    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    page.get_by_role('button',name='Open saved result',exact=True).click()
+    updated=store.path('briefs/NVDA.md').read_bytes()
+    card.get_by_role('button',name='Looks good',exact=True).click()
+    expect(card).to_have_count(0)
+    assert store.path('briefs/NVDA.md').read_bytes()==updated

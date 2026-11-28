@@ -132,12 +132,14 @@ Compute each file's freshness state deterministically on the backend (returning 
 
 - Home and reading/navigation: 137 backend/HTTP and 54 Chromium tests pass, including first-session setup/selection, contextual stepper reload, focus restoration, editor shortcut isolation, and caught-up state with pending evidence.
 
+- Brief Change Card: exact original restoration, later-edit/hash guards, preserved agent revisions, explicit acceptance, and a separate proposal on concurrent edits. Verified by 140 backend/HTTP and 55 Chromium tests.
+
 ## Verification Checklist
 - [x] `Research → Reviews` shows actual reviewer agents/models (not `"Agent not recorded"`).
 - [x] `Saved facts` links in review prose have a leading space; Journal/Research sub-tabs sync with the URL hash.
 - [x] Home uses four anchors with session actions before balances, two compact evidence rows, preserved overview/What changed, and a session-scoped caught-up state. Pending evidence and new triggers remain visible.
 - [x] Ticker Workspace has a filter/session holding stepper surviving reload, guarded E/F shortcuts, centered long-form reading and quiet routine badges.
-- [ ] Brief updates show a reversible Change Card.
+- [x] Brief updates show a diff, guarded Undo and Looks good/Dismiss card surviving reload. Concurrent edits save an independent proposal; Undo preserves both versions.
 - [ ] Sidebar defaults to fixed 3+1 **By role** hierarchy (`Holdings` grouped by ticker → `Research & Notes` → `Policy & Setup`, plus `Folders` toggle and footer drawers); raw `chats/` no longer clutter the file tree; filenames render as clean human titles.
 - [ ] Backend computes deterministic `freshness` (`current` / `aging` / `stale` / `superseded`) + `freshness_reason` without guessing unknown PDF report dates; superseded reviews/overviews auto-fold under `▸ Older (n)`; stale files show a calm muted tag in the sidebar, hovering any outdated/older/unknown badge explains why with exact dates, and opening an outdated file shows a 1-click refresh/latest-version notice.
 - [ ] All unit/HTTP (`pytest -q`) and Chromium browser E2E tests (`pytest -m e2e_browser`) pass.

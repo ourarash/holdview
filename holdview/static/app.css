@@ -3371,3 +3371,9 @@ dialog:has(#secContactForm) {
 .caught-up { padding:18px 0; }
 .caught-up h3 { margin:0 0 8px; }
 @media(max-width:850px) { .is-compact .evidence-request { display:block; } .is-compact .evidence-request > .button-row { margin-top:8px; } }
+
+.brief-change-card { padding:14px 16px; border:1px solid var(--border); border-left:3px solid var(--secondary); border-radius:9px; margin-bottom:22px; background:var(--surface-note); }
+.brief-change-card .card-header { margin-bottom:8px; }
+.brief-change-card p { margin:4px 0; }
+.brief-change-card summary { cursor:pointer; color:var(--text-muted); }
+.brief-diff { white-space:pre-wrap; overflow-wrap:anywhere; max-height:420px; overflow:auto; padding:14px; font:12px/1.7 var(--font-mono); }

@@ -14,6 +14,7 @@ from .onboarding import setup_state, overview_pack, verify_overview, overview_ma
 from .evidence_requests import PROMPT as EVIDENCE_PROMPT, ingest_requests, mark_used, save_requests
 from .review_updates import retained_passes
 from .decision_context import decision_contexts
+from .brief_changes import save_brief
 from .evidence_matches import confirmed_sources
 
 REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
@@ -300,12 +301,6 @@ class Jobs:
                 body, suggestions, notes = ingest_requests(self.store, body, ticker=ticker, requested_by=f"briefs/{ticker}.md", allowed_tickers={ticker}, persist=False)
                 job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 path = f"briefs/{ticker}.md"
-                old = self.store.path(path).read_text() if self.store.path(path).exists() else ""
-                if digest(old) != job["provenance"]["brief_hash"]:
-                    path = f"reviews/proposed-brief-{ticker}-{ident}.md"
-                    body = "# Proposed brief update\n\nThe brief changed while this job ran. This proposal was saved separately; your current brief was preserved.\n\n" + body
-                elif old:
-                    self.store.write(f"reviews/brief-history-{ticker}-{ident}.md", markdown_record({"kind": "brief_history", "ticker": ticker, "hash": digest(old)}, old), immutable=True)
             elif kind == "digest":
                 if not data.get("attachments"):
                     raise ValueError("Select at least one PDF to digest")
@@ -394,7 +389,10 @@ class Jobs:
                             participants=data.get("participants") or [], group_turns=job.get("turns") or [],
                             model=data.get("model", ""), effort=data.get("effort", ""))
             saved_body = body
-            self.store.write(path, markdown_record(meta, saved_body), immutable=kind != "brief")
+            if kind == 'brief':
+                path = save_brief(self.store,ticker,ident,job['provenance']['brief_hash'],markdown_record(meta,saved_body),job['agent'],job['models'])
+            else:
+                self.store.write(path, markdown_record(meta, saved_body), immutable=True)
             for request in job.get("evidence_suggestions", []):
                 request["requested_by"] = path
             save_requests(self.store, job.get("evidence_suggestions", []))

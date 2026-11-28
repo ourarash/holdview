@@ -1,3 +1,4 @@
+import { briefChangeCard } from "./brief-change-ui.js";
 import { setupReadingControls } from "./reading-controls.js";
 import { setupEvidenceSources } from "./evidence-source-ui.js";
 import { setupImportUI } from "./import-ui.js";
@@ -419,8 +420,10 @@ async function loadTickerTab() {
     );
     if (f) {
       const data = await api("/api/file?path=" + encodeURIComponent(f.path));
-      if (state.tab !== "brief") return;
-      target.innerHTML = `<div class="card"><div class="button-row">${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}</div><div class="markdown reading-sheet">${markdown(data.content)}</div></div>`;
+      const pending=state.data.brief_changes?.find(c=>c.path===f.path);
+      const change=pending ? await api('/api/brief/change?id='+encodeURIComponent(pending.id)) : null;
+      if (state.tab !== "brief" || f.path !== `briefs/${state.ticker}.md`) return;
+      target.innerHTML = `<div class="card">${briefChangeCard(change,{esc,button})}<div class="button-row">${button('Focus view','focus')}${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}</div><div class="markdown reading-sheet">${markdown(data.content)}</div></div>`;
     } else
       target.innerHTML = `<div class="card"><h2>Your ${esc(state.ticker)} research note</h2><p>A brief is a saved explanation of the business: what it does, recent results, reasons you might own it, the main risks, and what would make you reconsider.</p><p><strong>What happens next:</strong> choose sources and an AI agent in the next window. Click <b>Start brief</b> there to have the agent research ${esc(state.ticker)} and save a source-linked note in this tab. You can edit the note and update it as new information arrives.</p><p class="help">A holding review uses Bull, Bear and Risk agents to help with a decision today. A brief uses one agent to keep the research in one place.</p>${button("Choose sources & create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>`;
   } else if (state.tab === "lots") {
@@ -1348,6 +1351,10 @@ document.addEventListener("click", async (e) => {
       $("#modal").open
     )
       $("#modal").close();
+    if (a === 'brief-undo' || a === 'brief-accept') {
+      await api('/api/brief/change/resolve',{id:t.dataset.id,hash:t.dataset.hash,action:a==='brief-undo'?'undo':'accept'});
+      await refresh(); toast(a==='brief-undo'?'Previous brief restored; updated version preserved':'Update acknowledged'); return;
+    }
     if (a === 'holding-prev' || a === 'holding-next') return reading.step(a === 'holding-next'?1:-1);
     if (a === "refresh-all")
       return await runRefresh({ api, modal, esc, refresh });

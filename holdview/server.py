@@ -27,6 +27,7 @@ from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults, 
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
 from .inbox import Inbox
 from .evidence_matches import confirm_saved_source, confirmed_sources
+from .brief_changes import changes_view, change_detail, resolve_change
 from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
 
 STATIC = Path(__file__).parent / "static"
@@ -76,7 +77,7 @@ class App:
         raw = portfolio(self.store, raw=True)
         p = out(raw)
         evidence = requests_view(self.store, raw)
-        return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
+        return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "brief_changes": changes_view(self.store), "research": self.store.rows("research/index.csv"),
                 "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
@@ -141,6 +142,8 @@ class App:
             except ValueError:
                 raise ValueError("Invalid PDF upload") from None
             return upload_pdf(s, data["name"], content, data.get("report_date", ""), tickers=data.get("tickers"), source_url=data.get("source_url", ""), captured=data.get("captured", ""))
+        if route == "/api/brief/change/resolve":
+            return resolve_change(s,data)
         if route == "/api/files/save":
             return save_edit(s, data["path"], data["content"], data["hash"])
         if route == "/api/files/new":
@@ -300,6 +303,8 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send({"catalog": app.model_catalogs[agent][1]})
                 if path.path == "/api/job":
                     return self.send(app.jobs.get(q["id"][0]))
+                if path.path == "/api/brief/change":
+                    return self.send(change_detail(app.store,q["id"][0]))
                 if path.path == "/api/file":
                     relative = q["path"][0]
                     target = app.store.path(relative)
