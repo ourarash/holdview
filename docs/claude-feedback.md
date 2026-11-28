@@ -17,7 +17,9 @@ The journal contains only two test entries. Before building anything below, do o
 - [x] Append-only voids, replacement links, default filtering and Show voided UI (149 backend/HTTP and 59 browser tests pass).
 - [ ] Void the two existing test entries through the UI once this ships.
 
-### 0.3 Never test in the real workspace
+### 0.3 Never test in the real workspace — implemented
+- [x] E2E CLI guard rejects real paths, symlinks and workspaces outside an explicit temporary sandbox before Store initialization (151 backend/HTTP tests pass).
+
 All development, manual QA and E2E runs use a demo or temporary workspace (`holdview --data /tmp/holdview-demo demo`), never `data/`. Add a guard: when `--data` is the real workspace, the E2E harness refuses to run. The UI shows a persistent **DEMO** badge in demo workspaces. In the real workspace it shows nothing.
 
 ## Priority 1: finish what exists

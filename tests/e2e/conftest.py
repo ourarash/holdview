@@ -58,12 +58,15 @@ for line in sys.stdin:
 @pytest.fixture
 def app(tmp_path, request):
     workspace=tmp_path/'workspace'
+    from holdview.test_workspace import guard_test_workspace
+    guard_test_workspace(workspace, {'HOLDVIEW_E2E': '1', 'HOLDVIEW_TEST_ROOT': str(tmp_path)})
     store=Store(workspace)
     if getattr(request,'param',True):seed_demo(store)
     bindir=tmp_path/'bin';bindir.mkdir()
     agent=bindir/'codex';agent.write_text(FAKE_CODEX);agent.chmod(0o755)
     port_file=tmp_path/'port'
-    env={**os.environ,'PATH':str(bindir)+os.pathsep+os.environ.get('PATH',''),'PYTHONUNBUFFERED':'1'}
+    env={**os.environ,'PATH':str(bindir)+os.pathsep+os.environ.get('PATH',''),'PYTHONUNBUFFERED':'1',
+         'HOLDVIEW_E2E': '1', 'HOLDVIEW_TEST_ROOT': str(tmp_path)}
     proc=subprocess.Popen([sys.executable,'-m','holdview','--data',str(workspace),'serve','--port','0','--no-browser','--port-file',str(port_file)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     deadline=time.monotonic()+20
     while not port_file.exists() and time.monotonic()<deadline:

@@ -48,8 +48,10 @@ def main(argv=None):
     journal.add_argument("--invalidation", default="")
     journal.add_argument("--recheck", required=True)
     args = parser.parse_args(argv)
-    store = Store(args.data)
     try:
+        from .test_workspace import guard_test_workspace
+        guard_test_workspace(args.data)
+        store = Store(args.data)
         if args.command == "init":
             result = {"workspace": str(store.root)}
         elif args.command == "demo":
