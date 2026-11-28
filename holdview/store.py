@@ -205,17 +205,42 @@ class Store:
                 result.append({"path": str(rel), "name": path.name, "size": path.stat().st_size, "type": path.suffix[1:], **capabilities(str(rel))})
         return sorted(result, key=lambda x: x["path"])
 
-    def journal(self, ticker=None):
+    def journal(self, ticker=None, *, include_voided=False):
         entries = self.rows("journal/decisions.csv")
         events = self.rows("journal/events.csv")
+        voids = {row["void_of"]: row for row in self.rows("journal/voids.csv")}
         for entry in entries:
+            entry["void"] = voids.get(entry["id"])
             entry["events"] = [e for e in events if e["decision_id"] == entry["id"]]
             entry["acted"] = any(e["type"] == "fill" for e in entry["events"])
             details = json.loads(entry.get("provenance") or "{}")
             for key in ("quote", "spy_quote", "proposal", "queue_state"):
                 if key in details:
                     entry[key] = details[key]
-        return [e for e in reversed(entries) if ticker is None or e["ticker"] == ticker]
+        return [e for e in reversed(entries)
+                if (ticker is None or e["ticker"] == ticker) and (include_voided or not e["void"])]
+
+    def void_decision(self, data):
+        """Append a correction record, preserving the decision and any fills."""
+        ident = str(data.get("void_of", ""))
+        reason = str(data.get("reason", "")).strip()
+        replacement = str(data.get("replaced_by", "")).strip()
+        if not reason:
+            raise ValueError("This needs a reason for voiding the decision")
+        with self.lock:
+            entries = {e["id"]: e for e in self.journal(include_voided=True)}
+            original = entries.get(ident)
+            if not original:
+                raise ValueError("Unknown journal decision")
+            if original["void"]:
+                raise ValueError("This decision is already voided")
+            if replacement and (replacement == ident or replacement not in entries
+                                or entries[replacement]["void"]
+                                or entries[replacement]["ticker"] != original["ticker"]):
+                raise ValueError("This needs an active replacement decision for the same ticker")
+            record = {"void_of": ident, "reason": reason, "created": now(), "replaced_by": replacement}
+            self.append("journal/voids.csv", record)
+            return record
 
     def log_decision(self, data, portfolio, provenance=None):
         ticker = str(data.get("ticker", "")).strip().upper()

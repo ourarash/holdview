@@ -357,7 +357,7 @@ function journalView() {
     );
 
   const f = state.journalFilter || {},
-    entries = state.data.journal.filter(
+    entries = [...state.data.journal, ...(state.showVoided ? state.data.voided_journal || [] : [])].filter(
       (j) =>
         (!f.ticker || j.ticker === f.ticker) &&
         (!f.action || j.action === f.action) &&
@@ -378,7 +378,7 @@ function journalView() {
         ["ticker", "Ticker"],
       ],
       f.sort || "newest",
-    )}</div><p class="help">${entries.length} of ${state.data.journal.length} decisions</p>${entries.map(journalCard).join("") || '<p class="muted">No matching decisions.</p>'}</div>`
+    )}</div><p class="help">${entries.length} of ${state.data.journal.length} decisions</p>${button((state.showVoided ? "Hide voided" : "Show voided") + ` (${state.data.voided_journal?.length || 0})`, "journal-voided")}${entries.map(journalCard).join("") || '<p class="muted">No matching decisions.</p>'}</div>`
   );
 }
 function journalCard(j) {
@@ -388,7 +388,7 @@ function journalCard(j) {
     h?.price;
   const move =
     current && j.price ? (Number(current) / Number(j.price) - 1) * 100 : null;
-  return `<article class="card" style="background:var(--surface-note)"><div class="card-header"><strong><button class="ticker-link" data-ticker="${j.ticker}">${j.ticker}</button> · ${esc(j.action)} · ${esc(j.date)}</strong><span class="badge badge-neutral">Confirmed · append-only</span></div><p>${esc(j.reason)}</p><p class="muted">What would change my mind: ${esc(j.invalidation || "Not recorded")}</p><p class="help">Re-check: ${esc(j.recheck)} · Entry price ${money(j.price ? Number(j.price) : null, 2)} (${esc(j.price_as_of || "date unavailable")}) · Price change ${percent(move)} · SPY baseline ${money(j.spy ? Number(j.spy) : null, 2)} (${esc(j.spy_as_of || "unavailable")})</p><div class="help">${j.action === "hold" ? "Explicitly reviewed hold" : j.acted ? "Fill recorded" : "Decision logged; execution not recorded"}</div>${j.proposal ? `<div class="proposal-summary help">Proposed: ${esc(j.proposal.action)} ${esc(j.proposal.shares)} @ ${money(Number(j.proposal.price), 2)} · ${esc(j.proposal.broker)} / ${esc(j.proposal.account)}${j.proposal.lots?.length ? " · Lots " + j.proposal.lots.map((l) => esc(l.lot_id) + ": " + esc(l.shares)).join(", ") : ""}</div>` : ""}${j.events.map((e) => `<div class="help">Fill ${esc(e.date)}: ${esc(e.shares)} shares @ ${money(Number(e.price), 2)} · ${esc(e.account)}</div>`).join("")}${["trim", "add", "sell"].includes(j.action) ? button("Record actual fill", "fill", `data-id="${j.id}"`) : ""}</article>`;
+  return `<article class="card" style="background:var(--surface-note)"><div class="card-header"><strong><button class="ticker-link" data-ticker="${j.ticker}">${j.ticker}</button> · ${esc(j.action)} · ${esc(j.date)}</strong><span class="badge badge-neutral">${j.void ? "Voided · excluded from outcomes" : "Confirmed · append-only"}</span></div><p>${esc(j.reason)}</p><p class="muted">What would change my mind: ${esc(j.invalidation || "Not recorded")}</p><p class="help">Re-check: ${esc(j.recheck)} · Entry price ${money(j.price ? Number(j.price) : null, 2)} (${esc(j.price_as_of || "date unavailable")}) · Price change ${percent(move)} · SPY baseline ${money(j.spy ? Number(j.spy) : null, 2)} (${esc(j.spy_as_of || "unavailable")})</p><div class="help">${j.action === "hold" ? "Explicitly reviewed hold" : j.acted ? "Fill recorded" : "Decision logged; execution not recorded"}</div>${j.proposal ? `<div class="proposal-summary help">Proposed: ${esc(j.proposal.action)} ${esc(j.proposal.shares)} @ ${money(Number(j.proposal.price), 2)} · ${esc(j.proposal.broker)} / ${esc(j.proposal.account)}${j.proposal.lots?.length ? " · Lots " + j.proposal.lots.map((l) => esc(l.lot_id) + ": " + esc(l.shares)).join(", ") : ""}</div>` : ""}${j.events.map((e) => `<div class="help">Fill ${esc(e.date)}: ${esc(e.shares)} shares @ ${money(Number(e.price), 2)} · ${esc(e.account)}</div>`).join("")}${j.void ? `<p class="callout">Voided: ${esc(j.void.reason)}${j.void.replaced_by ? ` · Replaced by ${esc(j.void.replaced_by)}` : ""}</p>` : `<div class="button-row">${["trim", "add", "sell"].includes(j.action) ? button("Record actual fill", "fill", `data-id="${j.id}"`) : ""}${button("Void", "journal-void", `data-id="${j.id}"`)}</div>`}</article>`;
 }
 function tickerView() {
   return views.tickerHeader();
@@ -796,6 +796,27 @@ async function journalDialog(ticker = "", proposal = null, suggestions = {}) {
     });
   };
   baselineTask = baselines();
+}
+function voidDialog(id) {
+  const decision = state.data.journal.find(j => j.id === id);
+  if (!decision) return;
+  const replacements = state.data.journal.filter(j => j.id !== id && j.ticker === decision.ticker);
+  const form = modal(`Void ${decision.ticker} decision`, `
+    <form id="voidForm"><p>The original decision and any fills stay in your files.
+    This excludes it from the journal, reviews and scorecard.</p>
+    ${field("Why are you voiding it?", "reason", "text", "", "required")}
+    ${select("Replacement decision (optional)", "replaced_by", [["", "No replacement"],
+      ...replacements.map(j => [j.id, `${j.date} · ${j.action} · ${j.reason}`])])}
+    <button type="submit" class="primary-pill">Void decision</button></form>`).querySelector("form");
+  form.onsubmit = e => {
+    e.preventDefault();
+    formTask(form, async () => {
+      await api("/api/journal/void", {void_of:id, ...Object.fromEntries(new FormData(form))});
+      $("#modal").close();
+      await refresh();
+      toast("Decision voided; original preserved");
+    });
+  };
 }
 function fillDialog(id) {
   const j = state.data.journal.find((j) => j.id === id);
@@ -1508,6 +1529,10 @@ document.addEventListener("click", async (e) => {
         `Resolve this disagreement about ${symbol}, using the attached saved review facts. Identify which source and date supports each disputed claim.\n\n${text}`,
       );
     } else if (a === "fill") fillDialog(t.dataset.id);
+    else if (a === "journal-voided") {
+      state.showVoided = !state.showVoided;
+      renderView();
+    } else if (a === "journal-void") voidDialog(t.dataset.id);
     else if (a === "pretrade") pretradeDialog(symbol);
     else if (a === "review-proposal") {
       const review = state.data.reviews.find(

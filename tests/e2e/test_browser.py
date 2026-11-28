@@ -2,6 +2,23 @@ from datetime import date,timedelta
 import re
 
 import pytest
+
+
+def test_void_decision_is_append_only_and_hidden_by_default(browser_page, app):
+    page = browser_page
+    app['api']('/api/journal', {'ticker': 'NVDA', 'action': 'hold', 'reason': 'Disposable QA decision',
+                              'recheck': '2027-12-01'})
+    before = app['store'].path('journal/decisions.csv').read_bytes()
+    page.reload()
+    page.get_by_role('button', name='Journal', exact=True).first.click()
+    page.get_by_role('button', name='Void', exact=True).click()
+    page.get_by_label('Why are you voiding it?').fill('Development entry')
+    page.get_by_role('button', name='Void decision', exact=True).click()
+    expect(page.locator('#mainContent')).not_to_contain_text('Disposable QA decision')
+    page.get_by_role('button', name='Show voided (1)', exact=True).click()
+    expect(page.locator('#mainContent')).to_contain_text('Voided: Development entry')
+    assert app['store'].path('journal/decisions.csv').read_bytes() == before
+    assert app['api']('/api/state')['journal'] == []
 from playwright.sync_api import expect
 
 pytestmark=pytest.mark.e2e_browser
