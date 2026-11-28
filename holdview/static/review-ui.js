@@ -1,4 +1,4 @@
-import {signalChecks} from "./signal-check-ui.js";
+import { signalChecks } from "./signal-check-ui.js";
 import { reviewerInfo, reviewerIdentity } from "./reviewer-info.js";
 import { reviewBasis } from "./review-basis.js";
 import { CLAIM_HELP } from "./claim-help.js";
@@ -220,7 +220,8 @@ export function reviewView({
     `${heading}` +
     `
     ` +
-    `${basis}` + signalChecks(review,esc) +
+    `${basis}` +
+    signalChecks(review, esc) +
     `
     ` +
     `${

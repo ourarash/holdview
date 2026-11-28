@@ -596,11 +596,18 @@ function renderContexts() {
     );
   agentUI.refreshContext();
 
-  if (state.attachments.some(a=>a.kind==='signal')) {
-    $('#agentContexts').insertAdjacentHTML('beforeend',`<span class="signal-prompts">${[
-      'Do you agree with this signal?', 'What would change it?',
-      'Is the trend consistent with the news and reports?', 'Compare 1H vs 1D.'
-    ].map(q=>`<button class="pill-btn" data-signal-prompt="${esc(q)}">${esc(q)}</button>`).join('')}</span>`);
+  if (state.attachments.some((a) => a.kind === "signal")) {
+    $("#agentContexts").insertAdjacentHTML(
+      "beforeend",
+      `<span class="signal-prompts">${[
+        "Do you agree with this signal?",
+        "What would change it?",
+        "Is the trend consistent with the news and reports?",
+        "Compare 1H vs 1D.",
+      ]
+        .map((q) => `<button class="pill-btn" data-signal-prompt="${esc(q)}">${esc(q)}</button>`)
+        .join("")}</span>`,
+    );
   }
 }
 function attachDialog() {
@@ -1056,8 +1063,18 @@ const setupTickerViewInstance = setupTickerView({
   focusLabel: () => reading.focusLabel(),
   renderChart: (target) => charts.render(target),
 });
-const signalUI = setupSignalUI({ state, api, esc, modal, navigate, renderView, showError, toast,
-  attach,compose:text=>agentUI.compose(text)});
+const signalUI = setupSignalUI({
+  state,
+  api,
+  esc,
+  modal,
+  navigate,
+  renderView,
+  showError,
+  toast,
+  attach,
+  compose: (text) => agentUI.compose(text),
+});
 setupActionUI({ state, api, esc, modal, button, showError });
 const evidenceSources = setupEvidenceSources({ state, api, esc, modal, field, formTask, refresh, toast });
 const inboxUI = setupInboxUI({
@@ -1183,7 +1200,10 @@ refresh(false)
     $("#appShell").inert = false;
     await agentUI.restore();
   })
-  .catch(error => { $("#appShell").inert=false; showError(error); });
+  .catch((error) => {
+    $("#appShell").inert = false;
+    showError(error);
+  });
 
 function whatIfDialog() {
   modal(

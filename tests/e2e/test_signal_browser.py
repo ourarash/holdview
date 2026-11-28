@@ -79,9 +79,12 @@ def test_indicator_library_plots_exact_modules_without_changing_votes(browser_pa
     page.get_by_role('button', name='Open trend chart for NVDA', exact=True).click()
     expect(page.locator('#chartMount canvas').first).to_be_visible()
     before=app['store'].path('signals/preferences.json').read_text()
+    page.locator('.indicator-settings > summary').click()
     page.locator('#ichimoku').check()
+    page.get_by_role('button',name='Close studies',exact=True).click()
     expect(page.get_by_label('Ichimoku cloud; projected by candle index, without invented future dates',exact=True)).to_be_visible()
-    page.get_by_role('button',name='Explain Ichimoku',exact=True).click()
+    page.locator('.indicator-settings > summary').click()
+    page.get_by_role('button',name='Explain Ichimoku cloud',exact=True).click()
     expect(page.locator('#modalBody')).to_contain_text('Chikou')
     page.get_by_role('button',name='Close dialog',exact=True).click()
     page.get_by_label('Indicator pane',exact=True).select_option('adx')
@@ -89,7 +92,9 @@ def test_indicator_library_plots_exact_modules_without_changing_votes(browser_pa
     page.get_by_role('button',name='Explain selected pane',exact=True).click()
     expect(page.locator('#modalBody')).to_contain_text('not confidence')
     page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.locator('.indicator-settings > summary').click()
     page.locator('#vwap').check()
+    page.get_by_role('button',name='Close studies',exact=True).click()
     expect(page.locator('#studyStatus')).to_contain_text('needs intraday candles')
     assert app['store'].path('signals/preferences.json').read_text()==before
     # Turning on a gauge module is explicit and distinct from drawing it.

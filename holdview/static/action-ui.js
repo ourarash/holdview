@@ -27,9 +27,18 @@ export function setupActionUI({ state, api, esc, modal, button, showError }) {
         "".concat(esc(a.explanation)) +
         `</p><h3>Because</h3>
       <ul>` +
-        "".concat(a.all_chips.map((c) => `<li>${c.kind ? `<small>${esc(c.kind)}</small> · ` : ""}${esc(c.text)}
-          ${/^(https?:\/\/|research\/|sources\/|filings\/|reviews\/)/.test(c.source || "") ?
-            `<span class="markdown"><a href="${esc(c.source)}">Open source</a></span>` : ""}</li>`).join("")) +
+        "".concat(
+          a.all_chips
+            .map(
+              (c) => `<li>${c.kind ? `<small>${esc(c.kind)}</small> · ` : ""}${esc(c.text)}
+          ${
+            /^(https?:\/\/|research\/|sources\/|filings\/|reviews\/)/.test(c.source || "")
+              ? `<span class="markdown"><a href="${esc(c.source)}">Open source</a></span>`
+              : ""
+          }</li>`,
+            )
+            .join(""),
+        ) +
         `</ul>
       <h3>Tax and execution context</h3>
       <ul>` +

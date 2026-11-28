@@ -235,7 +235,9 @@ export function balanceViews({ state, esc, money, percent, button }) {
               "".concat(money(h.gain, 2)) +
               `</td><td>` +
               actionPill(state.data.actions?.[h.ticker], esc) +
-              (["cash","money_market"].includes(h.asset_type) ? "" : miniSignal(state.data.signals?.[h.ticker], h.ticker, esc)) +
+              (["cash", "money_market"].includes(h.asset_type)
+                ? ""
+                : miniSignal(state.data.signals?.[h.ticker], h.ticker, esc)) +
               `</td></tr>`
             );
           })

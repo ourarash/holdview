@@ -154,6 +154,10 @@ def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_so
     result = copy.deepcopy(cache[cache_key][0])
     if include_rows:
         result['rows'] = copy.deepcopy(cache[cache_key][1])
+        from .chart_details import distances, cost_lines, technical_events
+        result['distances'] = distances(result['rows'])
+        result['cost_lines'] = cost_lines(p, ticker)
+        result['chart_events'] = technical_events([r for r in result['rows'] if bar_complete(r, interval, metadata)], choices['thresholds'])
     result['live_bars_excluded'] = len(all_rows)-len(rows)
     result['catalog'] = catalog(choices['parameters'])
     latest = result['latest']

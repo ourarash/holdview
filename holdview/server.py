@@ -95,6 +95,16 @@ class App:
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/chart/levels':
+            from .chart_details import fibonacci
+            from .market import prices_for_chart
+            from .signals import exact_json
+            rows = prices_for_chart(s, data.get('ticker', ''), data.get('source', ''), data.get('interval', '1d'))['rows']
+            def key(row):
+                return int(row['timestamp']) if row.get('timestamp') else row['date']
+            rows = [r for r in rows if (data.get('from') is None or key(r) >= data['from'])
+                    and (data.get('to') is None or key(r) <= data['to'])]
+            return json.loads(exact_json(fibonacci(rows)))
         if route == '/api/signals/capture':
             from .signal_evidence import capture
             return capture(s, str(data.get('ticker', '')).upper(), data.get('expected'))
@@ -319,7 +329,9 @@ def make_server(app, port=0, *, remote_only=False):
                 if path.path == "/api/scorecard":
                     return self.send(decision_scorecard(app.store))
                 if path.path == '/api/signals/settings':
-                    from .signal_config import config
+                    from .signal_config import config, defaults
+                    if q.get('defaults') == ['1']:
+                        return self.send(defaults(q.get('interval', ['1d'])[0]))
                     return self.send(config(app.store, q.get('ticker', [''])[0], q.get('interval', [None])[0]))
                 if path.path == '/api/signals/scorecard':
                     from .signal_scorecard import scorecard

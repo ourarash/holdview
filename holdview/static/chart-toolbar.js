@@ -1,3 +1,4 @@
+import { studiesMenu } from "./chart-controls.js";
 export const candleIntervals = [
   ["1m", "1m", "1-minute"],
   ["5m", "5m", "5-minute"],
@@ -18,7 +19,7 @@ export function chartRanges(interval) {
   return ["3M", "6M", "1Y", "All"];
 }
 
-export function chartToolbar({ source, interval, range, settings }) {
+export function chartToolbar({ source, interval, range, settings, catalog, esc }) {
   const field = (label, name, aria, options) =>
     `<label class="chart-select-control"><span>` +
     `${label}` +
@@ -76,72 +77,9 @@ export function chartToolbar({ source, interval, range, settings }) {
     `<button type="button" class="signal-info" id="paneInfo" aria-label="Explain selected pane">i</button>` +
     `
     </div>
-    <div class="chart-control-group chart-overlays" aria-label="Chart overlays">` +
-    "".concat(
-      [
-        ["sma50", `SMA ${p.sma50}`, "#60a5fa"],
-        ["sma200", `SMA ${p.sma200}`, "#c4a0ef"],
-        ["bb", `Bollinger ${p.bb}`, "#8f9699"],
-        ["high", "Trailing high", "#c7ac75"],
-        ["ichimoku", "Ichimoku", "#7dad98"],
-        ["vwap", "VWAP", "#cbb37c"],
-        ["sequential", "Sequential 9/13", "#cf817b"],
-      ]
-        .map(
-          ([id, label, color]) =>
-            `<span class="study-toggle"><label class="indicator-chip" style="--swatch:` +
-            "".concat(color) +
-            `"><input type="checkbox" id="` +
-            "".concat(id) +
-            `"><i aria-hidden="true"></i>` +
-            "".concat(label) +
-            `</label>
-            <button type="button" class="signal-info" data-study-info="` +
-            "".concat(id) +
-            `" aria-label="Explain ` +
-            "".concat(label) +
-            `">i</button></span>`,
-        )
-        .join(""),
-    ) +
-    `</div>
-    <details class="indicator-settings"><summary>Indicators</summary><form` +
-    ` id="indicatorSettings"><div class="form-grid">` +
-    "".concat(
-      Object.entries(p)
-        .map(
-          ([key, value]) =>
-            `<label class="form-field">` +
-            "".concat(
-              {
-                sma50: "First SMA",
-                sma200: "Second SMA",
-                rsi: "RSI",
-                bb: "Bollinger period",
-                bb_mult: "Bollinger multiplier",
-                macd_fast: "MACD fast",
-                macd_slow: "MACD slow",
-                macd_signal: "MACD signal",
-              }[key],
-            ) +
-            `<input aria-label="` +
-            "".concat(key) +
-            ` period" name="` +
-            "".concat(key) +
-            `" type="number" min="` +
-            "".concat(key === "bb_mult" ? ".1" : "2") +
-            `" max="` +
-            "".concat(key === "bb_mult" ? "10" : "500") +
-            `" step="` +
-            "".concat(key === "bb_mult" ? ".1" : "1") +
-            `" value="` +
-            "".concat(value) +
-            `" required></label>`,
-        )
-        .join(""),
-    ) +
-    `</div><button class="chart-tool-button" type="submit">Apply indicators</button><p` +
-    ` id="indicatorError" role="alert"></p></form></details>
+    ${studiesMenu({ settings, catalog, esc })}
+    <button class="chart-tool-button" type="button" id="chartSignals" aria-pressed="false">▲▼ Signals: off</button>
+    <button class="chart-tool-button" type="button" id="spyComparison" aria-pressed="false">+ SPY %</button>
     <div class="chart-ranges"` +
     ` aria-label="Chart range">` +
     "".concat(

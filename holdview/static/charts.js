@@ -1,7 +1,9 @@
-import {actionPill} from "./action-ui.js";
+import { actionPill } from "./action-ui.js";
 import { chartToolbar, isIntraday, candleLabel, chartRanges, defaultChartRange } from "./chart-toolbar.js";
 import { legacyPeriods, signalPanel, miniSignal } from "./signal-ui.js";
-import {extraOverlays, extraPanes, selectStudy, sequentialMarkers, cloudDrawing} from "./chart-studies.js";
+import { extraOverlays, extraPanes, selectStudy, sequentialMarkers, cloudDrawing } from "./chart-studies.js";
+import { overlayChoices, paneNames, defaultMarks, applyPreset } from "./chart-controls.js";
+import { chartExperience } from "./chart-experience.js";
 
 export function setupCharts({ state, api, esc, money, showError, refresh, renderContexts, modal }) {
   const $ = (s) => document.querySelector(s),
@@ -28,6 +30,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     "chartCompare",
     "chartAuto",
     "chartPeriods",
+    "chartPanes",
+    "chartSignals",
+    "chartMarks",
+    "chartMuted",
   ];
   try {
     const saved = JSON.parse(localStorage.getItem("holdview-chart") || "{}");
@@ -56,6 +62,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     localStorage.setItem("holdview-charts", JSON.stringify(perTicker));
   };
   const stop = () => {
+    state.chartCleanup?.();
+    state.chartCleanup = null;
+    state.chartMenuCleanup?.();
+    state.chartMenuCleanup = null;
     clearInterval(state.chartTimer);
     state.chartTimer = null;
     state.chartContext = null;
@@ -95,9 +105,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         } catch (e) {
           warning += `${symbol}: ${e.message} `;
         }
-      return api(
-        `/api/prices?ticker=${encodeURIComponent(symbol)}&source=${source}&interval=${interval}`,
-      );
+      return api(`/api/prices?ticker=${encodeURIComponent(symbol)}&source=${source}&interval=${interval}`);
     }
     let r, comparison;
     try {
@@ -154,8 +162,8 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       (await api("/api/quotes?ticker=" + ticker)).quote;
     if (!current()) return;
     if (signal) {
-      if ($('.header-trend')) $('.header-trend').innerHTML=miniSignal(signal,ticker,esc);
-      if ($('#holdingAction')) $('#holdingAction').innerHTML=actionPill(signal.action,esc);
+      if ($(".header-trend")) $(".header-trend").innerHTML = miniSignal(signal, ticker, esc);
+      if ($("#holdingAction")) $("#holdingAction").innerHTML = actionPill(signal.action, esc);
     }
     const quoteNode = $(".ticker-quote");
     if (quoteNode && quote.price != null) {
@@ -198,7 +206,15 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           ? `<div class="callout" role="alert">${esc(warning)}${r.rows.length ? " Showing saved prices; the latest refresh failed." : ""}</div>`
           : "",
       ) +
-      `${chartToolbar({ source: sourceControl, interval, range: state.chartRange, settings: state })}` +
+      `${chartToolbar({ source: sourceControl, interval, range: state.chartRange, settings: state, catalog: signal?.catalog || {}, esc })}` +
+      `<div class="chart-presets" aria-label="Chart presets"><span>Presets</span>${[
+        "Clean",
+        "Trend",
+        "Mean Reversion",
+        "Levels",
+      ]
+        .map((name) => `<button class="filter-pill" data-chart-preset="${name}">${name}</button>`)
+        .join("")}</div>` +
       `<p id="studyStatus" class="help" aria-live="polite"></p>` +
       `<p class="chart-source-note">` +
       `${sourceControl === "yahoo" ? "Yahoo Finance · regular session · prices may be delayed. " : ""}` +
@@ -230,24 +246,66 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     $("#clearComparison").hidden = !compare;
     $("#chartAuto").checked = !!state.chartAuto;
     $("#chartAuto").disabled = sourceControl === "local";
-    for (const id of ["sma50", "sma200", "bb", "high", ...extraOverlays])
-      $("#" + id).checked = state.chartOverlays?.[id] ?? id === "sma50";
+    for (const [id] of overlayChoices)
+      $("#" + id).checked = state.chartOverlays?.[id] ?? ["sma50", "cost", "journal", "filings"].includes(id);
+    state.chartPanes ||=
+      state.chartIndicator && state.chartIndicator !== "none" ? [state.chartIndicator] : [];
+    state.chartMarks = { ...defaultMarks, ...state.chartMarks };
+    for (const name of Object.keys(paneNames)) $("#pane-" + name).checked = state.chartPanes.includes(name);
+    $$("[data-mark-study]").forEach((el) => (el.checked = !!state.chartMarks[el.dataset.markStudy]));
+    const menu = $(".indicator-settings");
+    const outside = (e) => {
+      if (!menu.contains(e.target)) menu.open = false;
+    };
+    const escape = (e) => {
+      if (e.key === "Escape") menu.open = false;
+    };
+    document.addEventListener("click", outside);
+    document.addEventListener("keydown", escape);
+    state.chartMenuCleanup = () => {
+      document.removeEventListener("click", outside);
+      document.removeEventListener("keydown", escape);
+    };
+    $("#closeStudies").onclick = () => (menu.open = false);
     const rerender = () => {
       save();
       render(target).catch(showError);
     };
-    const studyInfo = key => {
-      const name = {sma50:"sma",sma200:"sma",bb:"bollinger",high:"drawdown"}[key] || key;
+    const studyInfo = (key) => {
+      const name =
+        { sma50: "sma", sma200: "sma", bb: "bollinger", high: "drawdown" }[key] || key.replace("pane-", "");
       const spec = signal?.catalog?.[name];
-      if (!spec) return;
-      const raw = spec.fields.map(k=>`${k}: ${signal.latest[k] ?? "Unavailable"}`).join(" · ");
-      modal(spec.name, `<p>${esc(spec.explanation)}</p><p>${esc(spec.formula)}</p>
+      if (!spec)
+        return modal(
+          "Chart context",
+          `<p>` +
+            "".concat(
+              esc(
+                {
+                  fib:
+                    "Fibonacci retracements use the highest high and lowest low in the visible cached candles, with" +
+                    " the most recent extreme on ties. They are reference levels, not targets.",
+                  cost: "Average imported cost per share is drawn only when all accounts have current reconciled lots and complete matching basis.",
+                  lots: "Each reconciled tax lot gets its own imported basis-per-share line, with account and holding-period context.",
+                  journal:
+                    "Journal markers show your recorded decision date and reason. They do not imply an execution time or fill.",
+                  filings: "SEC markers show the source filing date, not when you first saw it.",
+                }[key] || "This needs a selected indicator.",
+              ),
+            ) +
+            `</p>`,
+        );
+      const raw = spec.fields.map((k) => `${k}: ${signal.latest[k] ?? "Unavailable"}`).join(" · ");
+      modal(
+        spec.name,
+        `<p>${esc(spec.explanation)}</p><p>${esc(spec.formula)}</p>
         <p class="help">Minimum history: ${spec.minimum_history} candles. Parameters: ${esc(JSON.stringify(spec.parameters))}.</p>
         <p>${esc(raw)}</p><p class="help">Closed candle ${esc(signal.bar_time || "unavailable")}; ${esc(signal.source)}.
-        Chart visibility does not change gauge votes. Enable gauge modules in Signal settings.</p>`);
+        Chart visibility does not change gauge votes. Enable gauge modules in Signal settings.</p>`,
+      );
     };
-    $$('[data-study-info]').forEach(el=>el.onclick=()=>studyInfo(el.dataset.studyInfo));
-    $('#paneInfo').onclick=()=>studyInfo(state.chartIndicator);
+    $$("[data-study-info]").forEach((el) => (el.onclick = () => studyInfo(el.dataset.studyInfo)));
+    $("#paneInfo").onclick = () => studyInfo(state.chartIndicator);
     $("[name=priceSource]").onchange = (e) => {
       state.chartSource = e.target.value;
       if (state.chartSource !== "yahoo" && intraday) {
@@ -294,15 +352,54 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         left = event.target.getBoundingClientRect().left;
       panel.style.left = Math.max(12 - left, Math.min(0, innerWidth - left - panel.offsetWidth - 12)) + "px";
     };
-    $("#indicatorSettings").onsubmit = (e) => {
+    $("#indicatorSettings").onsubmit = async (e) => {
       e.preventDefault();
-      const values = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, Number(v)]));
+      const form = new FormData(e.target);
+      const values = Object.fromEntries(Object.keys(defaults).map((k) => [k, Number(form.get(k))]));
       if (values.macd_fast >= values.macd_slow) {
         $("#indicatorError").textContent = "MACD fast must be shorter than slow.";
         return;
       }
+      const parameters = {};
+      for (const [name, spec] of Object.entries(signal?.catalog || {})) {
+        const supplied = Object.fromEntries(
+          Object.keys(spec.parameters)
+            .filter((k) => form.has(`module_${name}_${k}`))
+            .map((k) => [k, form.get(`module_${name}_${k}`)]),
+        );
+        if (Object.keys(supplied).length) parameters[name] = supplied;
+      }
+      Object.assign(parameters, {
+        sma: { fast: values.sma50, slow: values.sma200 },
+        rsi: { period: values.rsi },
+        bollinger: { period: values.bb, multiplier: values.bb_mult },
+        macd: { fast: values.macd_fast, slow: values.macd_slow, signal: values.macd_signal },
+      });
+      try {
+        await api("/api/signals/settings", { ticker, settings: { interval, parameters } });
+      } catch (error) {
+        $("#indicatorError").textContent = error.message;
+        return;
+      }
       state.chartPeriods = values;
       rerender();
+    };
+    $("#resetStudies").onclick = async () => {
+      try {
+        const cfg = await api(
+          `/api/signals/settings?ticker=${encodeURIComponent(ticker)}&interval=${interval}&defaults=1`,
+        );
+        await api("/api/signals/settings", { ticker, settings: { interval, parameters: cfg.parameters } });
+        state.chartPeriods = legacyPeriods(cfg.parameters);
+        state.chartOverlays = { sma50: true, cost: true, journal: true, filings: true };
+        state.chartPanes = [];
+        state.chartIndicator = "none";
+        state.chartMuted = {};
+        state.chartSignals = false;
+        rerender();
+      } catch (error) {
+        $("#indicatorError").textContent = error.message;
+      }
     };
     function startAuto() {
       clearInterval(state.chartTimer);
@@ -368,7 +465,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         "roc_long",
         "trailing_high",
         "drawdown_pct",
-        ...new Set(Object.values(signal?.catalog || {}).flatMap(s=>s.fields)),
+        ...new Set(Object.values(signal?.catalog || {}).flatMap((s) => s.fields)),
       ].map((key) => [key, values(key)]),
     );
     const seriesMaps = Object.fromEntries(
@@ -387,12 +484,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       "adjusted_close",
       ...Object.keys(numericSeries),
     ];
-    const tableRows = r.rows.map((row) => ({
-      ...row,
-      ...Object.fromEntries(
-        Object.entries(seriesMaps).map(([key, map]) => [key, map.get(timeOf(row)) ?? ""]),
-      ),
-    }));
+    const tableRows = r.rows.map((row) => ({ ...row }));
     $("#chartDataTable").innerHTML =
       `<table><thead><tr>${columns.map((k) => `<th>${esc(k)}</th>`).join("")}</tr></thead><tbody>${[
         ...tableRows,
@@ -439,24 +531,39 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         timeOf(r.rows.find((row) => row.date.slice(0, 10) >= day))
       );
     }
-    function redraw() {
+    let firstDraw = true;
+    function redraw(keepRange = true) {
+      const previousRange =
+        !firstDraw && keepRange ? state.chart?.timeScale().getVisibleLogicalRange() : null;
+      firstDraw = false;
+      state.chartCleanup?.();
       if (state.chart) state.chart.remove();
       const mount = $("#chartMount");
       if (!mount) return;
       mount.replaceChildren();
       const pane = state.chartIndicator || "none",
-        height = pane === "none" ? 450 : 560;
+        height = 450 + state.chartPanes.length * 115;
       mount.style.height = height + "px";
-      $('#paneInfo').hidden = pane === "none";
-      const selected = [pane,...extraOverlays.filter(id=>$('#'+id).checked)].filter(id=>id!=="none");
-      $('#studyStatus').textContent = selected.filter(id=>
-        !(signal?.catalog?.[id]?.fields || []).some(field=>values(field).length)
-      ).map(id=>id==='vwap' ? 'VWAP unavailable: this needs intraday candles from the session open with complete volume.'
-        : `${signal?.catalog?.[id]?.name || id}: this needs at least ${signal?.catalog?.[id]?.minimum_history || "more"} complete candles.`).join(' ');
+      $(".indicator-settings > summary").textContent =
+        `Studies & Settings (${overlayChoices.filter(([id]) => $("#" + id).checked).length + state.chartPanes.length}) ⌄`;
+      $("#paneInfo").hidden = pane === "none";
+      const selected = [pane, ...extraOverlays.filter((id) => $("#" + id).checked)].filter(
+        (id) => id !== "none",
+      );
+      $("#studyStatus").textContent = selected
+        .filter((id) => !(signal?.catalog?.[id]?.fields || []).some((field) => values(field).length))
+        .map((id) =>
+          id === "vwap"
+            ? "VWAP unavailable: this needs intraday candles from the session open with complete volume."
+            : `${signal?.catalog?.[id]?.name || id}: this needs at least ${signal?.catalog?.[id]?.minimum_history || "more"} complete candles.`,
+        )
+        .join(" ");
       const css = getComputedStyle(document.documentElement),
         chart = LightweightCharts.createChart(mount, {
           width: mount.clientWidth,
           height,
+          handleScroll: { mouseWheel: false },
+          handleScale: { mouseWheel: false, pinch: true },
           layout: {
             background: {
               color: css.getPropertyValue("--surface-card").trim(),
@@ -535,6 +642,26 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           title: ticker,
         },
       );
+      const curves = [
+        { key: "close", field: "close", label: ticker, color: "#72a9c5", series: candles, pane: 0 },
+      ];
+      const addCurve = (field, label, color, pane = 0, type = LightweightCharts.LineSeries) => {
+        const series = chart.addSeries(
+          type,
+          {
+            color,
+            lineWidth: 1,
+            title: label,
+            lastValueVisible: false,
+            priceLineVisible: false,
+            ...(pane === 0 ? { priceFormat: format } : {}),
+          },
+          pane,
+        );
+        series.setData(values(field).map((v) => ({ ...v, value: pane === 0 ? price(v.value) : v.value })));
+        curves.push({ key: field, field, label, color, series, pane });
+        return series;
+      };
       candles.setData(
         bars.map((bar) =>
           state.chartType === "line"
@@ -545,20 +672,30 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
               },
         ),
       );
-      if (comparing)
-        chart
-          .addSeries(LightweightCharts.LineSeries, {
-            color: "#c7ac75",
-            lineWidth: 2,
-            priceFormat: format,
-            title: compare,
-          })
-          .setData(
-            (comparison.rows || []).map((row) => ({
-              time: timeOf(row),
-              value: (Number(row.close) / compareMap.get(common.time) - 1) * 100,
-            })),
-          );
+      if (comparing) {
+        const series = chart.addSeries(LightweightCharts.LineSeries, {
+          color: "#cbb37c",
+          lineWidth: 2,
+          priceFormat: format,
+          title: compare,
+        });
+        series.setData(
+          comparison.rows.map((row) => ({
+            time: timeOf(row),
+            value: (Number(row.close) / compareMap.get(common.time) - 1) * 100,
+          })),
+        );
+        curves.push({
+          key: "comparison",
+          label: compare,
+          color: "#cbb37c",
+          series,
+          pane: 0,
+          getValue: (row) => comparison.rows.find((v) => timeOf(v) === timeOf(row))?.close,
+          explanation:
+            "Benchmark on a shared percentage scale, starting at the first matching visible candle.",
+        });
+      }
       if (compare && !common)
         $("#chartReturnBase").textContent = `${compare}: no matching candles available for this range. `;
       const volume = chart.addSeries(
@@ -572,7 +709,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       );
       volume.setData(
         r.rows.flatMap((row, i) =>
-          row.volume === ""
+          row.volume == null || row.volume === ""
             ? []
             : [
                 {
@@ -584,79 +721,192 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         ),
       );
       volume.priceScale().applyOptions({ scaleMargins: { top: 0.1, bottom: 0 } });
-      for (const [id, values, color] of [
-        ["sma50", sma1, "#60a5fa"],
-        ["sma200", sma2, "#c4a0ef"],
-        ["bb", bb.upper, "#8f9699"],
-        ["bb", bb.lower, "#8f9699"],
-        ["high", numericSeries.trailing_high, "#c7ac75"],
+      curves.push({
+        key: "volume",
+        field: "volume",
+        label: "Volume",
+        color: "#94a1a7",
+        series: volume,
+        pane: 1,
+      });
+      for (const [id, field, label, color] of [
+        ["sma50", "sma50", `SMA ${p.sma50}`, "#72a9c5"],
+        ["sma200", "sma200", `SMA ${p.sma200}`, "#a598c7"],
+        ["bb", "bb_upper", "Bollinger upper", "#94a1a7"],
+        ["bb", "bb_lower", "Bollinger lower", "#94a1a7"],
+        ["high", "trailing_high", "Trailing high", "#cbb37c"],
       ])
-        if ($("#" + id).checked)
-          chart
-            .addSeries(LightweightCharts.LineSeries, {
-              color,
-              lineWidth: 1,
-              priceFormat: format,
-              lastValueVisible: false,
-              priceLineVisible: false,
-            })
-            .setData(values.map((v) => ({ ...v, value: price(v.value) })));
-      if (pane === "rsi")
-        chart.addSeries(LightweightCharts.LineSeries, { color: "#c4a0ef", lineWidth: 1 }, 2).setData(rsi);
-      if (pane === "macd") {
-        chart
-          .addSeries(LightweightCharts.LineSeries, { color: "#60a5fa", lineWidth: 1 }, 2)
-          .setData(macd.macdLine);
-        chart
-          .addSeries(LightweightCharts.LineSeries, { color: "#f59e0b", lineWidth: 1 }, 2)
-          .setData(macd.signalLine);
-        chart.addSeries(LightweightCharts.HistogramSeries, {}, 2).setData(macd.hist);
-      }
-      for (const [field, label, color] of extraPanes[pane] || [])
-        chart.addSeries(LightweightCharts.LineSeries, {color, lineWidth:1, title:label}, 2).setData(values(field));
-      if ($("#vwap").checked)
-        chart.addSeries(LightweightCharts.LineSeries, {color:"#cbb37c",lineWidth:2,title:"Session VWAP",priceFormat:format})
-          .setData(values("vwap").map(v=>({...v,value:price(v.value)})));
+        if ($("#" + id).checked) addCurve(field, label, color);
+      state.chartPanes.forEach((name, index) => {
+        const paneIndex = index + 2;
+        const fields =
+          name === "rsi"
+            ? [["rsi", `RSI ${p.rsi}`, "#a598c7"]]
+            : name === "macd"
+              ? [
+                  ["macd", "MACD", "#72a9c5"],
+                  ["macd_signal", "MACD signal", "#cbb37c"],
+                  ["macd_hist", "MACD histogram", "#94a1a7"],
+                ]
+              : extraPanes[name] || [];
+        for (const [field, label, color] of fields)
+          addCurve(
+            field,
+            label,
+            color,
+            paneIndex,
+            field === "macd_hist" ? LightweightCharts.HistogramSeries : LightweightCharts.LineSeries,
+          );
+      });
+      if ($("#vwap").checked) addCurve("vwap", "Session VWAP", "#cbb37c");
       let drawCloud = () => {};
       if ($("#ichimoku").checked) {
-        for (const [field, color] of [["tenkan","#72a9c5"],["kijun","#cf817b"],["cloud_a","#7dad98"],["cloud_b","#cbb37c"],["chikou","#a598c7"]])
-          chart.addSeries(LightweightCharts.LineSeries, {color,lineWidth:1,title:field,priceFormat:format,lastValueVisible:false,priceLineVisible:false})
-            .setData(values(field).map(v=>({...v,value:price(v.value)})));
-        drawCloud = cloudDrawing({chart,mount,candles,rows:r.rows,timeOf,price,displacement:signal.params.parameters.ichimoku.displacement});
-        chart.timeScale().subscribeVisibleLogicalRangeChange(()=>requestAnimationFrame(drawCloud));
-        mount.onpointermove=()=>requestAnimationFrame(drawCloud);
+        for (const [field, label, color] of [
+          ["tenkan", "Tenkan", "#72a9c5"],
+          ["kijun", "Kijun", "#cf817b"],
+          ["cloud_a", "Cloud A", "#7dad98"],
+          ["cloud_b", "Cloud B", "#cbb37c"],
+          ["chikou", "Chikou (lagging)", "#a598c7"],
+        ])
+          addCurve(field, label, color);
+        drawCloud = cloudDrawing({
+          chart,
+          mount,
+          candles,
+          rows: r.rows,
+          timeOf,
+          price,
+          displacement: signal.params.parameters.ichimoku.displacement,
+          enabled: () => !state.chartMuted?.cloud_a && !state.chartMuted?.cloud_b,
+        });
+        chart.timeScale().subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(drawCloud));
+        mount.onpointermove = () => requestAnimationFrame(drawCloud);
       }
-      const holding = state.data.portfolio.holdings.find((h) => h.ticker === ticker);
-      if (holding?.basis_complete && holding.shares)
+      const guide = (raw, label, color) =>
         candles.createPriceLine({
-          price: price(holding.cost_basis / holding.shares),
-          color: "#dd635f",
+          price: price(Number(raw)),
+          color,
           lineWidth: 1,
           lineStyle: 2,
-          title: "Average basis",
+          title: label,
         });
-      for (const j of state.data.journal.filter(
-        (j) => j.ticker === ticker && j.trigger_kind.startsWith("price_") && j.trigger_value,
-      ))
-        candles.createPriceLine({
-          price: price(Number(j.trigger_value)),
-          color: "#f59e0b",
-          lineWidth: 1,
-          lineStyle: 2,
-          title: "Journal trigger",
+      const lineAdapter = (lines) => ({
+        applyOptions: ({ visible }) =>
+          lines.forEach((line) => line.applyOptions({ lineVisible: visible, axisLabelVisible: visible })),
+      });
+      if ($("#cost").checked && signal?.cost_lines?.average != null) {
+        const raw = signal.cost_lines.average,
+          line = guide(raw, "Average basis", "#cf817b");
+        curves.push({
+          key: "cost",
+          label: "Average basis",
+          color: "#cf817b",
+          series: lineAdapter([line]),
+          getValue: () => raw,
+          explanation: signal.cost_lines.method,
         });
+      }
+      if ($("#lots").checked && signal?.cost_lines?.lots?.length) {
+        const lines = signal.cost_lines.lots.map((l) =>
+          guide(l.price, `${l.account} · ${l.term || "term unknown"} · ${l.shares} shares`, "#a598c7"),
+        );
+        curves.push({
+          key: "lots",
+          label: "Tax lots",
+          color: "#a598c7",
+          series: lineAdapter(lines),
+          getValue: () => `${lines.length} reconciled lots`,
+          explanation: signal.cost_lines.lots
+            .map(
+              (l) =>
+                `${l.account}: ${l.shares} shares, ${l.term || "term unavailable"}, basis/share $${l.price}.`,
+            )
+            .join(" "),
+        });
+      }
+      if (($("#cost").checked || $("#lots").checked) && signal?.cost_lines?.unavailable)
+        $("#studyStatus").textContent +=
+          " Cost basis unavailable: current reconciled lots and matching complete basis are needed.";
+      const journal = state.data.journal.filter((j) => j.ticker === ticker);
+      if ($("#journal").checked)
+        journal
+          .filter((j) => j.trigger_kind.startsWith("price_") && j.trigger_value)
+          .forEach((j, index) => {
+            const line = guide(j.trigger_value, "Journal trigger", "#cbb37c");
+            curves.push({
+              key: "trigger" + index,
+              label: `Journal trigger ${index + 1}`,
+              color: "#cbb37c",
+              series: lineAdapter([line]),
+              getValue: () => j.trigger_value,
+              explanation: `${j.trigger_kind}: ${j.reason || "No reason recorded."}`,
+            });
+          });
+      let fibState = { levels: [] },
+        fibLines = [],
+        fibTimer,
+        fibRequest = 0;
+      if ($("#fib").checked)
+        for (const [index, label] of ["23.6%", "38.2%", "50.0%", "61.8%"].entries())
+          curves.push({
+            key: "fib" + index,
+            label: "Fib " + label,
+            color: "#cbb37c",
+            series: {
+              applyOptions: ({ visible }) =>
+                fibLines[index]?.applyOptions({ lineVisible: visible, axisLabelVisible: visible }),
+            },
+            getValue: () => fibState.levels[index]?.price,
+            explanation:
+              "Visible-range Fibonacci retracement from the most recent observed highest high and lowest low. A reference level, not a predicted target.",
+          });
+      const technical = state.chartSignals
+        ? (signal?.chart_events || [])
+            .filter((e) => state.chartMarks[e.study])
+            .map((e) => ({ ...e, time: intraday ? Number(e.time) : e.time }))
+        : [];
+      const events = [
+        ...technical,
+        ...($("#filings").checked
+          ? (state.data.filings || [])
+              .filter((f) => f.ticker === ticker)
+              .map((f) => ({
+                time: markerTime(f.date),
+                label: `SEC ${f.form}`,
+                reason: `Filed ${f.date}.`,
+                coverage: "Filing date; not an execution time or a claim that the filing was reviewed.",
+              }))
+          : []),
+        ...($("#journal").checked
+          ? journal.map((j) => ({
+              time: markerTime(j.date),
+              label: `Journal · ${j.action}`,
+              reason: j.reason || "No reason recorded.",
+            }))
+          : []),
+      ];
       const markers = [
-        ...($("#sequential").checked ? sequentialMarkers(r.rows,timeOf).map(m=>({...m,day:null})) : []),
-        ...state.data.journal
+        ...technical.map((e) => ({
+          time: e.time,
+          day: null,
+          text: e.study,
+          position: e.direction > 0 ? "belowBar" : "aboveBar",
+          color: e.direction > 0 ? "#7dad98" : "#cf817b",
+          shape: e.direction > 0 ? "arrowUp" : "arrowDown",
+        })),
+        ...($("#sequential").checked
+          ? sequentialMarkers(r.rows, timeOf).map((m) => ({ ...m, day: null }))
+          : []),
+        ...($("#journal").checked ? state.data.journal : [])
           .filter((j) => j.ticker === ticker)
           .map((j) => ({
             day: j.date,
-            text: j.action,
+            text: "Journal · " + j.action,
             position: "belowBar",
             color: "#60a5fa",
             shape: "circle",
           })),
-        ...(state.data.filings || [])
+        ...($("#filings").checked ? state.data.filings || [] : [])
           .filter((f) => f.ticker === ticker)
           .map((f) => ({
             day: f.date,
@@ -666,7 +916,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             shape: "square",
           })),
       ]
-        .map(({ day, ...marker }) => day === null ? marker : ({ ...marker, time: markerTime(day) }))
+        .map(({ day, ...marker }) => (day === null ? marker : { ...marker, time: markerTime(day) }))
         .filter((m) => m.time != null)
         .sort((a, b) => (a.time > b.time ? 1 : a.time < b.time ? -1 : 0));
       if (markers.length) LightweightCharts.createSeriesMarkers(candles, markers);
@@ -674,7 +924,24 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       const panes = chart.panes();
       panes[0]?.setHeight(300);
       panes[1]?.setHeight(85);
-      panes[2]?.setHeight(115);
+      panes.slice(2).forEach((pane) => pane.setHeight(115));
+      const experience = chartExperience({
+        chart,
+        mount,
+        curves,
+        rows: r.rows,
+        timeOf,
+        signal: signal || { catalog: {} },
+        state,
+        esc,
+        modal,
+        save,
+        events,
+      });
+      state.chartCleanup = () => {
+        experience.stop();
+        clearTimeout(fibTimer);
+      };
       const show = (row) => {
         $("#chartReadout").innerHTML =
           `<b>` +
@@ -684,18 +951,19 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             .map((k) => `<span>${k[0].toUpperCase()} <strong>${money(Number(row[k]), 2)}</strong></span>`)
             .join("")}` +
           `<span>Vol <strong>` +
-          `${row.volume === "" ? "—" : Number(row.volume).toLocaleString()}` +
+          `${row.volume == null || row.volume === "" ? "—" : Number(row.volume).toLocaleString()}` +
           `</strong></span>`;
       };
       show(r.rows.at(-1));
-      chart.subscribeCrosshairMove((param) =>
-        {show(r.rows.find((row) => timeOf(row) === param.time) || r.rows.at(-1)); requestAnimationFrame(drawCloud);},
-      );
+      chart.subscribeCrosshairMove((param) => {
+        show(r.rows.find((row) => timeOf(row) === param.time) || r.rows.at(-1));
+        requestAnimationFrame(drawCloud);
+      });
       const facts = [
         ["Last close", money(bars.at(-1).close, 2)],
-        [`SMA ${p.sma50}`, money(sma1.at(-1)?.value, 2)],
-        [`SMA ${p.sma200}`, money(sma2.at(-1)?.value, 2)],
-        [`RSI ${p.rsi}`, rsi.at(-1)?.value?.toFixed(1) || "Unavailable"],
+        [`SMA ${p.sma50}`, money(r.rows.at(-1).sma50 == null ? null : Number(r.rows.at(-1).sma50), 2)],
+        [`SMA ${p.sma200}`, money(r.rows.at(-1).sma200 == null ? null : Number(r.rows.at(-1).sma200), 2)],
+        [`RSI ${p.rsi}`, r.rows.at(-1).rsi == null ? "Unavailable" : Number(r.rows.at(-1).rsi).toFixed(1)],
       ];
       $("#technicalFacts").innerHTML =
         '<span class="eyebrow">Technical facts</span>' +
@@ -706,6 +974,38 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           typeof t === "object"
             ? `${t.year}-${String(t.month).padStart(2, "0")}-${String(t.day).padStart(2, "0")}`
             : t;
+        if ($("#fib").checked) {
+          clearTimeout(fibTimer);
+          const request = ++fibRequest;
+          fibTimer = setTimeout(async () => {
+            try {
+              const next = await api("/api/chart/levels", {
+                ticker,
+                source,
+                interval,
+                from: canonical(bounds.from),
+                to: canonical(bounds.to),
+              });
+              if (state.chart !== chart || !mount.isConnected || request !== fibRequest) return;
+              fibLines.forEach((line) => candles.removePriceLine(line));
+              fibState = next;
+              fibLines = next.levels.map((level, index) =>
+                guide(level.price, `Fib ${["23.6", "38.2", "50.0", "61.8"][index]}%`, "#cbb37c"),
+              );
+              fibLines.forEach((line, index) =>
+                line.applyOptions({
+                  lineVisible: !state.chartMuted?.["fib" + index],
+                  axisLabelVisible: !state.chartMuted?.["fib" + index],
+                }),
+              );
+              mount.dataset.fibLevels = JSON.stringify(next.levels);
+              experience.refresh();
+              if (next.unavailable) $("#studyStatus").textContent += " " + next.unavailable;
+            } catch (error) {
+              if (state.chart === chart) $("#studyStatus").textContent = error.message;
+            }
+          }, 180);
+        }
         state.chartContext = {
           ticker,
           source: source,
@@ -727,7 +1027,8 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         };
         renderContexts();
       });
-      if (state.chartRange === "All" || visible.length < 2) chart.timeScale().fitContent();
+      if (previousRange) chart.timeScale().setVisibleLogicalRange(previousRange);
+      else if (state.chartRange === "All" || visible.length < 2) chart.timeScale().fitContent();
       else chart.timeScale().setVisibleRange({ from: visible[0].time, to: visible.at(-1).time });
       state.chartObserver?.disconnect();
       state.chartObserver = new ResizeObserver(() => {
@@ -740,6 +1041,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       });
       state.chartObserver.observe(mount);
       requestAnimationFrame(drawCloud);
+      requestAnimationFrame(() => experience.refresh());
     }
     $$("[data-chart-range]").forEach(
       (button) =>
@@ -750,10 +1052,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             b.setAttribute("aria-pressed", String(b === button));
           });
           save();
-          redraw();
+          redraw(false);
         }),
     );
-    for (const id of ["sma50", "sma200", "bb", "high", ...extraOverlays])
+    for (const [id] of overlayChoices)
       $("#" + id).onchange = () => {
         state.chartOverlays = {
           ...state.chartOverlays,
@@ -764,6 +1066,8 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       };
     $("[name=indicator]").onchange = (e) => {
       state.chartIndicator = e.target.value;
+      state.chartPanes = e.target.value === "none" ? [] : [e.target.value];
+      for (const name of Object.keys(paneNames)) $("#pane-" + name).checked = state.chartPanes.includes(name);
       save();
       redraw();
     };
@@ -773,6 +1077,46 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         save();
         redraw();
       };
+    for (const name of Object.keys(paneNames))
+      $("#pane-" + name).onchange = (e) => {
+        state.chartPanes = Object.keys(paneNames).filter((k) => $("#pane-" + k).checked);
+        state.chartIndicator = state.chartPanes[0] || "none";
+        $("[name=indicator]").value = state.chartIndicator;
+        save();
+        redraw();
+      };
+    $$("[data-mark-study]").forEach(
+      (el) =>
+        (el.onchange = () => {
+          state.chartMarks[el.dataset.markStudy] = el.checked;
+          save();
+          redraw();
+        }),
+    );
+    function signalToggle() {
+      $("#chartSignals").textContent = `▲▼ Signals: ${state.chartSignals ? "on" : "off"}`;
+      $("#chartSignals").setAttribute("aria-pressed", String(!!state.chartSignals));
+    }
+    $("#chartSignals").onclick = () => {
+      state.chartSignals = !state.chartSignals;
+      signalToggle();
+      save();
+      redraw();
+    };
+    signalToggle();
+    $("#spyComparison").setAttribute("aria-pressed", String(compare === "SPY"));
+    $("#spyComparison").onclick = () => {
+      state.chartCompare = compare === "SPY" ? "" : "SPY";
+      state.chartDisplay = "percent";
+      rerender();
+    };
+    $$("[data-chart-preset]").forEach(
+      (el) =>
+        (el.onclick = () => {
+          applyPreset(state, el.dataset.chartPreset);
+          rerender();
+        }),
+    );
     redraw();
     save();
   }

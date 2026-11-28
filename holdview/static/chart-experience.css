@@ -1,0 +1,37 @@
+.chart-presets { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:10px 0 14px; font-size:11px; color:var(--text-muted); }
+.chart-presets .filter-pill { font-size:11px; padding:5px 9px; }
+.indicator-settings > form { width:360px; max-width:calc(100vw - 24px); max-height:72vh; overflow:auto; overscroll-behavior:contain; padding:16px; }
+.study-menu-heading,.study-menu-footer { display:flex; justify-content:space-between; gap:10px; align-items:center; }
+.study-menu-heading { font-size:14px; }
+.study-menu-footer { position:sticky; bottom:-16px; background:var(--surface-card); padding:12px 0; border-top:1px solid var(--border); }
+.indicator-settings fieldset { border:0; border-top:1px solid var(--border); padding:14px 0 4px; margin:14px 0 0; }
+.indicator-settings legend { color:var(--text-muted); font-size:11px; letter-spacing:.04em; padding:0 6px 0 0; }
+.study-row { display:grid; grid-template-columns:1fr 18px; align-items:center; gap:8px; margin:9px 0; }
+.study-switch { display:flex; align-items:center; gap:8px; font-size:12px; margin:7px 0; }
+.indicator-settings input[type=checkbox] { appearance:none; width:26px; min-width:26px; height:15px; min-height:0; padding:0; margin:0; border:1px solid var(--text-muted); border-radius:12px; background:var(--surface-field); position:relative; }
+.indicator-settings input[type=checkbox]:after { content:''; position:absolute; left:3px; top:3px; width:7px; height:7px; border-radius:50%; background:var(--text-muted); }
+.indicator-settings input[type=checkbox]:checked { background:var(--primary); border-color:var(--primary); }
+.indicator-settings input[type=checkbox]:checked:after { background:white; transform:translateX(11px); }
+.study-dot { width:7px; height:7px; border-radius:50%; background:var(--swatch); }
+.study-tune { grid-column:1/-1; margin:0 0 4px 34px; }
+.study-tune > summary { font-size:11px; color:var(--text-muted); cursor:pointer; }
+.study-tune .form-grid { gap:8px; margin:8px 0; }
+.study-tune .form-field { margin:0; }
+.indicator-settings :focus-visible { outline:1px solid var(--primary); outline-offset:2px; }
+.chart-legends { position:absolute; inset:0; pointer-events:none; z-index:5; }
+.curve-legend { position:absolute; left:9px; display:flex; flex-wrap:wrap; gap:3px 9px; max-width:calc(100% - 95px); background:color-mix(in srgb,var(--surface-card) 89%,transparent); border-radius:6px; padding:4px 7px; backdrop-filter:blur(5px); pointer-events:auto; }
+.curve-item { display:inline-flex; align-items:center; gap:4px; font-size:10px; color:var(--text-muted); }
+.curve-mute { border:0; background:transparent; display:inline-flex; align-items:center; gap:5px; color:inherit; padding:2px 0; font:inherit; }
+.curve-mute i { width:6px; height:6px; border-radius:50%; background:var(--curve); }
+.curve-value { font-weight:500; font-variant-numeric:tabular-nums; color:var(--text-main); }
+.curve-mute.muted { opacity:.45; text-decoration:line-through; }
+.curve-item .signal-info { width:14px; height:14px; font-size:9px; }
+.chart-zoom { position:absolute; right:80px; bottom:32px; z-index:6; display:flex; border:1px solid var(--border); background:var(--surface-card); border-radius:7px; }
+.chart-zoom button { border:0; padding:5px 8px; background:none; color:var(--text-muted); font-size:10px; }
+.chart-zoom svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; vertical-align:middle; }
+.chart-scroll-hint { position:absolute; z-index:6; left:50%; bottom:66px; transform:translateX(-50%); padding:7px 10px; border-radius:7px; background:var(--surface-card); border:1px solid var(--border); color:var(--text-muted); font-size:11px; opacity:0; transition:opacity .18s; pointer-events:none; white-space:nowrap; }
+.chart-scroll-hint.show { opacity:1; }
+.chart-event-card { padding:10px 12px; margin:10px 0; border-left:2px solid var(--primary); font-size:12px; background:var(--surface-note); border-radius:4px; }
+.chart-event-card p { margin:4px 0; }
+@media(max-width:600px) { .curve-legend { max-width:calc(100% - 65px); gap:2px 6px; } .curve-item { font-size:9px; } .chart-scroll-hint { white-space:normal; width:80%; text-align:center; } }
+@media(max-width:600px) { .indicator-settings > form { position:fixed; left:12px !important; right:12px; top:90px; width:auto; max-width:none; max-height:calc(100dvh - 130px); } }
