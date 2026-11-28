@@ -2286,6 +2286,8 @@ th {
   margin-right: auto;
   font-weight: 600;
 }
+.lot-soon { background:var(--surface-note); }
+.lot-soon td:nth-last-child(2) { color:var(--warning); font-weight:600; }
 .review-basis {
   margin: 0 0 20px;
   padding: 12px 0 16px;

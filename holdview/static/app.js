@@ -301,9 +301,18 @@ function holdingsTable(holdings) {
 function portfolioView() {
   return views.portfolio();
 }
-function washView() {
+function washView(ticker = "") {
   const w = state.data.portfolio.wash_sales;
-  return `<div class="card"><h2>Wash-sale checks</h2><p class="help">${esc(w.scope)}</p>${w.missing_accounts.length ? `<div class="callout">Transaction history missing: ${esc(w.missing_accounts.join(", "))}</div>` : ""}${w.unknown_loss_sales ? `<div class="callout">${w.unknown_loss_sales} sale(s) lack realized gain/loss data.</div>` : ""}${w.unresolved_realized_symbols ? `<div class="callout">${w.unresolved_realized_symbols} historical realized lots have no sourced ticker mapping. Exact-ticker checks are unavailable for those securities.</div>` : ""}${w.checks.map((c) => `<div class="triage-row"><div><strong>${esc(c.ticker)} · ${esc(c.status)}</strong><small>Sale ${c.sale.date} · ${c.open ? "Window open until" : "Window ended"} ${c.through} · ${c.coverage_complete ? "Imported coverage complete" : "Partial imported coverage"}</small></div><span>${c.matches.length} replacement buys/DRIPs</span></div>`).join("") || '<p class="muted">No loss sales identified in the available history.</p>'}</div>`;
+  return `<div class="card"><h2>Wash-sale checks</h2><p class="help">${esc(w.scope)}</p>${w.missing_accounts.length ? `<div class="callout">Transaction history missing: ${esc(w.missing_accounts.join(", "))}</div>` : ""}${w.unknown_loss_sales ? `<div class="callout">${w.unknown_loss_sales} sale(s) lack realized gain/loss data.</div>` : ""}${w.unresolved_realized_symbols ? `<div class="callout">${w.unresolved_realized_symbols} historical realized lots have no sourced ticker mapping. Exact-ticker checks are unavailable for those securities.</div>` : ""}${
+    w.checks
+      .filter((c) => !ticker || c.ticker === ticker)
+      .map(
+        (c) =>
+          `<div class="triage-row"><div><strong>${esc(c.ticker)} · ${esc(c.status)}</strong><small>Sale ${c.sale.date} · ${c.open ? "Window open until" : "Window ended"} ${c.through} · ${c.coverage_complete ? "Imported coverage complete" : "Partial imported coverage"}</small></div><span>${c.matches.length} replacement buys/DRIPs</span></div>`,
+      )
+      .join("") ||
+    '<p class="muted">No loss sales identified in the available history.</p>'
+  }</div>`;
 }
 function researchView() {
   return (
@@ -403,19 +412,19 @@ async function loadTickerTab() {
       if (state.tab !== "brief") return;
       target.innerHTML = `<div class="card"><div class="button-row">${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}</div><div class="markdown">${markdown(data.content)}</div></div>`;
     } else
-      target.innerHTML = `<div class="card"><h2>No brief yet</h2><p>Research ${esc(state.ticker)} from your reports and source filings.</p>${button("Create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>`;
+      target.innerHTML = `<div class="card"><h2>No brief yet</h2><p>A brief keeps the ongoing thesis, business facts and risks in one place. A review compares independent perspectives for a decision today. Research ${esc(state.ticker)} from your reports and source filings.</p>${button("Create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>`;
   } else if (state.tab === "lots") {
     const h = state.data.portfolio.holdings.find(
       (h) => h.ticker === state.ticker,
     );
-    target.innerHTML = `<div class="card"><h2>Lots & tax · ${esc(state.ticker)}</h2><p class="help">Long-term starts after more than one year. Dates use the imported acquisition date; adjusted/tacked holding periods must be reflected in your source data.</p>${h ? `<div class="table-wrap"><table><thead><tr><th>Account</th><th>Lot</th><th>Acquired</th><th>Shares</th><th>Basis (total)</th><th>Gain/loss</th><th>Term</th><th>Long-term on</th><th>Reconciled</th></tr></thead><tbody>${h.lots.map((l) => `<tr><td>${esc(l.account_label || l.account)}</td><td>${esc(l.lot_id)}</td><td>${l.acquired}</td><td>${l.shares}</td><td>${money(l.cost_basis, 2)}</td><td>${money(l.gain, 2)}</td><td>${esc(l.term || "Unavailable")}</td><td>${l.long_term_on ? l.long_term_on + " (" + l.days_to_long_term + "d)" : "Unavailable"}</td><td>${l.reconciled ? "Yes" : "Unavailable / stale"}</td></tr>`).join("")}</tbody></table></div>` : "<p>No imported position.</p>"}${h && !h.lots.length ? '<div class="callout">Lot-level tax checks need a lots export.</div>' : ""}</div>${washView()}`;
+    target.innerHTML = `<div class="card"><h2>Lots & tax · ${esc(state.ticker)}</h2><p class="help">Long-term starts after more than one year. Dates use the imported acquisition date; adjusted/tacked holding periods must be reflected in your source data.</p>${h ? `<div class="table-wrap"><table><thead><tr><th>Account</th><th>Lot</th><th>Acquired</th><th>Shares</th><th>Basis (total)</th><th>Gain/loss</th><th>Term</th><th>Long-term on</th><th>Reconciled</th></tr></thead><tbody>${h.lots.map((l, index) => `<tr class="${l.term === "short" && l.days_to_long_term != null && l.days_to_long_term <= 30 ? "lot-soon" : ""}"><td>${esc(l.account_label || l.account)}</td><td><span title="${esc(l.lot_id)}">Lot ${index + 1}</span></td><td>${l.acquired}</td><td>${l.shares}</td><td>${money(l.cost_basis, 2)}</td><td>${money(l.gain, 2)}</td><td>${esc(l.term || "Unavailable")}</td><td>${l.long_term_on ? l.long_term_on + (l.term === "short" ? " · in " + l.days_to_long_term + " days" : "") : "Unavailable"}</td><td>${l.reconciled ? "Yes" : "Unavailable / stale"}</td></tr>`).join("")}</tbody></table></div>` : "<p>No imported position.</p>"}${h && !h.lots.length ? '<div class="callout">Lot-level tax checks need a lots export.</div>' : ""}</div>${washView(state.ticker)}`;
   } else if (state.tab === "journal")
     target.innerHTML =
-      state.data.journal
+      `<div class="card"><div class="card-header"><h2>Decisions · ${esc(state.ticker)}</h2>${button("Log decision", "journal", `data-symbol="${state.ticker}"`)}</div></div>` +
+      (state.data.journal
         .filter((j) => j.ticker === state.ticker)
         .map(journalCard)
-        .join("") ||
-      `<div class="card"><p>No decisions yet.</p>${button("Log decision", "journal", `data-symbol="${state.ticker}"`)}</div>`;
+        .join("") || '<div class="card"><p>No decisions yet.</p></div>');
   else await charts.render(target);
 }
 function workflowForm(kind, ticker = "") {

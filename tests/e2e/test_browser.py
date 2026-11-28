@@ -172,6 +172,7 @@ def test_portfolio_lots_pretrade_and_confirmed_decision_survive_reload(browser_p
     page.get_by_role('button',name='Lots & tax',exact=True).click()
     expect(page.locator('#tickerContent')).to_contain_text('Personal taxable')
     expect(page.locator('#tickerContent')).to_contain_text('reconciled',ignore_case=True)
+    expect(page.locator('#tickerContent span[title=N1]')).to_have_text('Lot 1')
     page.get_by_role('button',name='Pre-trade check',exact=True).click()
     page.locator('[name=account_key]').select_option(label='Merrill · Rollover IRA (IRA)')
     page.locator('[name=shares]').fill('60')
