@@ -3315,3 +3315,7 @@ dialog:has(#secContactForm) {
 .research-pdf-row { display: flex; gap: 12px; align-items: center; min-width: 0; }
 .research-pdf-row .file-card { flex: 1; min-width: 0; }
 .file-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.evidence-request { border-top: 1px solid var(--border); padding: 14px 0; }
+.evidence-request p { font-size: 13px; line-height: 1.6; }
+.evidence-request .eyebrow { margin-right: 8px; }
+.evidence-panel h2 { font-size: 17px; }

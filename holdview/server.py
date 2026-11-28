@@ -24,6 +24,7 @@ from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
 from .onboarding import setup_state, save_setup, session_state, save_sec_contact
 from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults
+from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
 
 STATIC = Path(__file__).parent / "static"
 
@@ -67,11 +68,22 @@ class App:
         return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
                 "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
-                'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store),
+                'evidence_requests': requests_view(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/evidence/skip':
+            return skip_request(s, data['id'])
+        if route == '/api/evidence/reset':
+            return reset_type(s, data['type'])
+        if route == '/api/evidence/rerun':
+            params = rerun_data(s, data['id'])
+            if any(j.get('evidence_request') == data['id'] and j['status'] in {'running','queued'} for j in self.jobs.jobs.values()):
+                raise ValueError('This evidence update is already running')
+            result = self.jobs.submit('review', params)
+            self.jobs.jobs[result['id']]['evidence_request'] = data['id']
+            return result
         if route == '/api/refresh-all':
             return refresh_all(s)
         if route == '/api/reviews/batch':

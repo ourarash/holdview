@@ -14,6 +14,7 @@ import { reviewView } from "./review-ui.js";
 import { reviewerInspection } from "./reviewer-info.js";
 import { renderJobReviewers } from "./job-review.js";
 import { weeklyPanel, runRefresh } from "./weekly-ui.js";
+import { evidencePanel, evidenceHelp } from "./evidence-ui.js";
 import { claimHelp } from "./claim-help.js";
 import { researchLibrary } from "./research-library.js";
 import {
@@ -250,6 +251,7 @@ function renderView() {
   const content = $("#mainContent");
   if (state.view === "home") {
     content.innerHTML =
+      evidencePanel({data:state.data, esc, button, money}) +
       `<div id="weeklyPanel">${weeklyPanel({ data: state.data, esc, button })}</div>` +
       sessionUI.card() +
       home() +
@@ -393,6 +395,7 @@ async function loadTickerTab() {
     target.innerHTML = reviewView({
       review,
       sources: state.data.web_sources,
+      evidence: evidencePanel({data:state.data, esc, button, money, ticker:state.ticker}),
       decisionSaved: state.lastDecisionTicker === state.ticker,
       ticker: state.ticker,
       markdown,
@@ -1362,6 +1365,23 @@ document.addEventListener("click", async (e) => {
       );
       return;
     }
+    if (a === "evidence-get") {
+      const row = state.data.evidence_requests.requests.find(r => r.id === t.dataset.id);
+      if (row) modal("Get the missing evidence", evidenceHelp(row, {esc, button}));
+      return;
+    }
+    if (a === "evidence-skip") {
+      await api("/api/evidence/skip", {id:t.dataset.id});
+      await refresh();
+      return;
+    }
+    if (a === "evidence-rerun") {
+      t.disabled = true;
+      try { const job = await api("/api/evidence/rerun", {id:t.dataset.id}); showJob(job); }
+      finally { t.disabled = false; }
+      return;
+    }
+    if (a === "fresh-data") { importDialog(); return; }
     if (a === "research-mode") {
       state.researchMode = t.dataset.mode;
       renderView();

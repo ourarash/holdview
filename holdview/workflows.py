@@ -11,6 +11,8 @@ from .portfolio import portfolio, pretrade
 from .research import attach_context
 from .store import digest, markdown_record, now, uid
 from .onboarding import setup_state, overview_pack, verify_overview, overview_markdown
+from .evidence_requests import PROMPT as EVIDENCE_PROMPT, ingest_requests, mark_used
+from .review_updates import retained_passes
 
 REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
 Write in plain English and address the reader as 'you'. Explain necessary financial jargon.
@@ -133,6 +135,12 @@ class Jobs:
             if not fresh:
                 raise ValueError("No new reports: selected PDFs were already digested, or none were selected")
             data = {**data, "attachments": fresh}
+        data = dict(data)
+        data.pop('_retained', None)
+        if data.get('reuse_review'):
+            if kind != 'review':
+                raise ValueError('Only holding reviews support targeted updates')
+            data['_retained'] = retained_passes(self.store, data['reuse_review'], ticker, data.get('rerun_roles'))
         # Freeze evidence synchronously at submission, before any agent starts.
         context, provenance = overview_pack(self.store) if kind == 'overview' else self.context(ticker, data.get("attachments"), data.get("chart"))
         ident = uid()
@@ -144,6 +152,10 @@ class Jobs:
             job.update(agent_calls={}, agent_instructions=INSTRUCTIONS, focus=str(data.get('question') or ''),
                 web_research={'allowed': bool(data.get('web', False)),
                     'used': None if data.get('web') else False, 'observed_roles': []})
+        if data.get('_retained'):
+            job.update(reused_from=data['reuse_review'], retained_contexts=data['_retained']['contexts'])
+            job['models'].extend(data['_retained']['models'])
+            job['agent_calls'].update(data['_retained']['calls'])
         job['policy_unknown'] = not json.loads(context)['policy_status']['policy_known']
         with self.lock:
             self.jobs[ident] = job
@@ -218,7 +230,9 @@ class Jobs:
                 tags = 'concentration, unrealized_loss, unrealized_gain, tax_loss, near_long_term, missing_data'
                 if not job['policy_unknown']:
                     tags += ', policy_fit'
-                answer = self._call(job, data, prefix + 'Rank a short list of at most 10 imported holdings for the first weekly session. Consider concentration versus configured thresholds, largest unrealized losers/winners, long-term tax-loss lots, short-term lots within 30 days of long-term and missing data. Only assess policy fit when preferences are known. Read the whole positions, lots and realized history. Return one fenced holdview-overview JSON object with ranked: [{ticker, reason_tags, fact_ids}]. Use only supplied fact IDs. Allowed reason_tags: ' + tags + '. Cite the cap/tax_loss/near_long_term/missing_data fact for the corresponding tag and the gain fact for gain/loss tags. Policy fit is judgment. No prose or numeric values: the app renders every figure from verified facts. Do not treat missing data as zero.')
+                answer = self._call(job, data, prefix + 'Rank a short list of at most 10 imported holdings for the first weekly session. Consider concentration versus configured thresholds, largest unrealized losers/winners, long-term tax-loss lots, short-term lots within 30 days of long-term and missing data. Only assess policy fit when preferences are known. Read the whole positions, lots and realized history. Return one fenced holdview-overview JSON object with ranked: [{ticker, reason_tags, fact_ids}]. Use only supplied fact IDs. Allowed reason_tags: ' + tags + '. Cite the cap/tax_loss/near_long_term/missing_data fact for the corresponding tag and the gain fact for gain/loss tags. Policy fit is judgment. No prose or numeric values: the app renders every figure from verified facts. Do not treat missing data as zero.' + EVIDENCE_PROMPT)
+                answer, suggestions, notes = ingest_requests(self.store, answer, requested_by=f'reviews/overview-{ident}.md', allowed_tickers={f['ticker'] for f in job['provenance']['facts'].values()})
+                job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 ranked = verify_overview(answer, job['provenance']['facts'], allow_policy_fit=not job['policy_unknown'])
                 job['ranked'] = ranked
                 body = overview_markdown(ranked)
@@ -236,9 +250,11 @@ class Jobs:
                     "bear": "Give the strongest sourced case for trimming, selling or waiting. Test business deterioration, valuation and thesis invalidation; do not manufacture a bearish conclusion.",
                     "risk": "Assess portfolio fit, account placement, concentration, lots, tax friction and missing data. Do not choose tax lots or assume tax rates. A policy breach is a review trigger, not an order.",
                 }
-                passes = {}
+                passes = dict(data.get("_retained", {}).get("passes", {}))
+                if passes:
+                    prefix += "This is a targeted update. Retained passes were written against their earlier saved facts, not the newly imported evidence: " + ", ".join(passes) + ". Treat them as dated prior analysis and resolve conflicts using current sources.\n"
                 with ThreadPoolExecutor(max_workers=3) as pool:
-                    futures = {pool.submit(self._call, job, data, prefix + f"Review {ticker} from the {role} perspective. " + prompt + " Use headings: Position, Evidence, Risks, Missing evidence, Proposed action. Start Position with a short plain-English paragraph giving your view and the main reason. Address the reader as you; explain jargon. Put supporting detail below it. You do not see other reviewers.", role, roles[role], (data.get("role_models") or {}).get(role, ""), (data.get("role_efforts") or {}).get(role, "")): role for role, prompt in prompts.items()}
+                    futures = {pool.submit(self._call, job, data, prefix + f"Review {ticker} from the {role} perspective. " + prompt + " Use headings: Position, Evidence, Risks, Missing evidence, Proposed action. Start Position with a short plain-English paragraph giving your view and the main reason. Address the reader as you; explain jargon. Put supporting detail below it. You do not see other reviewers.", role, roles[role], (data.get("role_models") or {}).get(role, ""), (data.get("role_efforts") or {}).get(role, "")): role for role, prompt in prompts.items() if role not in passes}
                     try:
                         for future in as_completed(futures):
                             passes[futures[future]] = future.result()
@@ -249,7 +265,9 @@ class Jobs:
                         raise
                 if self.cancels[ident].is_set():
                     raise InterruptedError("Stopped by you")
-                synthesis = self._call(job, data, prefix + REVIEW_SYNTHESIS_TASK + json.dumps(passes), "synthesis")
+                synthesis = self._call(job, data, prefix + REVIEW_SYNTHESIS_TASK + EVIDENCE_PROMPT + json.dumps(passes), "synthesis")
+                synthesis, suggestions, notes = ingest_requests(self.store, synthesis, ticker=ticker, requested_by=f"reviews/review-{ticker}-{ident}.md", allowed_tickers={ticker})
+                job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 calculated = ""
                 marker = "```holdview-proposal\n"
                 if marker in synthesis:
@@ -271,7 +289,9 @@ class Jobs:
                 body = synthesis + calculated + "\n\n---\n## Independent agent passes\n\n" + "\n\n".join("### " + role.title() + "\n\n" + passes[role] for role in ("bull", "bear", "risk"))
                 path = f"reviews/review-{ticker}-{ident}.md"
             elif kind == "brief":
-                body = self._call(job, data, prefix + f"Create or update the Markdown investment brief for {ticker}. Begin with # {ticker} and ## What's new ({self.store.today().isoformat()}). Preserve useful existing material. Cover business/fund structure, latest quarter, guidance, valuation assumptions, thesis, risks and invalidation criteria. Use attached broker digests and source filings; web search only when enabled. Never invent current facts to fill gaps. Return the complete brief. User focus: " + str(data.get("question", "")))
+                body = self._call(job, data, prefix + f"Create or update the Markdown investment brief for {ticker}. Begin with # {ticker} and ## What's new ({self.store.today().isoformat()}). Preserve useful existing material. Cover business/fund structure, latest quarter, guidance, valuation assumptions, thesis, risks and invalidation criteria. Use attached broker digests and source filings; web search only when enabled. Never invent current facts to fill gaps. Return the complete brief. User focus: " + str(data.get("question", "")) + EVIDENCE_PROMPT)
+                body, suggestions, notes = ingest_requests(self.store, body, ticker=ticker, requested_by=f"briefs/{ticker}.md", allowed_tickers={ticker})
+                job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 path = f"briefs/{ticker}.md"
                 old = self.store.path(path).read_text() if self.store.path(path).exists() else ""
                 if digest(old) != job["provenance"]["brief_hash"]:
@@ -346,6 +366,12 @@ class Jobs:
             if self.cancels[ident].is_set():
                 raise InterruptedError("Stopped by you")
             meta = {"kind": kind, "ticker": ticker, "created": now(), **job["provenance"], "agents": job["models"], "sources_status": "attached; agent checking is not a guarantee", "proposal": job.get("proposal")}
+            if kind in {"review", "overview", "brief"}:
+                meta.update(evidence_requests=[r["id"] for r in job.get("evidence_suggestions", [])], evidence_request_notes=job.get("evidence_notes", []))
+                if job.get("evidence_notes"):
+                    body += "\n\n### Evidence request notes\n\n" + "\n".join("- " + note for note in job["evidence_notes"])
+            if data.get("reuse_review"):
+                meta.update(reused_from=data["reuse_review"], retained_contexts=job["retained_contexts"])
             if kind == 'review':
                 meta['focus'] = str(data.get('question') or '')
                 meta.update(agent_calls=job['agent_calls'], agent_instructions=job['agent_instructions'], web_research=job['web_research'])
@@ -361,6 +387,8 @@ class Jobs:
                             model=data.get("model", ""), effort=data.get("effort", ""))
             saved_body = body
             self.store.write(path, markdown_record(meta, saved_body), immutable=kind != "brief")
+            if data.get("evidence_request"):
+                mark_used(self.store, data["evidence_request"], path)
             if kind == "digest":
                 with self.store.lock:
                     for a in data.get("attachments", []):

@@ -12,10 +12,11 @@ export function reviewView({
   button,
   sources = [],
   decisionSaved = false,
+  evidence = "",
 }) {
   const heading = `<header class="card-header"><div><h2>${esc(ticker)} review</h2><p class="card-subtitle">${review ? `Saved ${esc(review.created?.slice(0, 10) || "date unavailable")} · Based on the facts saved with this run` : "Independent views from the same saved facts."}</p></div>${button(review ? "Run new review" : "Run review", "review", `data-symbol="${esc(ticker)}"`)}</header>`;
   if (!review)
-    return `<section class="card review-view">${heading}<p class="muted">No review yet. Your selected agents run only when you start a review.</p></section>`;
+    return `<section class="card review-view">${heading}${evidence}<p class="muted">No review yet. Your selected agents run only when you start a review.</p></section>`;
 
   const documentBody = document.createElement("div");
   documentBody.innerHTML = markdown(review.body);
@@ -213,6 +214,8 @@ export function reviewView({
     ${basis}
     ${policyNote ? '<aside class="review-policy-note">Goals unset · Portfolio fit unavailable. <button class="pill-btn" data-action="setup">Set goals →</button></aside>' : ""}
     <section class="review-takeaway" aria-label="Review takeaway"><h3>Takeaway</h3><div class="markdown">${takeaway?.outerHTML || "<p>No takeaway was provided. Read the full report below.</p>"}</div></section>
+    ${evidence}
+    ${review.reused_from ? `<p class="help">Targeted update · ${esc(Object.keys(review.retained_contexts || {}).join(" / ")) || "No"} analysis retained from the earlier review. Retained passes keep their original saved facts; only affected passes and the summary were re-run.</p>` : ""}
     ${disagreement ? `<details open class="review-section review-disagreement"><summary>Where the reviewers disagree</summary><div class="markdown">${html(disagreement.nodes)}</div>${button("Debate in Group", "review-debate")}</details>` : ""}
     ${decisionStrip}
     ${roleCards ? `<section aria-label="Three perspectives"><h3 class="review-section-label">Three perspectives</h3><div class="review-perspectives">${roleCards}</div></section>` : ""}

@@ -27,6 +27,8 @@ export function reviewerIdentity(record, role) {
 }
 
 export function reviewerInfo({ record, role, esc, button }) {
+  const retained = record.retained_contexts?.[role];
+  if (retained) record = {...record, ...retained, provenance:retained};
   const { call, actual, agent, model } = reviewerIdentity(record, role);
   const context = record.provenance || record;
   const sources = new Map();
@@ -69,7 +71,7 @@ export function reviewerInfo({ record, role, esc, button }) {
     title: role[0].toUpperCase() + role.slice(1) + " run details",
     body: `${identity}<h3>Task prompt</h3><pre>${esc(call?.task || "The exact task prompt was not saved for this older run.")}</pre><h3>Shared writing and safety instructions</h3><pre>${esc(record.agent_instructions || "The exact instructions were not saved for this older run.")}</pre><h3>Context and sources</h3><div class="markdown">${sourceList ? `<ul>${sourceList}</ul>` : "<p>No original documents were recorded.</p>"}</div>${context.evidence ? button("Open saved context", "file", `data-path="${esc(context.evidence)}"`) : ""}`,
   });
-  return `<details class="reviewer-info" data-info-key="${esc(role)}"><summary>Agent details</summary>${identity}<p class="reviewer-purpose">${esc(purposes[role])}</p>${button("Inspect run details", "inspect-reviewer", `data-inspection="${esc(key)}"`)}</details>`;
+  return `<details class="reviewer-info" data-info-key="${esc(role)}"><summary>Agent details</summary>${retained ? `<p class="help">Retained analysis · earlier facts from ${esc(retained.created || "date unavailable")}.</p>` : ""}${identity}<p class="reviewer-purpose">${esc(purposes[role])}</p>${button("Inspect run details", "inspect-reviewer", `data-inspection="${esc(key)}"`)}</details>`;
 }
 
 export function reviewerInspection(key) {

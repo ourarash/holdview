@@ -1241,3 +1241,22 @@ def test_compact_research_navigation_and_responsive_balances(browser_page, app):
     page.get_by_role('button', name='Reviews', exact=True).click()
     expect(page.get_by_role('heading', name='Saved reviews')).to_be_visible()
     expect(page.get_by_role('heading', name='Digests', exact=True)).to_have_count(0)
+
+
+def test_evidence_cards_cap_visible_requests_and_explain_how_to_fetch(browser_page, app):
+    import json
+    from holdview.evidence_requests import ingest_requests
+    rows=[{'ticker':'NVDA','source':'merrill_research','need':'Synthetic report '+str(i),'why':'Check the current business outlook.','affects':['bear']} for i in range(4)]
+    ingest_requests(app['store'],'Missing evidence\n```holdview-evidence\n'+json.dumps({'evidence_requests':rows})+'\n```', requested_by='synthetic-run')
+    page=browser_page
+    page.reload()
+    panel=page.get_by_role('region',name='Evidence requests',exact=True)
+    expect(panel.locator('.evidence-request:visible')).to_have_count(3)
+    panel.get_by_role('button',name='How to get it',exact=True).first.click()
+    expect(page.locator('#modal')).to_contain_text('Merrill → Research')
+    page.locator('#modal').evaluate('(d)=>d.close()')
+    ident=panel.locator('.evidence-request:visible').first.get_attribute('data-request-id')
+    panel.get_by_role('button',name='Skip: not worth it',exact=True).first.click()
+    expect(panel.locator('[data-request-id="'+ident+'"]')).to_have_count(0)
+    page.reload()
+    expect(panel.locator('[data-request-id="'+ident+'"]')).to_have_count(0)
