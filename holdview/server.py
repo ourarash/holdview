@@ -22,7 +22,7 @@ from .remote import LOGIN_HEADER
 from .files import create_note, rename_file, reveal_file, capabilities as file_capabilities
 from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
-from .onboarding import setup_state, save_setup, session_state
+from .onboarding import setup_state, save_setup, session_state, save_sec_contact
 
 STATIC = Path(__file__).parent / "static"
 
@@ -70,6 +70,8 @@ class App:
         s = self.store
         if route == '/api/setup':
             return save_setup(s, data)
+        if route == '/api/sec/contact':
+            return save_sec_contact(s, data)
         if route == '/api/session':
             p = portfolio(s, raw=True)
             return session_state(s, p['queue'], p['holdings'], restart=bool(data.get('restart')), selection=data.get('selection'))

@@ -182,11 +182,17 @@ The Portfolio/Account Summary export (`ExportData_*.csv`) is a free-form balance
 ### 12. First-run flow (empty workspace → first useful session)
 The normal loop assumes a previous snapshot and a reviewed portfolio. On the first run neither exists: the diff is empty, and every holding is "never reviewed", so all ~44 land in Needs a look. At 3 passes + synthesis each that is ~176 agent turns, which nobody will run. Give the first run its own path:
 
-1. **Setup (required, about 2 minutes):** investment policy fields (`AGENTS.md`: horizon, cash needs, target allocation, position caps, loss tolerance), SEC contact (`sec_user_agent`), and the account list (account # → registration label, IRA/taxable) confirmed from the first import. Until the policy is filled, agent output must say the policy is unknown. Sector checks stay off without the SEC contact.
+1. **Setup:** confirm the imported accounts and their IRA/taxable types to begin. Investing preferences (`AGENTS.md`: horizon, cash needs, target allocation, loss tolerance) can be added later; unanswered preferences remain unknown and the affected policy judgments are unavailable. Position/sector review thresholds and the first-review count live under collapsed Options. Ask for SEC contact (`sec_user_agent`) when enabling filing refresh; missing contact disables SEC-dependent features, not other research.
 2. **Baseline import:** import the Merrill pack (item 11). Save the first snapshot and label "What changed" as **Baseline, nothing to compare yet** instead of showing an empty diff.
 3. **One portfolio overview instead of N reviews:** a single read-only agent turn over the whole fact pack (positions, lots, realized history, policy). It returns a short ranked list: concentration vs. caps, largest unrealized losers and winners, tax-loss candidates (long-term lots far below basis), short-term lots close to turning long-term, holdings that look off-policy, and holdings with missing data. Code verifies every number it cites (weights, gains, days to long-term). Save it as `reviews/overview-YYYY-MM-DD.md`.
 4. **Pick a few:** you choose 3–5 holdings from the overview for full bull/bear/risk reviews (pre-checked: the overview's top items). Everything else goes into the backlog below.
 5. **Never-reviewed backlog:** unreviewed holdings are worked through a few per session (setting: `first_review_per_session`, default 5), largest position first, and appear in Needs a look under their own "Not yet reviewed (n left)" group, separate from real triggers. A holding leaves the backlog when it gets a review or an explicit "Reviewed: no action" journal entry. `max_review_days` applies only after a holding's first review.
+
+**First-session UX follow-up (implemented):**
+- [x] Simplify setup before the real weekly-session test. Explain policy questions in everyday language with examples; make uncertainty explicit rather than forcing invented preferences. Missing preferences must remain unknown in agent output and disable the affected policy judgments.
+- [x] Put position/sector caps and the default five reviews per session under collapsed **Options**. Label caps as configurable defaults, not confirmed personal preferences.
+- [x] Ask for SEC contact when enabling filing refresh, with a short explanation of its purpose. Missing contact should disable SEC-dependent features rather than block unrelated research.
+- [x] Show imported account labels/types for simple confirmation; make renaming optional. Do not present all policy, provider and session settings as one large required grid.
 
 The weekly/regular session then runs as designed: import → diff vs. last snapshot → triggered holdings + this session's backlog slice → decide → journal.
 
@@ -235,10 +241,12 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   `data/`. Committed fixtures use invented `SYNTH-` accounts and amounts.
 
 ### Item 12 implementation notes
-- Home now asks for private policy/contact/account setup before full reviews or
-  the first overview. Other agent answers explicitly disclose unknown policy.
-  Account labels survive subsequent imports; a newly imported account requires
-  confirmation again. Sector checks remain unavailable without SEC contact.
+- Home requires only confirmation of imported accounts. Investing preferences,
+  account renaming and review defaults are collapsed optional sections. Missing
+  preferences stay unknown in saved reviews; overview policy-fit judgments are
+  disabled until preferences are known. Account labels survive later imports; a
+  new account requires confirmation again. SEC contact is requested on filing
+  refresh, separately from setup; sector checks remain unavailable without it.
 - The first snapshot is a baseline. Never-reviewed holdings have a separate,
   largest-first session slice (default five); watchlist research does not create
   a never-reviewed trigger. Reviews and explicit journal decisions drain the
@@ -248,8 +256,9 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   and renders every displayed figure. Arbitrary agent numbers are not saved
   as overview claims. The user chooses up to five full-review candidates.
 - The real workspace's compact overview and per-ticker fact packs fit the
-  context limit. Policy preferences and SEC contact still require the owner's
-  input; no real investment decision or journal confirmation is fabricated.
-- Validation: 79 backend/HTTP tests and 23 Chromium browser tests passed. The
+  context limit. Goals may be added later; owner confirmation of imported
+  accounts and a real journal decision are never fabricated.
+- Validation: 82 backend/HTTP tests and 25 Chromium browser tests passed. The
   browser suite covers empty setup → Merrill baseline → one overview → explicit
-  session selection. Item 14 and the real-data Gate 0 remain open.
+  session selection, optional goals, and filing-contact enable/cancel/retry.
+  Item 14 and the real-data Gate 0 remain open.

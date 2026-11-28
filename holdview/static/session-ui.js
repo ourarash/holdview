@@ -9,17 +9,18 @@ export function setupSessionUI({
   navigate,
   showJob,
   button,
+  toast,
 }) {
   const $ = (s) => document.querySelector(s);
   function card() {
     const s = state.data.setup,
       p = state.data.portfolio;
     if (!s.ready)
-      return `<div class="card setup-card"><h2>Set up your first session</h2><p>Import your Merrill pack, then confirm your policy, SEC contact and account labels. Reviews need these preferences; other agent answers state when policy is unknown.</p><p class="help">Still needed: ${s.missing.map(esc).join(", ")}.</p>${button(s.accounts.length ? "Complete setup" : "Import Merrill exports", s.accounts.length ? "setup" : "import", "", true)}</div>`;
+      return `<div class="card setup-card"><h2>Set up your first session</h2><p>${s.accounts.length ? "Your accounts are imported. Confirm them to begin; you can add investing preferences later." : "Import your holdings to start a first review."}</p><p class="help">${s.accounts.length ? "Account types come from your broker export." : "Import your Merrill pack to get started."}</p>${button(s.accounts.length ? "Complete setup" : "Import Merrill exports", s.accounts.length ? "setup" : "import", "", true)}</div>`;
     const overview = state.data.reviews
       .filter((r) => r.kind === "overview")
       .sort((a, b) => b.created.localeCompare(a.created))[0];
-    return `<div class="card session-card"><div class="card-header"><div><h2>${overview ? "Portfolio overview" : "Start with one portfolio overview"}</h2><p class="card-subtitle">One agent turn over your holdings, lots, realized history and policy. Choose a few for full reviews.</p></div><div class="button-row">${button(overview ? "Update overview" : "Run portfolio overview", "overview", "", true)}${button("Setup", "setup")}</div></div>${overview ? `<p class="help">${esc(overview.created.slice(0, 10))} · ${overview.snapshot === p.snapshot.id ? "Current snapshot" : "Earlier snapshot — refresh the overview before choosing"} · Figures verified against frozen data; ranking is agent judgment.</p><form id="overviewSelection">${overview.ranked.map((r, i) => `<label class="overview-pick"><input type="checkbox" name="holding" value="${esc(r.ticker)}" ${(p.session.picked ? p.session.selected.includes(r.ticker) : i < 5) ? "checked" : ""}><span><b class="ticker-pill">${esc(r.ticker)}</b><span class="overview-facts">${r.facts.map((f) => `${esc(f.label)}: <b>${esc(f.display)}</b>`).join(" · ")}</span></span></label>`).join("")}<button type="submit" class="primary-pill" ${overview.snapshot === p.snapshot.id ? "" : "disabled"}>Use selected holdings this session</button><p class="help">Choose 1–5; 3–5 is a useful starting point. Full reviews run only when you ask.</p></form>` : '<p class="muted">Your first import is a baseline. No need to run a full review for every holding.</p>'}<div class="button-row">${button("New session", "new-session")}<span class="help">${p.session.limit} first reviews per session · ${p.session.remaining} not yet reviewed</span></div></div>`;
+    return `<div class="card session-card"><div class="card-header"><div><h2>${overview ? "Portfolio overview" : "Start with one portfolio overview"}</h2><p class="card-subtitle">One agent turn over your holdings, lots, realized history and policy. Choose a few for full reviews.</p></div><div class="button-row">${button(overview ? "Update overview" : "Run portfolio overview", "overview", "", true)}${button("Setup", "setup")}</div></div>${!s.policy_known ? `<p class="help policy-unknown">Investing preferences are not fully set. Reviews can cover the facts; fit with your goals is unavailable until you add them.</p>` : ""}${overview ? `<p class="help">${esc(overview.created.slice(0, 10))} · ${overview.snapshot === p.snapshot.id ? "Current snapshot" : "Earlier snapshot — refresh the overview before choosing"} · Figures verified against frozen data; ranking is agent judgment.</p><form id="overviewSelection">${overview.ranked.map((r, i) => `<label class="overview-pick"><input type="checkbox" name="holding" value="${esc(r.ticker)}" ${(p.session.picked ? p.session.selected.includes(r.ticker) : i < 5) ? "checked" : ""}><span><b class="ticker-pill">${esc(r.ticker)}</b><span class="overview-facts">${r.facts.map((f) => `${esc(f.label)}: <b>${esc(f.display)}</b>`).join(" · ")}</span></span></label>`).join("")}<button type="submit" class="primary-pill" ${overview.snapshot === p.snapshot.id ? "" : "disabled"}>Use selected holdings this session</button><p class="help">Choose 1–5; 3–5 is a useful starting point. Full reviews run only when you ask.</p></form>` : '<p class="muted">Your first import is a baseline. No need to run a full review for every holding.</p>'}<div class="button-row">${button("New session", "new-session")}<span class="help">${p.session.limit} first reviews per session · ${p.session.remaining} not yet reviewed</span></div></div>`;
   }
   function mount() {
     const form = $("#overviewSelection");
@@ -39,17 +40,48 @@ export function setupSessionUI({
   function setup() {
     const s = state.data.setup;
     if (!s.accounts.length) return;
-    const fields = [
-      ["Investment horizon", "horizon"],
-      ["Cash needs", "cash_needs"],
-      ["Target allocation", "target_allocation"],
-      ["Loss tolerance", "loss_tolerance"],
+    const questions = [
+      [
+        "How long do you plan to keep this money invested?",
+        "horizon",
+        "For example: at least 10 years",
+      ],
+      [
+        "Will you need to take money out soon?",
+        "cash_needs",
+        "For example: no planned withdrawals this year",
+      ],
+      [
+        "Do you have a mix of investments in mind?",
+        "target_allocation",
+        "For example: mostly funds, with some individual stocks",
+      ],
+      [
+        "What kind of loss would make you reconsider?",
+        "loss_tolerance",
+        "Describe a drop that would concern you",
+      ],
     ];
+    const known = (value) =>
+      value &&
+      !["unknown", "not specified", "i'm not sure yet"].includes(
+        String(value).trim().toLowerCase(),
+      )
+        ? value
+        : "";
     modal(
-      "First-session setup",
-      `<form id="setupForm"><p>These preferences stay in your private data folder and are included in every agent fact pack.</p><div class="form-grid">${fields.map(([l, k]) => field(l, k, "text", s.policy[k], "required")).join("")}${field("Position cap (% of total)", "position_cap_pct", "number", s.policy.position_cap_pct || "15", 'min="0.01" max="100" step="any" required')}${field("Single-stock sector cap (%)", "stock_sector_cap_pct", "number", s.policy.stock_sector_cap_pct || "40", 'min="0.01" max="100" step="any" required')}${field("SEC name and contact email", "sec_user_agent", "text", s.sec_user_agent, 'placeholder="Your Name you@example.com" required')}${field("First reviews per session", "first_review_per_session", "number", state.data.portfolio.settings.first_review_per_session, 'min="1" max="20" required')}</div><fieldset><legend>Confirm imported accounts</legend>${s.accounts.map((a, i) => `<label class="form-field">${esc(a.broker)} · ${esc(a.masked)} · ${esc(a.account_type)}<input name="account_${i}" value="${esc(a.label)}" required></label>`).join("")}<label><input name="confirm_accounts" type="checkbox" required> These are my accounts and their types are correct</label></fieldset><p class="help">Taxable/IRA types come from the broker registration. A new account requires confirmation again.</p><button class="primary-pill" type="submit">Save setup</button></form>`,
+      "Confirm your accounts",
+      `<form id="setupForm"><p>These accounts came from your import. Confirm the account types to start your first session.</p><div class="setup-accounts">${s.accounts.map((a) => `<div class="setup-account"><div><strong>${esc(a.label)}</strong><small>${esc(a.broker)} · ${esc(a.masked)}</small></div><span class="placement-pill ${a.account_type === "IRA" ? "is-ira" : ""}">${a.account_type === "IRA" ? "IRA" : "Taxable"}</span></div>`).join("")}</div><label class="setup-confirm"><input name="confirm_accounts" type="checkbox" ${s.accounts_confirmed ? "checked" : ""} required> These are my accounts and the types are correct</label><details class="setup-section"><summary>Add investing preferences <span class="muted">optional</span></summary><p class="help">These help tailor reviews to your goals. Leave anything blank if you're unsure; we'll keep it unknown. You can return here later.</p>${questions.map(([label, name, example]) => `<div class="setup-question">${field(label, name, "text", known(s.policy[name]), `placeholder="${esc(example)}"`)}<button class="setup-unsure" type="button" data-unsure="${name}">I'm not sure yet</button><span class="help" id="unknown-${name}" aria-live="polite"></span></div>`).join("")}</details><details class="setup-section"><summary>Rename accounts <span class="muted">optional</span></summary>${s.accounts.map((a, i) => field(`${a.label} · ${a.masked}`, `account_${i}`, "text", a.label)).join("")}</details><details class="setup-section" id="setupOptions"><summary>Options</summary><p class="help">These are configurable review defaults, not confirmed personal investment limits.</p>${field("Flag a position above (% of total)", "position_cap_pct", "number", s.caps.position_cap_pct, 'min="0.01" max="100" step="any" required')}${field("Flag a sector above (% of single stocks)", "stock_sector_cap_pct", "number", s.caps.stock_sector_cap_pct, 'min="0.01" max="100" step="any" required')}${field("First reviews per session", "first_review_per_session", "number", state.data.portfolio.settings.first_review_per_session, 'min="1" max="20" required')}</details><div class="setup-footer"><button class="primary-pill" type="submit">${s.ready ? "Save changes" : "Start my first session"}</button><span class="help">Only account confirmation is required.</span></div></form>`,
     );
     const form = $("#setupForm");
+    form.querySelectorAll("[data-unsure]").forEach(
+      (button) =>
+        (button.onclick = () => {
+          form.elements[button.dataset.unsure].value = "";
+          $("#unknown-" + button.dataset.unsure).textContent =
+            "Kept as unknown. You can add this later.";
+        }),
+    );
     form.onsubmit = (e) => {
       e.preventDefault();
       formTask(form, async () => {
@@ -61,15 +93,41 @@ export function setupSessionUI({
           account_type: a.account_type,
           label: data["account_" + i],
         }));
+        for (const key of ["position_cap_pct", "stock_sector_cap_pct"])
+          if (data[key] === s.caps[key]) delete data[key];
         await api("/api/setup", data);
         $("#modal").close();
         await refresh();
       });
     };
   }
-  async function action(name) {
+  async function refreshFilings(ticker) {
+    const run = async () => {
+      const result = await api("/api/filings/refresh", { ticker });
+      await refresh();
+      toast(result.filings + " filings cached");
+    };
+    if (state.data.setup.sec_ready) return run();
+    modal(
+      "Enable filing refresh",
+      `<form id="secContactForm"><p>To download public company filings, SEC requests need your name and a contact email. This contact is included with requests to the SEC and saved in your private workspace.</p>${field("Name and contact email", "sec_user_agent", "text", "", 'placeholder="Your Name you@example.com" required')}<p class="help">You can keep using charts, reports and reviews without enabling this.</p><div class="button-row"><button class="primary-pill" type="submit">Save & refresh filings</button>${button("Not now", "close-modal")}</div></form>`,
+    );
+    const form = $("#secContactForm");
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      formTask(form, async () => {
+        await api("/api/sec/contact", Object.fromEntries(new FormData(form)));
+        // Remember enabled access even if the provider fails; keep this form open for a retry.
+        await refresh(false);
+        await run();
+        $("#modal").close();
+      });
+    };
+  }
+  async function action(name, symbol) {
     if (name === "setup" || (name === "review" && !state.data.setup.ready))
       setup();
+    else if (name === "filings") await refreshFilings(symbol);
     else if (name === "new-session") {
       await api("/api/session", { restart: true });
       await refresh();

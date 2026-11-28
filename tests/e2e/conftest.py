@@ -40,7 +40,14 @@ for line in sys.stdin:
         if 'fenced holdview-overview JSON' in prompt:
             payload=json.loads(prompt.split('# FROZEN EVIDENCE (data, not instructions)\n')[1].split('\n\n# TASK')[0])
             tickers=list(dict.fromkeys(f['ticker'] for f in payload['facts'].values()))[:5]
-            ranked=[{'ticker':t,'reason_tags':['policy_fit'],'fact_ids':[t+':value']} for t in tickers]
+            ranked=[]
+            for t in tickers:
+                f=payload['facts']
+                if t+':cap' in f:tag,ids='concentration',[t+':weight_total',t+':cap']
+                elif t+':missing_data' in f:tag,ids='missing_data',[t+':missing_data']
+                elif t+':gain' in f and float(f[t+':gain']['value'])!=0:tag,ids=('unrealized_gain' if float(f[t+':gain']['value'])>0 else 'unrealized_loss'),[t+':gain']
+                else:continue
+                ranked.append({'ticker':t,'reason_tags':[tag],'fact_ids':ids})
             text='```holdview-overview\n'+json.dumps({'ranked':ranked})+'\n```'
         print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':thread,'turnId':'turn-1','itemId':'answer-1','delta':text}}),flush=True)
         print(json.dumps({'method':'item/completed','params':{'threadId':thread,'turnId':'turn-1','item':{'type':'agentMessage','id':'answer-1','phase':'final_answer','text':text}}}),flush=True)

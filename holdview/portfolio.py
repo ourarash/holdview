@@ -8,6 +8,7 @@ import json
 
 from .quotes import latest_quote
 from .store import digest
+from .onboarding import sec_contact_ready
 
 
 def number(value, default=None):
@@ -88,7 +89,8 @@ def portfolio(store, today=None, *, raw=False):
     previous = {"positions": store.positions_baseline(snap["positions"])}
     settings = store.settings()
     sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
-    if not settings.get('sec_user_agent'):
+    sec_ready = sec_contact_ready(store)
+    if not sec_ready:
         sectors = {}
     asset_types = {r['ticker']:r['asset_type'] for r in store.rows('asset-types.csv')}
     grouped = {}
@@ -306,7 +308,7 @@ def portfolio(store, today=None, *, raw=False):
                 'baseline': baseline, 'session': session,
                 "total": total, "stocks": stocks, "invested": invested, "values_complete": values_complete,
                 "sectors": [{"sector": s, "value": v, "weight_stocks": pct(v, stocks)} for s, v in sector_values.items()],
-                'classifications_complete':classifications_complete, "changes": changes, "queue": queue, "warnings": warnings, "wash_sales": wash_checks(store, today), "settings": settings}
+                'sec_ready':sec_ready, 'classifications_complete':classifications_complete, "changes": changes, "queue": queue, "warnings": warnings, "wash_sales": wash_checks(store, today), "settings": settings}
     return result if raw else out(result)
 
 
@@ -378,13 +380,13 @@ def pretrade(store, data):
     stock_after = stock_before + (amount if action == "buy" else -amount) if asset_type == "stock" and stock_before is not None else stock_before
     before_stock_weight = pct(repriced_value, stock_before) if asset_type == "stock" else None
     after_stock_weight = pct(after, stock_after) if asset_type == "stock" else None
-    sector = (holding.get("sector") or next((r["sector"] for r in store.rows("sectors.csv") if r["ticker"] == ticker), "unclassified")) if p['settings'].get('sec_user_agent') else 'unclassified'
+    sector = (holding.get("sector") or next((r["sector"] for r in store.rows("sectors.csv") if r["ticker"] == ticker), "unclassified")) if p['sec_ready'] else 'unclassified'
     sector_cap = number(p["settings"]["stock_sector_cap_pct"])
     before_sector_weight = after_sector_weight = within_sector_cap = None
     sector_complete = p['classifications_complete'] and all(h["sector"] != "unclassified" for h in p["holdings"] if h["asset_type"] == "stock")
-    if not p['settings'].get('sec_user_agent'):
+    if not p['sec_ready']:
         sector_complete = False
-        warnings.append('Sector checks are unavailable until an SEC contact is configured in setup')
+        warnings.append('Sector checks are unavailable until an SEC contact is configured for filing refresh')
     if asset_type == "stock" and sector != "unclassified" and stock_before is not None:
         sector_value = sum((number(h["value"]) for h in p["holdings"] if h["asset_type"] == "stock" and h["sector"] == sector), Decimal(0)) - old_value + repriced_value
         sector_after = sector_value + (amount if action == "buy" else -amount)

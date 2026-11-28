@@ -2616,3 +2616,72 @@ summary {
 .session-card form > button {
   margin-top: 18px;
 }
+
+/* Keep the first session focused on confirming what was imported. */
+dialog:has(#setupForm),
+dialog:has(#secContactForm) {
+  width: min(620px, 94vw);
+}
+.setup-accounts {
+  margin: 20px 0;
+}
+.setup-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.setup-account small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+}
+.setup-confirm {
+  display: flex;
+  gap: 9px;
+  align-items: start;
+  margin: 20px 0 24px;
+}
+.setup-confirm input {
+  margin-top: 3px;
+}
+.setup-section {
+  border-top: 1px solid var(--border);
+  padding: 14px 0;
+}
+.setup-section summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.setup-section summary .muted {
+  margin-left: 6px;
+  font-size: 12px;
+}
+.setup-section[open] summary {
+  margin-bottom: 16px;
+}
+.setup-question {
+  margin-bottom: 22px;
+}
+.setup-question .form-field {
+  margin-bottom: 4px;
+}
+.setup-unsure {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.setup-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}

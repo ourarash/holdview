@@ -4,22 +4,87 @@ from decimal import Decimal
 
 import pytest
 
-from holdview.onboarding import overview_pack, save_setup, session_state, setup_state, verify_overview
+from holdview.onboarding import overview_pack, save_setup, save_sec_contact, session_state, setup_state, verify_overview
 from holdview.portfolio import portfolio
 from holdview.store import markdown_record, now
 from holdview.workflows import Jobs
-from test_workflows import wait
+from test_workflows import wait, RecordingRunner
 
 
-def test_required_setup_does_not_invent_policy_or_confirm_new_accounts(demo):
+def test_unknown_goals_allow_reviews_with_explicit_limits(demo):
     assert setup_state(demo)['ready']
     demo.write('AGENTS.md', '---\nposition_cap_pct: 15\nstock_sector_cap_pct: 40\n---\nUnknown preferences\n')
-    jobs = Jobs(demo)
-    with pytest.raises(ValueError, match='this needs first-session setup'):
-        jobs.submit('review', {'ticker':'NVDA'})
+    runner = RecordingRunner()
+    jobs = Jobs(demo, runner)
+    result = wait(jobs, jobs.submit('review', {'ticker':'NVDA'})['id'])
+    assert result['status'] == 'completed'
+    assert result['text'].startswith('> Investment policy is unknown or incomplete')
+    assert 'do not judge suitability' in runner.prompts[0]
     text, _ = jobs.context('NVDA')
     assert json.loads(text)['policy_status']['policy_known'] is False
     jobs.close()
+
+
+def test_account_confirmation_alone_is_enough_and_does_not_invent_goals(demo, monkeypatch):
+    monkeypatch.delenv('SEC_USER_AGENT', raising=False)
+    from holdview.store import DEFAULT_POLICY, read_record
+    demo.write('AGENTS.md', DEFAULT_POLICY)
+    settings, body = read_record(demo.path('settings.md'))
+    settings['sec_user_agent'] = ''
+    demo.write('settings.md', markdown_record(settings, body))
+    demo.path('setup.md').unlink()
+    accounts = setup_state(demo)['accounts']
+    request = {'accounts':accounts, 'confirm_accounts':True}
+    result = save_setup(demo, request)
+    assert result['ready'] and not result['policy_known'] and not result['sec_ready']
+    assert not result['caps_confirmed']
+    assert len(result['policy_missing']) == 4
+    assert result['caps'] == {'position_cap_pct':'15', 'stock_sector_cap_pct':'40'}
+    assert result['accounts'][0]['label'] == accounts[0]['label']
+    jobs = Jobs(demo, RecordingRunner())
+    try:
+        reviewed = wait(jobs, jobs.submit('review', {'ticker':'NVDA'})['id'])
+        assert reviewed['status'] == 'completed'
+        assert 'Investment policy is unknown or incomplete' in reviewed['text']
+    finally:
+        jobs.close()
+    payload, _ = overview_pack(demo)
+    assert json.loads(payload)['policy_status']['policy_known'] is False
+    assert json.loads(payload)['policy_status']['caps_confirmed'] is False
+    # Unknown fit is not allowed to masquerade as a verified overview claim.
+    raw = '```holdview-overview\n'+json.dumps({'ranked':[{'ticker':'NVDA','reason_tags':['policy_fit'],'fact_ids':['NVDA:value']}]})+'\n```'
+    with pytest.raises(ValueError, match='valid code-calculated'):
+        verify_overview(raw, json.loads(payload)['facts'], allow_policy_fit=False)
+
+
+def test_optional_preferences_can_be_cleared_and_defaults_can_be_customized(demo):
+    state = setup_state(demo)
+    result = save_setup(demo, {'accounts':state['accounts'], 'confirm_accounts':True,
+        'horizon':'', 'cash_needs':"I'm not sure yet", 'target_allocation':None, 'position_cap_pct':'12.50'})
+    assert result['ready'] and not result['policy_known']
+    assert result['policy']['horizon'] == result['policy']['cash_needs'] == result['policy']['target_allocation'] == 'unknown'
+    assert result['caps']['position_cap_pct'] == '12.50'
+    assert result['caps_confirmed']
+    with pytest.raises(ValueError, match='this needs between'):
+        save_setup(demo, {'accounts':state['accounts'], 'confirm_accounts':True, 'first_review_per_session':'1.5'})
+
+
+def test_sec_contact_is_enabled_separately_and_validated(demo, monkeypatch):
+    monkeypatch.delenv('SEC_USER_AGENT', raising=False)
+    original = demo.path('AGENTS.md').read_bytes()
+    for contact in ('', 'email@example.com', 'Test Owner\nemail@example.com'):
+        with pytest.raises(ValueError, match='this needs your name'):
+            save_sec_contact(demo, {'sec_user_agent':contact})
+    save_sec_contact(demo, {'sec_user_agent':'Test Owner test@example.com'})
+    assert setup_state(demo)['sec_ready']
+    assert demo.path('AGENTS.md').read_bytes() == original
+    # Existing environment-based configuration remains usable too.
+    from holdview.store import read_record
+    settings, body = read_record(demo.path('settings.md'))
+    settings['sec_user_agent'] = ''
+    demo.write('settings.md', markdown_record(settings, body))
+    monkeypatch.setenv('SEC_USER_AGENT', 'Test Owner env@example.com')
+    assert setup_state(demo)['sec_ready'] and portfolio(demo)['sec_ready']
 
 
 def test_setup_preserves_user_policy_and_is_required_again_for_new_account(demo):

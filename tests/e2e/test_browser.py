@@ -635,11 +635,13 @@ def test_first_session_setup_baseline_overview_and_explicit_selection(browser_pa
     expect(page.locator('#mainContent')).to_contain_text('Baseline, nothing to compare yet')
     expect(page.locator('#mainContent')).to_contain_text('Not yet reviewed')
     page.get_by_role('button',name='Complete setup',exact=True).click()
-    for name,value in {'horizon':'Ten years','cash_needs':'No planned withdrawals','target_allocation':'Diversified long-term holdings','loss_tolerance':'Revisit after a 20% loss','sec_user_agent':'Test Owner test@example.com'}.items():
+    page.locator('#setupForm summary').filter(has_text='Add investing preferences').click()
+    for name,value in {'horizon':'Ten years','cash_needs':'No planned withdrawals','target_allocation':'Diversified long-term holdings','loss_tolerance':'Revisit after a 20% loss'}.items():
         page.locator('#setupForm [name='+name+']').fill(value)
+    page.locator('#setupForm summary').filter(has_text='Rename accounts').click()
     page.locator('#setupForm [name=account_0]').fill('Test taxable')
     page.locator('#setupForm [name=confirm_accounts]').check()
-    page.get_by_role('button',name='Save setup',exact=True).click()
+    page.get_by_role('button',name='Start my first session',exact=True).click()
     expect(page.get_by_role('button',name='Run portfolio overview',exact=True)).to_be_visible()
     assert app['api']('/api/state')['setup']['ready']
     page.get_by_role('button',name='Run portfolio overview',exact=True).click()
@@ -659,3 +661,73 @@ def test_first_session_setup_baseline_overview_and_explicit_selection(browser_pa
     page.reload()
     expect(page.locator('#overviewSelection')).to_be_visible()
     assert app['api']('/api/state')['portfolio']['session']['selected']==[chosen]
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_simple_setup_can_skip_goals_and_add_them_later(browser_page,app):
+    page=browser_page
+    app['api']('/api/import',{'kind':'positions','content':'broker,account,account_type,as_of,ticker,asset_type,shares,price,cost_basis\nMerrill,Test taxable,taxable,2026-11-27,NVDA,stock,10,100,800\n'})
+    page.reload()
+    page.get_by_role('button',name='Complete setup',exact=True).click()
+    form=page.locator('#setupForm')
+    expect(form.locator('input:visible')).to_have_count(1)
+    expect(form.locator('[name=sec_user_agent]')).to_have_count(0)
+    expect(form.locator('#setupOptions')).not_to_have_attribute('open','')
+    expect(form).to_contain_text('Test taxable')
+    form.locator('[name=confirm_accounts]').check()
+    page.get_by_role('button',name='Start my first session',exact=True).click()
+    expect(page.get_by_role('button',name='Run portfolio overview',exact=True)).to_be_visible()
+    state=app['api']('/api/state')['setup']
+    assert state['ready'] and not state['policy_known'] and not state['sec_ready'] and not state['caps_confirmed']
+    expect(page.locator('.policy-unknown')).to_contain_text('fit with your goals is unavailable')
+    page.get_by_role('button',name='Run portfolio overview',exact=True).click()
+    expect(page.locator('#overviewSelection')).to_be_visible(timeout=15000)
+    overview=next(r for r in app['store'].records('reviews') if r.get('kind')=='overview')
+    assert 'Investment policy is unknown or incomplete' in overview['body']
+    assert all('policy_fit' not in row['reason_tags'] for row in overview['ranked'])
+    # Optional settings can be revisited, and uncertainty is saved explicitly.
+    page.get_by_role('button',name='Setup',exact=True).click()
+    page.locator('#setupForm summary').filter(has_text='Add investing preferences').click()
+    page.locator('#setupForm [name=horizon]').fill('Ten years')
+    page.locator('#setupForm [data-unsure=horizon]').click()
+    expect(page.locator('#unknown-horizon')).to_contain_text('Kept as unknown')
+    page.locator('#setupForm [name=cash_needs]').fill('No planned withdrawals')
+    page.locator('#setupOptions summary').click()
+    page.locator('#setupForm [name=first_review_per_session]').fill('3')
+    page.get_by_role('button',name='Save changes',exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    state=app['api']('/api/state')
+    assert state['setup']['policy']['horizon']=='unknown'
+    assert state['setup']['policy']['cash_needs']=='No planned withdrawals'
+    assert state['portfolio']['settings']['first_review_per_session']==3
+    page.reload()
+    expect(page.locator('.policy-unknown')).to_be_visible()
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_sec_contact_is_requested_only_when_refreshing_filings(browser_page,app):
+    page=browser_page
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    page.get_by_role('button',name='Refresh SEC filings',exact=True).click()
+    form=page.locator('#secContactForm')
+    expect(form).to_contain_text('You can keep using charts, reports and reviews')
+    expect(form.locator('input:visible')).to_have_count(1)
+    page.get_by_role('button',name='Not now',exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    assert not app['api']('/api/state')['setup']['sec_ready']
+    page.get_by_role('button',name='Refresh SEC filings',exact=True).click()
+    page.get_by_label('Name and contact email',exact=True).fill('missing contact')
+    page.get_by_role('button',name='Save & refresh filings',exact=True).click()
+    expect(form.get_by_role('alert')).to_contain_text('this needs your name and contact email')
+    page.get_by_label('Name and contact email',exact=True).fill('Test Owner test@example.com')
+    # A provider error retains the contact and lets the user retry in place.
+    page.route('**/api/filings/refresh',lambda route:route.fulfill(status=400,json={'error':'SEC unavailable; cached filings retained'}))
+    page.get_by_role('button',name='Save & refresh filings',exact=True).click()
+    expect(form.get_by_role('alert')).to_contain_text('SEC unavailable')
+    assert app['api']('/api/state')['setup']['sec_ready']
+    page.route('**/api/filings/refresh',lambda route:route.fulfill(json={'filings':2}))
+    page.get_by_role('button',name='Save & refresh filings',exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/filings/refresh')):
+        page.get_by_role('button',name='Refresh SEC filings',exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()

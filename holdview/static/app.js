@@ -1211,7 +1211,7 @@ document.addEventListener("click", async (e) => {
     const a = t.dataset.action,
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
-    if (await sessionUI.action(a)) return;
+    if (await sessionUI.action(a, symbol)) return;
     if (
       ![
         "close-modal",
@@ -1333,15 +1333,6 @@ document.addEventListener("click", async (e) => {
       agentUI.compose(
         `How does this passage on page ${selected.page} of ${selected.path.split("/").pop()} affect my thesis?`,
       );
-    } else if (a === "filings") {
-      t.disabled = true;
-      try {
-        const r = await api("/api/filings/refresh", { ticker: symbol });
-        await refresh();
-        toast(r.filings + " filings cached");
-      } finally {
-        t.disabled = false;
-      }
     } else if (a === "fetch-prices") {
       t.disabled = true;
       try {
@@ -1443,6 +1434,7 @@ const views = workspaceViews({
   washView,
 });
 const sessionUI = setupSessionUI({
+  toast,
   state,
   api,
   esc,
