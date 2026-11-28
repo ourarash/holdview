@@ -1024,6 +1024,13 @@ class AgyAcpClient:
         if not prompt:
             raise AgyRequestError("turn input is empty", code=-32602)
 
+        # Older ACP servers do not support appending developer instructions to
+        # their system prompt. Keep the app's instructions in the turn itself.
+        if not self._supports_system_prompt_append:
+            instructions = str(session.thread_params.get("developerInstructions") or "").strip()
+            if instructions:
+                prompt = "# Application instructions\n\n" + instructions + "\n\n# Requested task\n\n" + prompt
+
         self._apply_model_selection(session, params, timeout=timeout)
 
         schema = params.get("outputSchema")

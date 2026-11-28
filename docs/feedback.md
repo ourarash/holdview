@@ -326,3 +326,5 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
 - Validation: 93 backend/HTTP and 29 Chromium tests passed. All three provider
   adapters receive the guide; the built wheel includes it without depending on
   locally installed skills.
+- Agy servers without native system-instruction support receive the same guide
+  in the research turn, rather than silently omitting it.
