@@ -36,7 +36,26 @@ def test_independent_passes_share_frozen_evidence_and_synthesis_is_saved(demo):
     assert 'Unique response' in runner.prompts[3]
     assert demo.path(result['path']).exists()
     assert demo.path(result['provenance']['evidence']).exists()
+    assert set(result['agent_calls'])=={'bull','bear','risk','synthesis'}
+    assert result['agent_calls']['bull']['agent']=='codex'
+    assert result['agent_calls']['bear']['agent']=='claude'
+    assert result['agent_calls']['risk']['agent']=='agy'
+    for call in result['agent_calls'].values():
+        assert any(call['task']==prompt.partition('\n\n# TASK\n')[2] for prompt in runner.prompts)
+        assert '# FROZEN EVIDENCE' not in call['task']
+    saved=next(r for r in demo.records('reviews') if r['path']==result['path'])
+    assert saved['agent_calls']==result['agent_calls']
+    assert saved['agent_instructions']==result['agent_instructions']
+    assert '## 2. Humanize and tighten the draft' in saved['agent_instructions']
     jobs.close()
+    reopened=Jobs(demo,runner)
+    restored=reopened.get(job['id'])
+    assert restored['status']=='completed'
+    assert restored['path']==result['path']
+    assert restored['text'].rstrip()==result['text'].rstrip()
+    assert restored['agent_calls']==result['agent_calls']
+    assert len(runner.prompts)==4, 'Reopening a saved run must not call an agent'
+    reopened.close()
 
 
 def test_group_is_bounded_and_preserves_conversation(demo):

@@ -137,6 +137,8 @@ class Jobs:
         self.store.write(frozen_path, markdown_record({"kind": "evidence", "created": now(), **provenance}, "# Frozen fact pack\n\n```json\n" + context + "\n```"), immutable=True)
         job = {"id": ident, "kind": kind, "ticker": ticker, "agent": agent, "status": "queued", "created": now(),
                "text": "", "progress": [], "drafts": {}, "error": "", "path": "", "provenance": {**provenance, "evidence": frozen_path}, "models": []}
+        if kind == 'review':
+            job.update(agent_calls={}, agent_instructions=INSTRUCTIONS, focus=str(data.get('question') or ''))
         job['policy_unknown'] = not json.loads(context)['policy_status']['policy_known']
         with self.lock:
             self.jobs[ident] = job
@@ -146,9 +148,18 @@ class Jobs:
 
     def get(self, ident):
         with self.lock:
-            if ident not in self.jobs:
-                raise ValueError("Job is no longer active. Saved results remain in the workspace.")
-            return json.loads(json.dumps(self.jobs[ident]))
+            if ident in self.jobs:
+                return json.loads(json.dumps(self.jobs[ident]))
+        # Completed reviews can be reopened after restarting the local server.
+        for record in self.store.records('reviews'):
+            if record.get('kind') == 'review' and record['path'].endswith('-' + ident + '.md'):
+                return {'id': ident, 'kind': 'review', 'ticker': record['ticker'],
+                    'created': record['created'], 'status': 'completed', 'path': record['path'],
+                    'agent': '', 'text': record['body'], 'drafts': {}, 'progress': [], 'error': '',
+                    'models': record.get('agents', []), 'agent_calls': record.get('agent_calls', {}),
+                    'agent_instructions': record.get('agent_instructions', ''), 'focus': record.get('focus', ''),
+                    'provenance': {key: record.get(key) for key in ('snapshot', 'attachments', 'evidence')}}
+        raise ValueError("Job is no longer active. Saved results remain in the workspace.")
 
     def stop(self, ident):
         with self.lock:
@@ -161,6 +172,14 @@ class Jobs:
         ident = job["id"]
         if self.cancels[ident].is_set():
             raise InterruptedError("Stopped by you")
+        provider = agent or data.get('agent', 'codex')
+        requested_model = model if model is not None else data.get('model', '')
+        requested_effort = effort if effort is not None else data.get('effort', '')
+        if job['kind'] == 'review':
+            with self.lock:
+                job['agent_calls'][role] = {'agent': provider, 'requested_model': requested_model,
+                    'effort': requested_effort, 'web': bool(data.get('web', False)),
+                    'task': prompt.partition('\n\n# TASK\n')[2]}
         def on_event(event):
             with self.lock:
                 if event.get("type") == "response.delta":
@@ -168,8 +187,8 @@ class Jobs:
                 elif event.get("type") in {"activity.updated", "progress.delta"}:
                     message = str(event.get("text") or event.get("activity", {}).get("kind", "Working"))
                     job["progress"] = (job["progress"] + [role + ": " + message])[-20:]
-        result = self.runner.run(agent or data.get("agent", "codex"), prompt, model=model if model is not None else data.get("model", ""),
-                                 effort=effort if effort is not None else data.get("effort", ""), web=bool(data.get("web", False)), on_event=on_event, cancel=self.cancels[ident])
+        result = self.runner.run(provider, prompt, model=requested_model,
+                                 effort=requested_effort, web=bool(data.get("web", False)), on_event=on_event, cancel=self.cancels[ident])
         with self.lock:
             job["drafts"][role] = result["text"]
             job["models"].append({"role": role, "agent": result["agent"], "model": result["model"]})
@@ -318,6 +337,7 @@ class Jobs:
             meta = {"kind": kind, "ticker": ticker, "created": now(), **job["provenance"], "agents": job["models"], "sources_status": "attached; agent checking is not a guarantee", "proposal": job.get("proposal")}
             if kind == 'review':
                 meta['focus'] = str(data.get('question') or '')
+                meta.update(agent_calls=job['agent_calls'], agent_instructions=job['agent_instructions'])
             if kind == 'overview':
                 meta['ranked'] = job['ranked']
             if job['policy_unknown']:

@@ -328,3 +328,22 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   locally installed skills.
 - Agy servers without native system-instruction support receive the same guide
   in the research turn, rather than silently omitting it.
+
+### Calm reviewer details
+- [x] Running and saved reviews show the agent/model for each reviewer, with
+  collapsed Agent details for its role, task, writing/safety instructions and
+  shared context. Source documents show their dates and selected page ranges.
+- [x] New reviews save the exact task and shared instructions. Older runs label
+  missing information as not recorded. The saved context remains accessible.
+- [x] Opening a run selects that exact review, including after a page reload.
+  Completed reviews remain accessible from Home and direct links after restart.
+
+### Useful research progress
+- [x] Hide raw webSearch events under Technical activity. Show compact reviewer
+  status cards; responses and their citations are available on demand. Do not
+  imply that an event name establishes what was searched or found.
+- [x] Keep expanded details open during polling, and open the structured review
+  when the run finishes instead of dropping the user into the full report.
+- Validation: 95 backend/HTTP and 29 Chromium tests passed. The real ORCL source
+  link opened the original PDF at page 36; the completed run reopened after a
+  server restart. No owner decision or trade was recorded.

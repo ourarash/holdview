@@ -1,3 +1,5 @@
+import { reviewerInfo, reviewerIdentity } from "./reviewer-info.js";
+
 // Present saved review text without changing the agent's conclusions or citations.
 export function reviewView({ review, ticker, markdown, esc, button }) {
   const heading = `<header class="card-header"><div><h2>${esc(ticker)} review</h2><p class="card-subtitle">${review ? `Saved ${esc(review.created?.slice(0, 10) || "date unavailable")} · Based on the facts saved with this run` : "Independent views from the same saved facts."}</p></div>${button(review ? "Run new review" : "Run review", "review", `data-symbol="${esc(ticker)}"`)}</header>`;
@@ -96,7 +98,8 @@ export function reviewView({ review, ticker, markdown, esc, button }) {
     .map((section) => {
       const role = section.title.toLowerCase();
       const lead = section.nodes.find((node) => node.tagName === "P");
-      return `<article class="review-perspective"><h3>${esc(section.title || "Reviewer")}</h3><p class="review-role-label">${esc(roleLabels[role] || "Additional analysis")}</p>${lead ? `<div class="markdown review-perspective-lead">${lead.outerHTML}</div>` : ""}<details><summary>Read full ${esc(role || "reviewer")} analysis</summary><div class="markdown">${html(section.nodes)}</div></details></article>`;
+      const identity = reviewerIdentity(review, role);
+      return `<article class="review-perspective"><h3>${esc(section.title || "Reviewer")}</h3><p class="review-role-label">${esc(roleLabels[role] || "Additional analysis")}</p><p class="reviewer-model">${esc(identity.agent)} · ${esc(identity.model)}</p>${lead ? `<div class="markdown review-perspective-lead">${lead.outerHTML}</div>` : ""}${reviewerInfo({ record: review, role, esc, button })}<details><summary>Read full ${esc(role || "reviewer")} analysis</summary><div class="markdown">${html(section.nodes)}</div></details></article>`;
     })
     .join("");
   const labels = {

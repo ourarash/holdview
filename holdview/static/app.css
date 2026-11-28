@@ -2306,7 +2306,108 @@ th {
 .review-role-label {
   color: var(--text-muted);
   font-size: 12px;
+  margin: 4px 0 6px;
+}
+.reviewer-model,
+.job-reviewer-model {
+  font-size: 11px;
+  color: var(--text-muted);
   margin: 4px 0 15px;
+  overflow-wrap: anywhere;
+}
+.reviewer-info {
+  color: var(--text-soft);
+  font: 12px/1.6 var(--font-ui);
+}
+.reviewer-info dl {
+  display: grid;
+  grid-template-columns: 85px minmax(0, 1fr);
+  gap: 5px 12px;
+}
+.reviewer-info dt {
+  color: var(--text-muted);
+}
+.reviewer-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.reviewer-info > details {
+  margin: 10px 0;
+}
+.reviewer-info pre,
+.job-activity-log pre {
+  max-height: 320px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  padding: 12px;
+  background: var(--surface-muted);
+  border-radius: 6px;
+  font: 11px/1.6 var(--font-mono);
+}
+.reviewer-source-list li {
+  margin-bottom: 9px;
+}
+.reviewer-source-list small {
+  display: block;
+  color: var(--text-muted);
+  font: 11px/1.5 var(--font-ui);
+}
+.job-reviewers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 22px 0;
+}
+.job-reviewer {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-note);
+}
+.job-reviewer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.job-reviewer h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.job-reviewer summary,
+.job-live-draft summary {
+  cursor: pointer;
+  font: 500 12px/1.6 var(--font-ui);
+}
+.job-reviewer .reviewer-info,
+.reviewer-draft {
+  margin-top: 14px;
+}
+.job-reviewer:has(details[open]) {
+  grid-column: 1 / -1;
+}
+.reviewer-draft > .markdown {
+  padding-top: 16px;
+  font: 14px/1.65 var(--font-ui);
+}
+.reviewer-draft .markdown > p,
+.reviewer-draft .markdown li {
+  max-width: 76ch;
+}
+.job-reviewer .markdown table {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.job-activity-log {
+  margin-top: 20px;
+}
+@media (max-width: 620px) {
+  .job-reviewers {
+    grid-template-columns: 1fr;
+  }
 }
 .review-perspective .markdown {
   font-size: 13px;

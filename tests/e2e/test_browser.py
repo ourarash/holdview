@@ -110,8 +110,8 @@ def test_review_from_fake_cli_group_chat_and_policy_edit(browser_page,app):
     page.get_by_role('button',name='Run review',exact=True).click()
     page.get_by_role('button',name='Start review',exact=True).click()
     expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
-    page.get_by_role('button',name='Open saved result').click()
-    expect(page.locator('#mainContent')).to_contain_text('Independent agent passes')
+    page.get_by_role('button',name='Open review').click()
+    expect(page.locator('.review-perspective')).to_have_count(3)
     page.get_by_role('button',name='Investment policy',exact=True).click()
     page.get_by_role('button',name='Edit',exact=True).click()
     page.get_by_role('tab',name='Source',exact=True).click()
@@ -126,12 +126,27 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
     job=app['api']('/api/jobs',{'kind':'review','ticker':'NVDA','agent':'codex'})
     url=app['url']+'/#view=job&id='+job['id']
     endpoint='**/api/job?id='+job['id']
-    running={**job,'status':'running','models':[{'role':'bull','agent':'codex','model':'test-reasoner'}]}
+    running={**job,'status':'running','models':[{'role':'bull','agent':'codex','model':'test-reasoner'}],
+             'progress':['risk: webSearch'],
+             'agent_calls':{'bull':{'agent':'codex','requested_model':'test-reasoner','effort':'high','web':True,'task':'Synthetic bull instructions: compare demand and spending.'}},
+             'agent_instructions':'Synthetic shared writing and safety guide.'}
     page.route(endpoint,lambda route:route.fulfill(json=running))
     page.goto(url)
     page.reload()
     expect(page.locator('#jobStatus')).to_have_text('running')
     expect(page.locator('#reviewStages')).to_contain_text('Bull: Done · Bear: Working · Risk: Working · Decision summary: Waiting')
+    expect(page.locator('#jobProgress')).to_be_hidden()
+    expect(page.locator('#jobDraft')).to_be_hidden()
+    bull=page.locator('.job-reviewer').filter(has=page.get_by_role('heading',name='Bull',exact=True))
+    expect(bull).to_contain_text('codex · test-reasoner')
+    bull.get_by_text('Agent details',exact=True).click()
+    bull.get_by_text('Task prompt',exact=True).click()
+    expect(bull.get_by_text('Synthetic bull instructions: compare demand and spending.',exact=True)).to_be_visible()
+    bull.get_by_text('Context and sources',exact=True).click()
+    expect(bull.get_by_role('button',name='Open saved context',exact=True)).to_be_visible()
+    # Repeated progress polls must keep the details the reader opened expanded.
+    page.wait_for_timeout(900)
+    expect(bull.get_by_text('Synthetic bull instructions: compare demand and spending.',exact=True)).to_be_visible()
     # A live run must not keep route restoration locked while its poll is active.
     page.locator('#mainContent').get_by_role('button',name='Home',exact=True).click()
     expect(page).to_have_url(re.compile('#view=home'))
@@ -142,10 +157,18 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
     expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
     expect(page.locator('#reviewStages')).to_have_text('Bull: Done · Bear: Done · Risk: Done · Decision summary: Done')
     expect(page.get_by_role('button',name='Stop',exact=True)).to_have_count(0)
+    # Opening this run must select its saved review even if another review is newer.
+    from holdview.store import markdown_record,now
+    app['store'].write('reviews/review-NVDA-zzzz.md',markdown_record({'kind':'review','ticker':'NVDA','created':now()},'## Decision summary\n\nA different review.'))
     page.reload()
     expect(page.locator('#jobStatus')).to_have_text('completed')
-    page.get_by_role('button',name='Open saved result').click()
-    expect(page.locator('#mainContent')).to_contain_text('Independent agent passes')
+    page.get_by_role('button',name='Open review').click()
+    expect(page.locator('.review-perspective')).to_have_count(3)
+    expect(page).to_have_url(re.compile('review=reviews%2Freview-NVDA-'+job['id']))
+    bull=page.locator('.review-perspective').filter(has=page.get_by_role('heading',name='Bull',exact=True))
+    bull.get_by_text('Agent details',exact=True).click()
+    bull.get_by_text('Task prompt',exact=True).click()
+    expect(bull.locator('pre').first).to_contain_text('bull perspective')
 
 
 def test_phone_navigation_and_privacy(browser_page,app):

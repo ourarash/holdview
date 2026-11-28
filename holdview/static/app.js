@@ -9,6 +9,7 @@ import { balanceViews } from "./balances-ui.js";
 import { workspaceViews } from "./workspace-views.js";
 import { setupFilesUI } from "./files-ui.js";
 import { reviewView } from "./review-ui.js";
+import { renderJobReviewers } from "./job-review.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) =>
@@ -208,12 +209,13 @@ async function refresh(render = true) {
 function renderFiles() {
   filesUI.render();
 }
-function navigate(view, ticker = "", tab = "review") {
+function navigate(view, ticker = "", tab = "review", reviewPath = "") {
   if (state.view === "pdf" && view !== "pdf") state.selection = null;
   state.view = view;
   if (ticker) state.ticker = ticker;
   state.tab = tab;
-  router.write({ view, ticker, tab });
+  state.reviewPath = reviewPath;
+  router.write({ view, ticker, tab, review: reviewPath || undefined });
   $$("[data-view]").forEach((b) =>
     b.classList.toggle("active", b.dataset.view === view),
   );
@@ -353,7 +355,10 @@ async function loadTickerTab() {
   if (!target) return;
   if (state.tab === "review") {
     const review = state.data.reviews.find(
-      (r) => r.kind === "review" && r.ticker === state.ticker,
+      (r) =>
+        r.kind === "review" &&
+        r.ticker === state.ticker &&
+        (!state.reviewPath || r.path === state.reviewPath),
     );
     target.innerHTML = reviewView({
       review,
@@ -461,7 +466,15 @@ function workflowForm(kind, ticker = "") {
   };
 }
 function jobActivity() {
-  const jobs = [...state.data.jobs]
+  const byId = new Map(state.data.jobs.map((job) => [job.id, job]));
+  for (const review of state.data.reviews.filter(
+    (record) => record.kind === "review",
+  )) {
+    const id = review.path.match(/-(\d{8}T\d{12}Z-[a-f0-9]+)\.md$/)?.[1];
+    if (id && !byId.has(id))
+      byId.set(id, { ...review, id, status: "completed" });
+  }
+  const jobs = [...byId.values()]
     .filter((j) => ["review", "overview", "brief", "digest"].includes(j.kind))
     .sort((a, b) => b.created.localeCompare(a.created))
     .slice(0, 4);
@@ -479,12 +492,13 @@ async function showJob(job) {
   charts.stop();
   router.write({ view: "job", id: job.id });
   $("#mainContent").innerHTML =
-    `<div class="card"><div class="job-strip"><h2>${esc(job.kind)} · ${esc(job.ticker || job.agent)}</h2><div class="button-row">${button("Home", "home")}${button("Stop", "stop-job", `data-id="${job.id}"`)}</div></div><div id="jobStatus" class="job-status progress-pulse">Starting…</div><p id="reviewStages" class="help" aria-live="polite"></p><pre id="jobProgress" class="help"></pre><div id="jobDraft" class="markdown"></div></div>`;
+    `<div class="card"><div class="job-strip"><h2>${esc(job.kind)} · ${esc(job.ticker || job.agent)}</h2><div class="button-row">${button("Home", "home")}${button("Stop", "stop-job", `data-id="${job.id}"`)}</div></div><div id="jobStatus" class="job-status progress-pulse">Starting…</div><p id="reviewStages" class="help" aria-live="polite"></p><div id="jobReviewers" class="job-reviewers"></div><details class="metadata job-activity-log"><summary>Technical activity</summary><p>These events record tool use. Search queries and results were not recorded here; read the reviewers’ responses for findings and source links.</p><pre id="jobProgress" class="help"></pre></details><details class="job-live-draft" ${job.kind === "review" ? "hidden" : ""}><summary>Live draft · may change</summary><div id="jobDraft" class="markdown"></div></details></div>`;
   await pollJob(job.id, (j) => {
     const target = $("#jobStatus");
     if (target && state.job === j.id && state.jobViewSeq === viewSeq) {
       target.textContent = j.status === "failed" ? j.error : j.status;
       if (j.kind === "review") {
+        renderJobReviewers($("#jobReviewers"), j, { esc, button, markdown });
         const done = new Set(j.models.map((m) => m.role));
         $("#reviewStages").textContent = ["bull", "bear", "risk", "synthesis"]
           .map(
@@ -511,20 +525,21 @@ async function showJob(job) {
         ["running", "queued"].includes(j.status),
       );
       $("#jobProgress").textContent = j.progress.join("\n");
-      $("#jobDraft").innerHTML = markdown(
-        j.kind === "overview"
-          ? j.text || "Ranking your holdings against the frozen facts…"
-          : j.text ||
-              Object.entries(j.drafts)
-                .map(([role, text]) => "## " + role + "\n\n" + text)
-                .join("\n\n"),
-      );
+      if (j.kind !== "review")
+        $("#jobDraft").innerHTML = markdown(
+          j.kind === "overview"
+            ? j.text || "Ranking your holdings against the frozen facts…"
+            : j.text ||
+                Object.entries(j.drafts)
+                  .map(([role, text]) => "## " + role + "\n\n" + text)
+                  .join("\n\n"),
+        );
       if (!["queued", "running"].includes(j.status)) {
         $("#mainContent [data-action=stop-job]")?.remove();
         $("#jobStatus").insertAdjacentHTML(
           "afterend",
           j.path
-            ? `<p>${button("Open saved result", "file", `data-path="${esc(j.path)}"`)}</p>`
+            ? `<p>${j.kind === "review" ? button("Open review", "open-review", `data-symbol="${esc(j.ticker)}" data-path="${esc(j.path)}"`, true) : button("Open saved result", "file", `data-path="${esc(j.path)}"`)}</p>`
             : "",
         );
       }
@@ -1312,7 +1327,10 @@ document.addEventListener("click", async (e) => {
     } else if (a === "search") searchDialog();
     else if (a === "start") startDialog();
     else if (a === "show-job") await openJob(t.dataset.id);
-    else if (a === "close-modal") $("#modal").close();
+    else if (a === "open-review") {
+      await refresh(false);
+      navigate("ticker", symbol, "review", t.dataset.path);
+    } else if (a === "close-modal") $("#modal").close();
     else if (a === "classify-assets") {
       t.disabled = true;
       toast("Looking up missing stock/fund labels…");

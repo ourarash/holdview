@@ -42,6 +42,7 @@ export function setupRouting({
           ["review", "brief", "chart", "lots", "journal"].includes(route.tab)
             ? route.tab
             : "review",
+          route.review || "",
         );
       else
         navigate(
