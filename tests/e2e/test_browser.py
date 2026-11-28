@@ -774,3 +774,24 @@ def test_account_balances_categories_and_clickable_allocations(browser_page,app)
     expect(page.locator('.holdings-table tr').filter(has_text='NVDA').locator('td').nth(3)).to_have_text('$8,880.00')
     page.set_viewport_size({'width':390,'height':844})
     assert page.get_by_label('Balance account',exact=True).bounding_box()['width'] < 390
+
+
+def test_review_pdf_citation_opens_named_source_at_the_cited_page(browser_page,app):
+    import io
+    from pypdf import PdfWriter
+    from holdview.demo import sample_pdf
+    from holdview.research import upload_pdf
+    from holdview.store import markdown_record,now
+    writer=PdfWriter(clone_from=io.BytesIO(sample_pdf()))
+    writer.add_metadata({'/Title':'Citation with spaces'})
+    output=io.BytesIO();writer.write(output)
+    report=upload_pdf(app['store'],'Named research source.pdf',output.getvalue(),'2026-11-20')
+    body='## Decision summary\n\n[Original source](<'+report['path']+'#page=2>)'
+    app['store'].write('reviews/review-NVDA-citation.md',markdown_record({'kind':'review','ticker':'NVDA','created':now(),'snapshot':app['store'].snapshot()['id']},body))
+    page=browser_page
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    page.reload()
+    page.get_by_role('link',name='Original source',exact=True).click()
+    expect(page.locator('#pdfCanvas')).to_be_visible()
+    expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
+    expect(page.locator('#pdfTextLayer')).to_contain_text('Risks and invalidation')
