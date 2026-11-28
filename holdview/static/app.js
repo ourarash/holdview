@@ -1,3 +1,4 @@
+import { setupActionUI } from "./action-ui.js";
 import { setupTickerView } from "./ticker-view.js";
 import { setupJobsUI } from "./jobs-ui.js";
 import { setupPdfViewer } from "./pdf-viewer.js";
@@ -1046,6 +1047,7 @@ const setupTickerViewInstance = setupTickerView({
   focusLabel: () => reading.focusLabel(),
   renderChart: (target) => charts.render(target),
 });
+setupActionUI({ state, api, esc, modal, button, showError });
 const evidenceSources = setupEvidenceSources({ state, api, esc, modal, field, formTask, refresh, toast });
 const inboxUI = setupInboxUI({
   state,

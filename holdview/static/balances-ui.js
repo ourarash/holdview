@@ -1,3 +1,4 @@
+import { actionPill } from "./action-ui.js";
 // All amounts and weights come from Decimal calculations in balances.py.
 export function balanceViews({ state, esc, money, percent, button }) {
   const colors = ["#cf7772", "#69a9c5", "#77af95", "#a599c8", "#c7ac75", "#8e9da1"];
@@ -169,9 +170,13 @@ export function balanceViews({ state, esc, money, percent, button }) {
     rows.sort(
       (a, b) =>
         direction *
-        (sort === "ticker"
-          ? a.ticker.localeCompare(b.ticker)
-          : (a[sort] ?? -Infinity) - (b[sort] ?? -Infinity)),
+        (sort === "action"
+          ? (state.data.actions?.[a.ticker]?.label || "").localeCompare(
+              state.data.actions?.[b.ticker]?.label || "",
+            )
+          : sort === "ticker"
+            ? a.ticker.localeCompare(b.ticker)
+            : (a[sort] ?? -Infinity) - (b[sort] ?? -Infinity)),
     );
     return (
       `<div class="table-wrap"><table` +
@@ -180,7 +185,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
       `${byAccount ? '<th class="num">% of account</th>' : ""}` +
       `<th>` +
       `${basis === "total" ? "% of total" : "% of single stocks"}` +
-      `</th><th class="num">Unrealized gain</th></tr></thead><tbody>` +
+      `</th><th class="num">Unrealized gain</th><th>Action</th></tr></thead><tbody>` +
       "".concat(
         rows
           .map((h, i) => {
@@ -224,6 +229,8 @@ export function balanceViews({ state, esc, money, percent, button }) {
               "".concat(h.gain > 0 ? "text-success" : h.gain < 0 ? "text-danger" : "") +
               `">` +
               "".concat(money(h.gain, 2)) +
+              `</td><td>` +
+              actionPill(state.data.actions?.[h.ticker], esc) +
               `</td></tr>`
             );
           })
@@ -280,9 +287,13 @@ export function balanceViews({ state, esc, money, percent, button }) {
       .sort(
         (a, b) =>
           direction *
-          (sort === "ticker"
-            ? a.ticker.localeCompare(b.ticker)
-            : (a[sort] ?? -Infinity) - (b[sort] ?? -Infinity)),
+          (sort === "action"
+            ? (state.data.actions?.[a.ticker]?.label || "").localeCompare(
+                state.data.actions?.[b.ticker]?.label || "",
+              )
+            : sort === "ticker"
+              ? a.ticker.localeCompare(b.ticker)
+              : (a[sort] ?? -Infinity) - (b[sort] ?? -Infinity)),
       )
       .map((h) => h.ticker);
   }

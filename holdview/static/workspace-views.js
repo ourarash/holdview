@@ -1,3 +1,4 @@
+import { actionPill, actionContext } from "./action-ui.js";
 import { homeDashboard } from "./home-dashboard.js";
 
 // Holdview data in the visual components of the supplied mock.
@@ -172,6 +173,7 @@ export function workspaceViews({
         ["ticker", "Ticker"],
         ["weight_total", "Weight"],
         ["gain", "Gain / loss"],
+        ["action", "Action"],
       ]
         .map(([v, l]) => `<option value="${v}" ${sort === v ? "selected" : ""}>${l}</option>`)
         .join("")}` +
@@ -271,6 +273,7 @@ export function workspaceViews({
       `</h1>` +
       `${holdingStepper(esc)}` +
       `${q ? statusBadge(q.status) : ""}` +
+      actionPill(state.data.actions?.[state.ticker], esc) +
       `<span class="ticker-quote num">` +
       `${h || q?.price != null ? money(h?.price ?? q.price, 2) : "Research ticker"}` +
       `</span>` +
@@ -286,7 +289,9 @@ export function workspaceViews({
       `${button("Pre-trade check", "pretrade", `data-symbol="${esc(state.ticker)}"`)}` +
       `${button("Log decision", "journal", `data-symbol="${esc(state.ticker)}"`, true)}` +
       `${button("Refresh SEC filings", "filings", `data-symbol="${esc(state.ticker)}"`)}` +
-      `</div></div><div class="invalidation-bar"><span class="eyebrow">What would change my` +
+      `</div></div>` +
+      actionContext(state.data.actions?.[state.ticker], esc) +
+      `<div class="invalidation-bar"><span class="eyebrow">What would change my` +
       ` mind</span><span>` +
       `${esc(journal?.invalidation || "Add thesis invalidation criteria when you log a decision.")}` +
       `</span></div><nav class="ws-subtabs" aria-label="Holding views">` +

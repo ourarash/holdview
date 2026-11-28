@@ -226,6 +226,10 @@ def portfolio(store, today=None, *, raw=False):
         triggers += [c["detail"] for c in changes if c["ticker"] == ticker and c["kind"] == "price"]
         if h.get("asset_type") == "stock" and h.get("weight_total") is not None and h["weight_total"] > number(settings["position_cap_pct"]):
             triggers.append("Above position cap")
+        if (h.get('asset_type') == 'stock' and values_complete and stocks
+                and all(s not in {'unclassified', 'unknown'} for s in sector_values)
+                and pct(sector_values[h['sector']], stocks) > number(settings['stock_sector_cap_pct'])):
+            triggers.append('Above sector cap')
         for event in filings:
             cutoff = journal['date'] if journal else reviewed_on or (snap.get('created', '')[:10])
             if event["ticker"] == ticker and event["date"] >= cutoff and (not journal or event["date"] > journal["date"] or event.get("first_seen", "") > journal["created"]):

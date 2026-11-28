@@ -78,7 +78,10 @@ class App:
         raw = portfolio(self.store, raw=True)
         p = out(raw)
         evidence = requests_view(self.store, raw)
+        from .actions import action_for
+        actions = {row['ticker']: out(action_for(self.store, row['ticker'], raw)) for row in raw['queue']}
         return {'setup': setup_state(self.store), "portfolio": p, "files": file_catalog(self.store), "brief_changes": changes_view(self.store), "research": self.store.rows("research/index.csv"),
+                'actions': actions,
                 "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
@@ -298,6 +301,12 @@ def make_server(app, port=0, *, remote_only=False):
                     from .market import price_cache_base
                     price_cache_base(ticker)
                     return self.send({"quote": latest_quote(app.store, ticker), "spy": latest_quote(app.store, "SPY")})
+                if path.path == '/api/action':
+                    from .actions import action_for
+                    ticker = q.get('ticker', [''])[0].upper()
+                    from .market import price_cache_base
+                    price_cache_base(ticker)
+                    return self.send(out(action_for(app.store, ticker, portfolio(app.store, raw=True))))
                 if path.path == "/api/conversations":
                     return self.send({"conversations": app.conversations(q.get("kind", ["chat"])[0])})
                 if path.path == "/api/agents/models":

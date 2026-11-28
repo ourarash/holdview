@@ -15,7 +15,7 @@ The journal contains only two test entries. Before building anything below, do o
 - Voided decisions are hidden from Journal, Scorecard, "past decisions" in reviews and evidence ranking, with a "Show voided (n)" toggle.
 - One-click **Void** on a decision, with a required reason.
 - [x] Append-only voids, replacement links, default filtering and Show voided UI (149 backend/HTTP and 59 browser tests pass).
-- [ ] Void the two existing test entries through the UI once this ships.
+- [x] Voided both existing ORCL Testing entries through the shipped UI. Originals remain unchanged; Journal now shows 0 active decisions and Show voided (2).
 
 ### 0.3 Never test in the real workspace — implemented
 - [x] E2E CLI guard rejects real paths, symlinks and workspaces outside an explicit temporary sandbox before Store initialization (151 backend/HTTP tests pass).
@@ -83,6 +83,8 @@ One glance per holding (and per watchlist ticker): how the price is behaving, wh
 - **Breakdown & click-to-plot on chart:** Click the gauge to see a breakdown table of each input's raw value, its score, and the formula in one line. Clicking any input bar, breakdown row (`Trend`, `Momentum`, `Stretch`, `Drawdown`), or enabled Part E module pill jumps to **`Chart & Indicators`** and plots/highlights that exact overlay or sub-pane (`SMA 50/200`, `MACD`, `RSI + Bollinger`, `52w High`, `Ichimoku`, `Sequential (9/13)`, `ADX`, `ATR`, `VWAP`).
 
 ### Part B: Action label (rules + events + review, with the gauge as a tiebreaker)
+
+- [x] Layers 1–2: exact position/sector cap checks, journal triggers and rechecks; header/table labels with hover and click explanations, tax-lot and wash-sale context. Cap breaches take precedence within the rules layer. 156 backend/HTTP and 60 browser tests pass.
 **Labels:** Hold · Watch · Consider trim · Consider adding · Review now. Each comes with 1–4 "because" chips.
 
 **Layers, in precedence order:**
