@@ -85,6 +85,8 @@ def scorecard(store, ticker=None, interval=None, config_hash=None):
             buckets += [('indicator', name+': '+('positive' if dec(m['score']) > 0 else 'negative' if dec(m['score']) < 0 else 'neutral'),
                          1 if dec(m['score']) > 0 else -1 if dec(m['score']) < 0 else None)
                         for name, m in modules.items() if m.get('score') is not None]
+            buckets += [('indicator', name+': context', None) for name, m in modules.items()
+                        if m.get('available') and m.get('group') is None]
             for kind, label, direction in buckets:
                 key = (row['ticker'], row['interval'], row['config_hash'], horizon, kind, label, direction)
                 groups[key].append({**result, 'start': row['bar_date'], 'bar': row['bar']})

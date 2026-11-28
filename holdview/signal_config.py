@@ -2,7 +2,7 @@
 import copy
 import json
 
-from .indicators import parameters, MODULES
+from .indicators import parameters, MODULES, DEFAULT_ENABLED
 from .indicators.core import dec
 
 INTERVALS = ('1m', '5m', '15m', '1h', '1d', '1wk', '1mo')
@@ -17,7 +17,7 @@ def defaults(interval='1d'):
         raise ValueError('This needs a supported candle interval')
     short, long = LOOKBACKS[interval]
     return {'interval': interval, 'source': '', 'parameters': parameters({'roc': {'short': short, 'long': long}, 'drawdown': {'period': long}}),
-            'enabled': sorted(MODULES), 'weights': {'trend': '1', 'momentum': '1', 'drawdown': '1'},
+            'enabled': sorted(DEFAULT_ENABLED), 'weights': {'trend': '1', 'momentum': '1', 'drawdown': '1'},
             'thresholds': {'rsi_low': '30', 'rsi_high': '70', 'deep_drawdown_pct': '30', 'strong': '0.5', 'weak': '-0.5'},
             'horizons': HORIZONS[interval], 'notices': False}
 
@@ -32,6 +32,7 @@ def config(store, ticker, interval=None, source=None):
     interval = interval or choice.get('interval', '1d')
     result = copy.deepcopy(defaults(interval))
     result.update(choice.get('intervals', {}).get(interval, {}))
+    result['parameters'] = parameters(result['parameters'])
     result.update(interval=interval, source=source if source is not None else choice.get('source', ''))
     return result
 

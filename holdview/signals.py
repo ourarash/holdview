@@ -26,7 +26,7 @@ def exact_json(value):
     return json.dumps(value, default=str, sort_keys=True, separators=(',', ':'))
 
 
-def module_score(name, row, settings):
+def module_score(name, row, settings, parameters=None):
     def values(*keys):
         return all(row.get(k) is not None for k in keys)
     if name == 'sma' and values('close', 'sma50', 'sma200'):
@@ -46,22 +46,23 @@ def module_score(name, row, settings):
         return clamp(1 + 2*row['drawdown_pct']/dec(settings['deep_drawdown_pct']))
     module = MODULES.get(name)
     scorer = getattr(module, 'score', None)
-    return scorer(row, settings) if scorer else None
+    return scorer(row, settings, parameters or MODULES[name].SPEC['defaults']) if scorer else None
 
 
-def gauge(rows, choices):
-    computed = compute(rows, choices['parameters'], interval=choices['interval'])
+def gauge(rows, choices, *, session_open=None):
+    computed = compute(rows, choices['parameters'], interval=choices['interval'], session_open=session_open)
     latest = computed[-1] if computed else {}
     modules = {}
     grouped = {group: [] for group in GROUPS}
     specs = catalog(choices['parameters'])
     for name in choices['enabled']:
         spec = specs[name]
-        value = module_score(name, latest, choices['thresholds'])
+        value = module_score(name, latest, choices['thresholds'], choices['parameters'][name])
         modules[name] = {**spec, 'score': value, 'values': {'close': latest.get('close'), **{k: latest.get(k) for k in spec['fields']}},
-                         'score_formula': SCORE_FORMULAS.get(name), 'thresholds': choices['thresholds'],
+                         'score_formula': SCORE_FORMULAS.get(name) or spec.get('score_formula'), 'thresholds': choices['thresholds'],
                          'available': bool(latest) and len(rows) >= spec['minimum_history']
-                                      and any(latest.get(k) is not None for k in spec['fields'])}
+                                      and (value is not None if spec['group'] else
+                                           all(latest.get(k) is not None for k in spec['fields']))}
         if spec['group'] and value is not None:
             grouped[spec['group']].append(value)
     inputs = [{'name': group.title(), 'key': group, 'score': mean(grouped[group]),
@@ -121,6 +122,8 @@ def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_so
         source = choices['source'] = 'yahoo'
     data = prices_for_chart(store, ticker, source, interval)
     metadata = next(iter(data['source']), {})
+    session_open = (datetime.fromtimestamp(int(metadata['regular_start']), ZoneInfo(metadata['timezone'])).strftime('%H:%M:%S')
+                    if metadata.get('regular_start') and metadata.get('timezone') else None)
     all_rows = data['rows']
     rows = [r for r in all_rows if bar_complete(r, interval, metadata)]
     p = portfolio if portfolio is not None else portfolio_view(store, raw=True)
@@ -137,13 +140,13 @@ def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_so
     config_hash = digest(exact_json(params))
     cached_path = store.path(base + '.csv')
     stat = cached_path.stat() if cached_path.exists() else None
-    cache_key = (ticker, interval, config_hash, len(rows), (stat.st_mtime_ns, stat.st_size) if stat else None)
+    cache_key = (ticker, interval, config_hash, session_open, len(rows), (stat.st_mtime_ns, stat.st_size) if stat else None)
     cache = getattr(store, '_signal_cache', {})
     if cache_key not in cache:
-        value = gauge(rows, choices)
+        value = gauge(rows, choices, session_open=session_open)
         chart_rows = value.pop('rows')
         if len(all_rows) != len(rows):
-            chart_rows = compute(all_rows, choices['parameters'], interval=interval)
+            chart_rows = compute(all_rows, choices['parameters'], interval=interval, session_open=session_open)
         cache[cache_key] = (value, chart_rows)
         if len(cache) > 200:
             cache = {cache_key: cache[cache_key]}

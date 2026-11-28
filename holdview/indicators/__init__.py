@@ -1,9 +1,10 @@
 """Pure Decimal indicators shared by charts, signals and frozen agent facts."""
-from . import sma, rsi, bollinger, macd, roc, drawdown
+from . import sma, rsi, bollinger, macd, roc, drawdown, ichimoku, stochastic, atr, adx, obv, vwap, sequential
 from .core import dec
 
 MODULES = {module.__name__.rsplit('.', 1)[-1]: module
-           for module in (sma, rsi, bollinger, macd, roc, drawdown)}
+           for module in (sma, rsi, bollinger, macd, roc, drawdown, ichimoku, stochastic, atr, adx, obv, vwap, sequential)}
+DEFAULT_ENABLED = ('sma', 'rsi', 'bollinger', 'macd', 'roc', 'drawdown')
 
 
 def parameters(values=None):
@@ -18,24 +19,26 @@ def parameters(values=None):
         p = {**module.SPEC['defaults'], **supplied}
         for key, value in p.items():
             numeric = dec(value)
-            fractional = key == 'multiplier'
-            if numeric is None or (not 0 < numeric <= 10 if fractional
-                                   else numeric != int(numeric) or not 2 <= numeric <= 2000):
-                raise ValueError('This needs whole indicator periods from 2 to 2000; multipliers from 0 to 10')
-            p[key] = format(numeric.normalize(), 'f') if fractional else int(numeric)
+            custom = module.SPEC.get('ranges', {}).get(key)
+            lower, upper, whole = custom or (('.1', 10, False) if key == 'multiplier' else (2, 2000, True))
+            if numeric is None or not dec(lower) <= numeric <= dec(upper) or (whole and numeric != int(numeric)):
+                raise ValueError(f'This needs {name} {key} from {lower} to {upper}' + (' in whole bars' if whole else ''))
+            p[key] = int(numeric) if whole else format(numeric.normalize(), 'f')
         if name in {'sma', 'macd'} and p['fast'] >= p['slow']:
             raise ValueError(name.upper() + ' fast period must be shorter than its slow period')
         if name == 'roc' and p['short'] >= p['long']:
             raise ValueError('ROC short period must be shorter than its long period')
+        if name == 'stochastic' and dec(p['low']) >= dec(p['high']):
+            raise ValueError('This needs Stochastic low below high')
         result[name] = p
     return result
 
 
-def compute(rows, values=None, *, interval='1d'):
+def compute(rows, values=None, *, interval='1d', session_open=None):
     params = parameters(values)
     output = [dict(row) for row in rows]
     for name, module in MODULES.items():
-        for target, calculated in zip(output, module.compute(rows, params[name], interval=interval)):
+        for target, calculated in zip(output, module.compute(rows, params[name], interval=interval, session_open=session_open)):
             target.update(calculated)
     return output
 

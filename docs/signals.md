@@ -32,3 +32,43 @@ Action counterfactuals are hypothetical per dollar: trimming to cash versus reta
 ## Formula references
 
 Indicator definitions follow the published formulas, with the explicit seeds and scoring choices above. Sources: [TradingView Stochastic](https://www.tradingview.com/support/solutions/43000502332-stochastic-stoch/), [Ichimoku](https://www.tradingview.com/support/solutions/43000589152-ichimoku-cloud/), and [DMI](https://www.tradingview.com/support/solutions/43000502250-directional-movement-dmi/). Additional module rules are documented here as they ship.
+
+## Additional indicator modules
+
+The library also computes Ichimoku (9/26/52, displacement 26), Stochastic
+(14/3/3, thresholds 20/80), ADX/DMI (14), ATR (14), OBV (20-bar change), session
+VWAP and Sequential count (9/13). These start disabled in the gauge. Enabling
+another Trend module divides that group's existing weight; ATR and OBV are
+context and never add a directional vote. Their prospective outcome buckets
+have no directional hit rate. Each module publishes its parameters, full-window
+minimum history, values and formula to the same catalog used by agents.
+
+Ichimoku compares price with the cloud projected from earlier bars; its lagging
+Chikou curve is a visual displacement of later-known closes, never a gauge
+input. ATR and DMI use full-window Wilder seeds. Flat DMI is zero by definition;
+a zero-width Stochastic range is unavailable. OBV starts at zero on the first
+cached candle, then adds/subtracts the supplied volume. An unknown volume
+invalidates the remaining cumulative series rather than silently rebasing it.
+VWAP uses HLC3 and resets at a sourced regular-session opening time, intraday
+only. A missing opening candle, gap or missing volume makes that session
+unavailable. Volume is the provider's supplied volume, not reconstructed volume.
+
+The Sequential variant counts strict close comparisons with four bars earlier.
+Nine consecutive comparisons complete a setup; equal or interrupted comparisons
+reset it. A downward perfected 9 requires bar 8 or 9's low to be at/below both
+6 and 7 (the inverse applies upward). Countdown starts on setup 9 when eligible,
+counts nonconsecutive closes at/beyond the low/high two bars earlier, and defers
+13 until its low/high exceeds countdown 8's close. Opposite setup 9 or a true
+low/high beyond the setup's resistance/support cancels an incomplete count.
+A new same-direction setup with 100–200% of the previous true range recycles
+it, as does an overlapping run reaching 22. Completed 13s remain historical
+markers. Optional 8-versus-5 deferral, risk levels, 12-bar expiry and licensed
+DeMARK proprietary compatibility are not asserted. Exhaustion contributes to
+the separate Stretch bar, never the directional needle.
+
+Formula references: [DeMARK's public counting description](https://demark.com/sequential-indicator/),
+[TradingView VWAP](https://www.tradingview.com/support/solutions/43000502018-volume-weighted-average-price-vwap/),
+[OBV](https://www.tradingview.com/support/solutions/43000502593-on-balance-volume-obv/),
+[Stochastic](https://www.tradingview.com/support/solutions/43000502332-stochastic-stoch/),
+[Ichimoku](https://www.tradingview.com/support/solutions/43000589152-ichimoku-cloud/),
+and [DMI](https://www.tradingview.com/support/solutions/43000502250-directional-movement-dmi/).
