@@ -387,3 +387,13 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
 - Validation: 101 backend/HTTP and 35 Chromium tests passed. The actual ORCL
   reading summary was checked in Chrome and saved as a searchable four-page PDF;
   the original archive and broker exports remain private and unchanged.
+
+### Review diagram design previews
+- [x] Research existing approaches and show working mocks before changing the
+  actual review: `static/review-visual-mocks.html` compares a compact evidence
+  and risk view with a fuller Stock Story view. Source definitions and dates
+  stay visible; analyst uncertainty, analyst risk and beta remain separate.
+- The mocks use sourced security research, without personal account data or
+  an invented confidence percentage. Production diagram integration awaits
+  the owner's choice. Validation: 101 backend/HTTP and 35 Chromium tests pass;
+  both previews and expandable explanations were checked in the browser.
