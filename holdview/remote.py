@@ -6,7 +6,7 @@ an ``https://<laptop>.<tailnet>.ts.net`` address and adds the caller's
 Tailscale login to every request (replacing any the caller sent), so the
 phone listener only has to check that the login is the laptop's own.
 
-Holdview owns only its own serve mapping: it refuses to start if port 443 is
+Holdview owns only its own serve mapping: it refuses to start if its chosen HTTPS port is
 already served, and stops serve with SIGINT on exit so serve removes its own
 mapping. It never runs ``tailscale serve reset`` or ``--bg``.
 """
@@ -82,10 +82,11 @@ class Identity:
 
     dns_name: str
     login: str
+    https_port: int = 443
 
     @property
     def url(self) -> str:
-        return f"https://{self.dns_name}"
+        return f"https://{self.dns_name}" + (f":{self.https_port}" if self.https_port != 443 else "")
 
 
 def identity_from_status(status: Mapping[str, Any]) -> Identity:
@@ -114,14 +115,14 @@ def identity_from_status(status: Mapping[str, Any]) -> Identity:
     return Identity(dns_name=dns, login=login)
 
 
-def serve_config_in_use(config: Mapping[str, Any]) -> bool:
-    """Whether ``tailscale serve status --json`` shows port 443 already served."""
-    if "443" in (config.get("TCP") or {}):
+def serve_config_in_use(config: Mapping[str, Any], https_port: int = 443) -> bool:
+    """Whether ``tailscale serve status --json`` shows the chosen HTTPS port already served."""
+    if str(https_port) in (config.get("TCP") or {}):
         return True
-    if any(str(host).endswith(":443") for host in (config.get("Web") or {})):
+    if any(str(host).endswith(":"+str(https_port)) for host in (config.get("Web") or {})):
         return True
     # Funnel or serve for another node name (a Services setup) still holds 443.
-    return any(serve_config_in_use(sub)
+    return any(serve_config_in_use(sub, https_port)
                for group in ("Services", "Foreground")
                for sub in (config.get(group) or {}).values() if isinstance(sub, Mapping))
 
@@ -153,7 +154,7 @@ class RemoteGate:
         if parsed is None:
             return False
         host, port = parsed
-        return host == self.identity.dns_name and port in (None, 443)
+        return host == self.identity.dns_name and (port or 443) == self.identity.https_port
 
     def allows(self, headers: Any) -> bool:
         get_all = getattr(headers, "get_all", None)
@@ -176,7 +177,7 @@ class RemoteGate:
         return not origin or self._names_laptop(origin, scheme_required=True)
 
 
-_SERVE_COMMAND = re.compile(r"\bserve --https=443 http://127\.0\.0\.1:(\d+)$")
+_SERVE_COMMAND = re.compile(r"\bserve --https=(\d+) http://127\.0\.0\.1:(\d+)$")
 
 
 def _port_open(port: int) -> bool:
@@ -187,7 +188,7 @@ def _port_open(port: int) -> bool:
         return False
 
 
-def orphaned_serves(ps_output: str, port_open: Callable[[int], bool] = _port_open) -> list[int]:
+def orphaned_serves(ps_output: str, port_open: Callable[[int], bool] = _port_open, *, https_port: int = 443) -> list[int]:
     """Process ids of serves a dead holdview serve --remote left behind.
 
     Only the exact command Holdview runs counts, adopted by init (its
@@ -200,18 +201,18 @@ def orphaned_serves(ps_output: str, port_open: Callable[[int], bool] = _port_ope
             continue
         pid, ppid, command = int(parts[0]), int(parts[1]), parts[2].strip()
         match = _SERVE_COMMAND.search(command)
-        if match and ppid == 1 and "ailscale" in command and not port_open(int(match.group(1))):
+        if match and int(match.group(1)) == https_port and ppid == 1 and "ailscale" in command and not port_open(int(match.group(2))):
             found.append(pid)
     return found
 
 
-def stop_orphaned_serves(cli: str) -> bool:
+def stop_orphaned_serves(cli: str, https_port: int = 443) -> bool:
     """Stop serves left behind by a dead holdview serve --remote; whether any were."""
     try:
         ps = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
         return False
-    pids = orphaned_serves(ps.stdout)
+    pids = orphaned_serves(ps.stdout, https_port=https_port)
     for pid in pids:
         try:
             os.kill(pid, signal.SIGINT)
@@ -220,6 +221,19 @@ def stop_orphaned_serves(cli: str) -> bool:
     if pids:
         time.sleep(2)
     return bool(pids)
+
+
+def owned_serve_pids(ps_output: str, https_port: int, backend_port: int) -> list[int]:
+    """Also find the CLI child launched by the macOS app wrapper, by exact target."""
+    found = []
+    for line in ps_output.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) != 3 or not parts[0].isdigit():
+            continue
+        match = _SERVE_COMMAND.search(parts[2])
+        if match and 'ailscale' in parts[2] and (int(match[1]), int(match[2])) == (https_port, backend_port):
+            found.append(int(parts[0]))
+    return found
 
 
 class RemoteSession:
@@ -231,6 +245,7 @@ class RemoteSession:
         self.gate = RemoteGate(identity)
         self._serve: subprocess.Popen[bytes] | None = None
         self._awake: subprocess.Popen[bytes] | None = None
+        self._backend_port: int | None = None
         self.phones = 0
         #: When a phone last reached Holdview (epoch seconds), kept in memory.
         self.last_seen: float | None = None
@@ -238,30 +253,34 @@ class RemoteSession:
         self._lock = threading.Lock()
 
     @classmethod
-    def prepare(cls) -> "RemoteSession":
-        """Check Tailscale is ready and 443 is free, without changing anything."""
+    def prepare(cls, https_port: int = 443) -> "RemoteSession":
+        """Check Tailscale is ready and the selected HTTPS port is free, without changing anything."""
+        if type(https_port) is not int or not 1 <= https_port <= 65535:
+            raise RemoteError('This needs an HTTPS port from 1 to 65535')
         cli = find_tailscale()
         identity = identity_from_status(_run_json(cli, "status"))
-        if serve_config_in_use(_run_json(cli, "serve", "status")):
+        identity = Identity(identity.dns_name, identity.login, https_port)
+        if serve_config_in_use(_run_json(cli, "serve", "status"), https_port):
             raise RemoteError(
-                "Tailscale is already serving something on this Mac (maybe another "
+                f"Tailscale is already serving HTTPS port {https_port} on this Mac (maybe another "
                 "holdview serve --remote): stop it, or see `tailscale serve status`."
             )
         return cls(cli, identity)
 
     def start(self, backend_port: int) -> None:
+        self._backend_port = backend_port
         try:
             self._start(backend_port)
         except RemoteError as exc:
             # A holdview serve --remote that crashed leaves its serve running and
             # holding 443. Stop such an orphan, and only that, then try once more.
-            if "already serving port 443" not in str(exc) or not stop_orphaned_serves(self.cli):
+            if f"already serving port {self.identity.https_port}" not in str(exc) or not stop_orphaned_serves(self.cli, self.identity.https_port):
                 raise
             self._start(backend_port)
 
     def _start(self, backend_port: int) -> None:
         self._serve = subprocess.Popen(
-            [self.cli, "serve", "--https=443", f"http://127.0.0.1:{backend_port}"],
+            [self.cli, "serve", f"--https={self.identity.https_port}", f"http://127.0.0.1:{backend_port}"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
         try:
@@ -278,7 +297,7 @@ class RemoteSession:
                 # Foreground serves do not show in `serve status`, so this is
                 # where another holdview serve --remote is usually caught.
                 raise RemoteError(
-                    "Tailscale is already serving port 443 on this Mac (maybe another "
+                    f"Tailscale is already serving port {self.identity.https_port} on this Mac (maybe another "
                     "holdview serve --remote): stop that one first."
                 )
             raise RemoteError(f"tailscale serve stopped at once: {err.splitlines()[-1] if err else code}.")
@@ -310,6 +329,19 @@ class RemoteSession:
             except subprocess.TimeoutExpired:
                 serve.kill()
                 serve.wait(timeout=5)
+        backend, self._backend_port = self._backend_port, None
+        if backend is not None:
+            # Tailscale.app can leave its foreground CLI child behind when the
+            # wrapper exits. Stop only this session's exact HTTPS/backend pair.
+            try:
+                processes = subprocess.run(['ps', '-axo', 'pid=,ppid=,command='], capture_output=True, text=True, timeout=3)
+                for pid in owned_serve_pids(processes.stdout, self.identity.https_port, backend):
+                    try:
+                        os.kill(pid, signal.SIGINT)
+                    except OSError:
+                        pass
+            except (OSError, subprocess.TimeoutExpired):
+                pass
         awake, self._awake = self._awake, None
         if awake is not None and awake.poll() is None:
             awake.terminate()

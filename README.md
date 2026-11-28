@@ -50,9 +50,18 @@ imports, the Downloads Inbox, PDF uploads and Finder actions stay desktop-only.
 Decisions only record your choice; Holdview never places trades.
 
 Press **Ctrl-C** on the Mac to stop Holdview and its temporary Tailscale Serve
-mapping. An existing service on HTTPS port 443 is left alone; stop that service
-yourself before starting Holdview remote access. For testing, substitute
+mapping. An existing service is left alone. If port 443 is occupied, choose a
+separate private HTTPS port:
+
+```bash
+uv run --extra claude holdview --data data serve --remote --remote-https-port 8443
+```
+
+Use the printed address including `:8443`. For testing, substitute
 `--data /tmp/holdview-demo` after creating that demo workspace above.
+On November 28, the real Tailscale proxy returned HTTP 200 from a synthetic
+workspace on port 8443, preserving the existing port-443 service. A physical
+handset was not used in that check; responsive mobile layouts are browser-tested.
 
 ## First session
 
@@ -255,18 +264,6 @@ Use the actual stored relative PDF path from the sidebar for `--attach`.
 For explicitly mapped CSVs, use `--mapping mapping.json`, plus `--broker`,
 `--account`, `--account-type`, `--as-of`, `--coverage-start` and `--coverage-end`
 as appropriate. `--skip-rows` explicitly skips a broker preamble.
-
-## Phone access
-
-```bash
-holdview --data data serve --remote
-```
-
-This reuses Proseview's Tailscale HTTPS setup and identity gate. Tailscale must
-already be signed in and HTTPS enabled; the app does not reconfigure your
-network. An existing Tailscale serve on port 443 must be stopped separately.
-Imports remain desktop-only. Live phone connectivity has not been verified in
-this build; responsive layouts are covered by browser tests.
 
 ## Tests
 

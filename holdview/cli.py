@@ -19,6 +19,7 @@ def main(argv=None):
     serve.add_argument("--port-file", type=Path, help=argparse.SUPPRESS)
     serve.add_argument("--no-browser", action="store_true")
     serve.add_argument("--remote", action="store_true", help="Serve privately over Tailscale")
+    serve.add_argument("--remote-https-port", type=int, default=443, help="Private tailnet HTTPS port; use 8443 to preserve another service on 443")
     sub.add_parser("init", help="Initialize an empty private workspace")
     sub.add_parser("demo", help="Create an explicitly synthetic demo in an empty workspace")
     sub.add_parser("status", help="Portfolio, diff and data availability as JSON")
@@ -105,7 +106,7 @@ def main(argv=None):
         else:
             from .server import App, make_server
             from .remote import RemoteSession
-            remote = RemoteSession.prepare() if getattr(args, "remote", False) else None
+            remote = RemoteSession.prepare(args.remote_https_port) if getattr(args, "remote", False) else None
             app = App(store, remote=remote)
             server = make_server(app, getattr(args, "port", 8788))
             port = server.server_address[1]
