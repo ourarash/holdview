@@ -1,47 +1,22 @@
-const colors = [
-  "#72a9c5",
-  "#a598c7",
-  "#7dad98",
-  "#cbb37c",
-  "#cf817b",
-  "#94a1a7",
-];
+const colors = ["#72a9c5", "#a598c7", "#7dad98", "#cbb37c", "#cf817b", "#94a1a7"];
 
-export function reviewVisuals({
-  review,
-  ticker,
-  sources,
-  policyUnknown,
-  missingEvidence,
-  esc,
-}) {
+export function reviewVisuals({ review, ticker, sources, policyUnknown, missingEvidence, esc }) {
   const frozen = review.attachments?.find(
-    (item) =>
-      item.ticker === ticker &&
-      item.figures &&
-      Object.keys(item.figures).length,
+    (item) => item.ticker === ticker && item.figures && Object.keys(item.figures).length,
   );
   const source =
     frozen ||
     sources?.find(
-      (item) =>
-        item.ticker === ticker &&
-        item.available &&
-        item.figures &&
-        Object.keys(item.figures).length,
+      (item) => item.ticker === ticker && item.available && item.figures && Object.keys(item.figures).length,
     );
   if (!source) return "";
   const data = source.figures;
   const date = (value) => esc(value || "Date unavailable");
   const original = (chapter) => {
     const url = new URL(source.source_url);
-    if (!["https:", "http:"].includes(url.protocol))
-      return "Source URL unavailable";
+    if (!["https:", "http:"].includes(url.protocol)) return "Source URL unavailable";
     url.hash = `#/stock-story/${encodeURIComponent(ticker)}/${chapter}`;
-    return /* HTML */ `<a
-      href="${esc(url.href)}"
-      target="_blank"
-      rel="noopener noreferrer"
+    return /* HTML */ `<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer"
       >Merrill / FactSet source</a
     >`;
   };
@@ -51,19 +26,60 @@ export function reviewVisuals({
       (risk) =>
         /* HTML */ `<div class="review-risk-row">
           <div>
-            <strong>${esc(risk.label)}</strong
-            ><span class="review-risk-value"
-              >${risk.available ? esc(risk.value) : "Source unavailable"}</span
-            >
+            <strong>` +
+        `${esc(risk.label)}` +
+        `</strong
+            ><span class="review-risk-value">` +
+        `${risk.available ? esc(risk.value) : "Source unavailable"}` +
+        `</span>
           </div>
-          ${risk.available && risk.scale ? /* HTML */ `<div class="review-risk-scale" role="img" aria-label="${esc(risk.provider + ": " + risk.value)}">${risk.scale.map((label) => /* HTML */ `<i class="${label === risk.value ? "selected" : ""}" title="${esc(label)}"></i>`).join("")}</div>` : ""}<small
+          ` +
+        "".concat(
+          risk.available && risk.scale
+            ? /* HTML */ `<div
+                class="review-risk-scale"
+                role="img"
+               ` +
+                ` aria-label="` +
+                "".concat(esc(risk.provider + ": " + risk.value)) +
+                `"
+              >
+                ` +
+                "".concat(
+                  risk.scale
+                    .map(
+                      (label) =>
+                        /* HTML */ `<i
+                          class="${label === risk.value ? "selected" : ""}"
+                          title="${esc(label)}"
+                        ></i>`,
+                    )
+                    .join(""),
+                ) +
+                `
+              </div>`
+            : "",
+        ) +
+        `<small
             class="markdown"
-            >${risk.available ? /* HTML */ `<a href="${esc(risk.path)}#page=${risk.page}${risk.quote ? "&amp;quote=" + encodeURIComponent(risk.quote) : ""}">${esc(risk.provider)} · ${date(risk.date)} · p. ${risk.page}</a>` : esc(risk.provider + " · original file missing or changed")}<br />Saved
+            >` +
+        `${
+          risk.available
+            ? /* HTML */ `<a
+                href="${esc(risk.path)}#page=${risk.page}${risk.quote ? "&amp;quote=" + encodeURIComponent(risk.quote) : ""}"
+                >${esc(risk.provider)} · ${date(risk.date)} · p. ${risk.page}</a
+              >`
+            : esc(risk.provider + " · original file missing or changed")
+        }` +
+        `<br />Saved
             PDF reference</small
           >
           <details>
-            <summary>What does this measure?</summary>
-            <p>${esc(risk.explanation)}</p>
+           ` +
+        ` <summary>What does this measure?</summary>
+            <p>` +
+        `${esc(risk.explanation)}` +
+        `</p>
           </details>
         </div>`,
     )
@@ -72,41 +88,32 @@ export function reviewVisuals({
   const betaView = beta
     ? /* HTML */ `<div class="review-risk-row">
         <div>
-          <strong>Market sensitivity</strong
-          ><span class="review-risk-value">${esc(beta.value)} beta</span>
+          <strong>Market sensitivity</strong><span class="review-risk-value">${esc(beta.value)} beta</span>
         </div>
         ${
           beta.width && beta.benchmark_width
             ? /* HTML */ `<div class="review-beta">
                 <div>
-                  <span>${esc(ticker)}</span
-                  ><i style="width:${esc(beta.width)}%"></i
+                  <span>${esc(ticker)}</span><i style="width:${esc(beta.width)}%"></i
                   ><b>${esc(beta.value)}</b>
                 </div>
                 <div>
-                  <span>Market</span
-                  ><i style="width:${esc(beta.benchmark_width)}%"></i
+                  <span>Market</span><i style="width:${esc(beta.benchmark_width)}%"></i
                   ><b>${esc(beta.benchmark)}</b>
                 </div>
               </div>`
-            : /* HTML */ `<p class="help">
-                Benchmark beta: ${esc(beta.benchmark)}
-              </p>`
-        }<small
-          >${esc(beta.period)} beta · ${date(beta.date)} · ${original(3)}</small
-        >
+            : /* HTML */ `<p class="help">Benchmark beta: ${esc(beta.benchmark)}</p>`
+        }<small>${esc(beta.period)} beta · ${date(beta.date)} · ${original(3)}</small>
         <details>
           <summary>What does beta tell me?</summary>
           <p>
-            Historical sensitivity to market movements. A value above 1 means
-            greater market sensitivity over the measured period. It does not
-            measure every business risk or give a probability of loss.
+            Historical sensitivity to market movements. A value above 1 means greater market sensitivity over
+            the measured period. It does not measure every business risk or give a probability of loss.
           </p>
         </details>
       </div>`
     : "";
-  const count = new Set((review.attachments || []).map((item) => item.path))
-    .size;
+  const count = new Set((review.attachments || []).map((item) => item.path)).size;
   const documentLabel = Array.isArray(review.attachments)
     ? `${count} attached document${count === 1 ? "" : "s"}`
     : "Attached document list not recorded";
@@ -125,23 +132,18 @@ export function reviewVisuals({
         : "Policy completeness was not recorded with this review.";
   const evidence = /* HTML */ `<article class="review-figure">
     <h3>How well can I check this review?</h3>
-    <p class="help">
-      Source coverage and open questions, rather than an accuracy percentage.
-    </p>
+    <p class="help">Source coverage and open questions, rather than an accuracy percentage.</p>
     <ul class="review-evidence-list">
       <li>
         <strong>${documentLabel}</strong>
         <p>
-          Supplied to the reviewers. Use the citations to check individual
-          claims; attachment alone does not establish verification.
+          Supplied to the reviewers. Use the citations to check individual claims; attachment alone does not
+          establish verification.
         </p>
       </li>
       <li>
         <strong>${webStatus}</strong>
-        <p>
-          The source list above shows pages cited, rather than a complete search
-          history.
-        </p>
+        <p>The source list above shows pages cited, rather than a complete search history.</p>
       </li>
       <li>
         <strong>Fit with your plans</strong>
@@ -165,69 +167,117 @@ export function reviewVisuals({
   const targets = valuation
     ? /* HTML */ `<article class="review-figure">
         <h3>Analysts’ valuation views</h3>
-        <p class="help">
-          Quoted price ${money(valuation.price)} · ${date(valuation.date)}.
-          Short marks show that price on each row.
+        <p` +
+      ` class="help">
+          Quoted price ` +
+      `${money(valuation.price)}` +
+      ` · ` +
+      `${date(valuation.date)}` +
+      `. Short marks show that price on
+          each row.
         </p>
-        ${valuation.items
+        ` +
+      "".concat(
+        valuation.items
           .map(
             (item) =>
               /* HTML */ `<div class="review-target">
                 <div>
-                  <strong>${esc(item.provider)} · ${esc(item.rating)}</strong
-                  ><b>${money(item.value)}</b>
+                  <strong>` +
+              "".concat(esc(item.provider)) +
+              ` · ` +
+              "".concat(esc(item.rating)) +
+              `</strong><b>` +
+              "".concat(money(item.value)) +
+              `</b>
                 </div>
-                <small>${esc(item.measure)}</small
-                >${item.width != null && valuation.price_width != null ? /* HTML */ `<div class="review-target-track"><i class="reference" style="left:${esc(valuation.price_width)}%"></i><i class="estimate" style="left:${esc(item.width)}%"></i></div>` : ""}<small
-                  >${esc(item.date_note)}</small
+                <small>` +
+              "".concat(esc(item.measure)) +
+              `</small
+                >` +
+              "".concat(
+                item.width != null && valuation.price_width != null
+                  ? /* HTML */ `<div class="review-target-track">
+                      <i class="reference" style="left:${esc(valuation.price_width)}%"></i
+                      ><i class="estimate" style="left:${esc(item.width)}%"></i>
+                    </div>`
+                  : "",
+              ) +
+              `<small
+                  >` +
+              "".concat(esc(item.date_note)) +
+              `</small
                 >
               </div>`,
           )
-          .join("")}
-        <div class="review-chart-scale">
-          <span>$0</span><span>${money(valuation.maximum)}</span>
-        </div>
+          .join(""),
+      ) +
+      `
+        <div class="review-chart-scale"><span>$0</span><span>` +
+      `${money(valuation.maximum)}` +
+      `</span></div>
         <p class="help">
-          Different measures and dates. These opinions are not a confidence
-          interval or a guaranteed return.
+          Different measures and dates. These opinions` +
+      ` are not a confidence interval or a guaranteed return.
         </p>
-        <small>${original(4)}</small>
+        <small>` +
+      `${original(4)}` +
+      `</small>
       </article>`
     : "";
   const earnings = data.earnings;
   const eps = earnings
     ? /* HTML */ `<article class="review-figure">
         <h3>Earnings: estimate vs. reported</h3>
-        <p class="help">Announcement ${date(earnings.date)}</p>
+        <p` +
+      ` class="help">Announcement ` +
+      `${date(earnings.date)}` +
+      `</p>
         <div class="review-eps">
-          ${[
-            [
-              "Estimate",
-              earnings.estimate,
-              earnings.estimate_height,
-              "estimate",
-            ],
-            [
-              "Reported",
-              earnings.reported,
-              earnings.reported_height,
-              "reported",
-            ],
-          ]
-            .map(
-              ([label, value, height, type]) =>
-                /* HTML */ `<div>
-                  <b>${esc(value)}</b
-                  >${height != null ? /* HTML */ `<div class="review-eps-track"><i class="${type}" style="height:${esc(height)}%"></i></div>` : ""}<small
-                    >${label}</small
-                  >
-                </div>`,
-            )
-            .join("")}
+          ` +
+      "".concat(
+        [
+          ["Estimate", earnings.estimate, earnings.estimate_height, "estimate"],
+          ["Reported", earnings.reported, earnings.reported_height, "reported"],
+        ]
+          .map(
+            ([label, value, height, type]) =>
+              /* HTML */ `<div>
+                <b>` +
+              "".concat(esc(value)) +
+              `</b
+                >` +
+              "".concat(
+                height != null
+                  ? /* HTML */ `<div class="review-eps-track">
+                      <i class="${type}" style="height:${esc(height)}%"></i>
+                    </div>`
+                  : "",
+              ) +
+              `<small
+                  >` +
+              "".concat(label) +
+              `</small
+                >
+              </div>`,
+          )
+          .join(""),
+      ) +
+      `
         </div>
-        <p class="help">${esc(earnings.definition)}</p>
-        ${earnings.reported_surprise ? /* HTML */ `<p class="help">Source-reported surprise: ${esc(earnings.reported_surprise)}</p>` : ""}<small
-          >${original(2)}</small
+        <p class="help">` +
+      `${esc(earnings.definition)}` +
+      `</p>
+        ` +
+      `${
+        earnings.reported_surprise
+          ? /* HTML */ `<p class="help">Source-reported surprise: ${esc(earnings.reported_surprise)}</p>`
+          : ""
+      }` +
+      `<small
+          >` +
+      `${original(2)}` +
+      `</small
         >
       </article>`
     : "";
@@ -235,62 +285,138 @@ export function reviewVisuals({
   const exposure = mix
     ? /* HTML */ `<article class="review-figure">
         <h3>Where revenue comes from</h3>
-        <p class="help">
-          As of ${date(mix.date)}. This may predate the latest quarter.
-        </p>
-        <div
-          class="review-mix-bar"
-          role="img"
-          aria-label="Dated revenue composition"
-        >
-          ${mix.items.map((item, i) => /* HTML */ `<i style="width:${esc(item.value)}%;background:${colors[i % colors.length]}"></i>`).join("")}
+        <p` +
+      ` class="help">As of ` +
+      `${date(mix.date)}` +
+      `. This may predate the latest quarter.</p>
+        <div class="review-mix-bar" role="img"` +
+      ` aria-label="Dated revenue composition">
+          ` +
+      `${mix.items
+        .map(
+          (item, i) =>
+            /* HTML */ `<i style="width:${esc(item.value)}%;background:${colors[i % colors.length]}"></i>`,
+        )
+        .join("")}` +
+      `
         </div>
         <ul class="review-mix-legend">
-          ${mix.items.map((item, i) => /* HTML */ `<li><i style="background:${colors[i % colors.length]}"></i><span>${esc(item.label)}</span><b>${esc(item.value)}%</b></li>`).join("")}
+          ` +
+      `${mix.items
+        .map(
+          (item, i) =>
+            /* HTML */ `<li>
+              <i style="background:${colors[i % colors.length]}"></i><span>${esc(item.label)}</span
+              ><b>${esc(item.value)}%</b>
+            </li>`,
+        )
+        .join("")}` +
+      `
         </ul>
-        <small>${original(2)}</small>
+        <small>` +
+      `${original(2)}` +
+      `</small>
       </article>`
     : "";
   const technical = data.technical;
   const horizons = technical
     ? /* HTML */ `<article class="review-figure">
         <h3>Technical outlook by horizon</h3>
-        <p class="help">${esc(technical.provider)} · ${date(technical.date)}</p>
-        ${technical.items.map((item) => /* HTML */ `<div class="review-horizon"><span>${esc(item.period)}</span><b>${esc(item.view)}</b></div>`).join("")}
+        <p` +
+      ` class="help">` +
+      `${esc(technical.provider)}` +
+      ` · ` +
+      `${date(technical.date)}` +
+      `</p>
+        ` +
+      `${technical.items
+        .map(
+          (item) =>
+            /* HTML */ `<div class="review-horizon">
+              <span>${esc(item.period)}</span><b>${esc(item.view)}</b>
+            </div>`,
+        )
+        .join("")}` +
+      `
         <p class="help">
-          Price-pattern opinions use a different method and horizon from
-          fundamental analyst valuations. They are not combined into a vote.
-        </p>
-        <small>${original(4)}</small>
+          Price-pattern opinions use a different method and horizon` +
+      ` from fundamental analyst valuations. They
+          are not combined into a vote.
+       ` +
+      ` </p>
+        <small>` +
+      `${original(4)}` +
+      `</small>
       </article>`
     : "";
-  return /* HTML */ `<section
-    class="review-visuals"
-    aria-label="Research diagrams"
-  >
-    <div class="review-visual-heading">
+  return (
+    /* HTML */ `<section class="review-visuals" aria-label="Research diagrams">
+    <div` +
+    ` class="review-visual-heading">
       <h3>Research at a glance</h3>
-      <a
-        href="/api/research/reader?path=${encodeURIComponent(source.reader)}"
-        target="_blank"
-        rel="noopener"
+      <a` +
+    ` href="/api/research/reader?path=` +
+    `${encodeURIComponent(source.reader)}` +
+    `" target="_blank" rel="noopener"
         >Read saved Stock Story</a
       >
     </div>
-    <div class="help review-visual-origin"><button class="badge badge-neutral" data-action="status-help" data-label="${frozen ? "Saved with this review" : "Post-review source"}" data-help="${frozen ? "These prepared source figures were included in the review’s frozen evidence pack. Each figure keeps its own data date." : "Additional saved research — not used by this review’s agents. Run a new review with Stock Story checked to include it."}" title="Explain source timing">${frozen ? "Saved with review" : "Post-review source"} ⓘ</button> · captured ${date(source.captured?.slice(0, 10))}</div>
+    <div` +
+    ` class="help review-visual-origin">
+      <button
+        class="badge badge-neutral"
+       ` +
+    ` data-action="status-help"
+        data-label="` +
+    `${frozen ? "Saved with this review" : "Post-review source"}` +
+    `"
+        data-help="` +
+    `${
+      frozen
+        ? "These prepared source figures were included in the review’s frozen evidence pack. Each figure keeps its own data date."
+        : "Additional saved research — not used by this review’s agents. Run a new review with Stock Story checked to include it."
+    }` +
+    `"
+        title="Explain source timing"
+      >
+        ` +
+    `${frozen ? "Saved with review" : "Post-review source"}` +
+    ` ⓘ
+      </button>
+      · captured ` +
+    `${date(source.captured?.slice(0, 10))}` +
+    `
+    </div>
     <div class="review-visual-grid">
       <article class="review-figure">
-        <h3>Risk in the sources</h3>
-        ${availableRisks || '<p class="help">Analyst risk ratings unavailable.</p>'}${betaView}
+       ` +
+    ` <h3>Risk in the sources</h3>
+        ` +
+    `${availableRisks || '<p class="help">Analyst risk ratings unavailable.</p>'}` +
+    `${betaView}` +
+    `
       </article>
-      ${evidence}
+      ` +
+    `${evidence}` +
+    `
     </div>
     <details class="review-stock-story">
-      <summary>Stock Story charts</summary>
-      <div class="review-visual-grid">
-        ${targets}${eps}${exposure}${horizons}
-      </div>
-      ${!targets && !eps && !exposure && !horizons ? '<p class="help">Prepared chart figures are unavailable for this capture.</p>' : ""}
+      <summary>Stock Story` +
+    ` charts</summary>
+      <div class="review-visual-grid">` +
+    `${targets}` +
+    `${eps}` +
+    `${exposure}` +
+    `${horizons}` +
+    `</div>
+      ` +
+    `${
+      !targets && !eps && !exposure && !horizons
+        ? '<p class="help">Prepared chart figures are unavailable for this capture.</p>'
+        : ""
+    }` +
+    `
     </details>
-  </section>`;
+  </section>`
+  );
 }

@@ -1,21 +1,7 @@
-import {
-  chartToolbar,
-  isIntraday,
-  candleLabel,
-  chartRanges,
-  defaultChartRange,
-} from "./chart-toolbar.js";
+import { chartToolbar, isIntraday, candleLabel, chartRanges, defaultChartRange } from "./chart-toolbar.js";
 import { calcSMA, calcRSI, calcBB, calcMACD } from "./indicators.js";
 
-export function setupCharts({
-  state,
-  api,
-  esc,
-  money,
-  showError,
-  refresh,
-  renderContexts,
-}) {
+export function setupCharts({ state, api, esc, money, showError, refresh, renderContexts }) {
   const $ = (s) => document.querySelector(s),
     $$ = (s) => [...document.querySelectorAll(s)];
   const defaults = {
@@ -49,19 +35,14 @@ export function setupCharts({
   const save = () =>
     localStorage.setItem(
       "holdview-chart",
-      JSON.stringify(
-        Object.fromEntries(preferenceKeys.map((k) => [k, state[k]])),
-      ),
+      JSON.stringify(Object.fromEntries(preferenceKeys.map((k) => [k, state[k]]))),
     );
   const stop = () => {
     clearInterval(state.chartTimer);
     state.chartTimer = null;
     state.chartContext = null;
   };
-  const context = () =>
-    state.view === "ticker" && state.tab === "chart"
-      ? state.chartContext
-      : null;
+  const context = () => (state.view === "ticker" && state.tab === "chart" ? state.chartContext : null);
   async function render(target) {
     stop();
     const ticker = state.ticker,
@@ -69,8 +50,7 @@ export function setupCharts({
     const interval = state.chartInterval || "1d",
       intraday = isIntraday(interval),
       p = state.chartPeriods;
-    if (!chartRanges(interval).includes(state.chartRange))
-      state.chartRange = defaultChartRange(interval);
+    if (!chartRanges(interval).includes(state.chartRange)) state.chartRange = defaultChartRange(interval);
     const sequence = (state.chartSeq = (state.chartSeq || 0) + 1);
     const current = () =>
       state.view === "ticker" &&
@@ -104,8 +84,7 @@ export function setupCharts({
       r = { rows: [], source: [] };
     }
     const compare =
-      /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(state.chartCompare || "") &&
-      state.chartCompare !== ticker
+      /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(state.chartCompare || "") && state.chartCompare !== ticker
         ? state.chartCompare
         : "";
     if (compare)
@@ -119,10 +98,7 @@ export function setupCharts({
     if (!current()) return;
     const metadata = r.source[0] || {},
       sourceControl =
-        source ||
-        (["yahoo", "tiingo", "fmp"].includes(metadata.source)
-          ? metadata.source
-          : "local");
+        source || (["yahoo", "tiingo", "fmp"].includes(metadata.source) ? metadata.source : "local");
     const timeOf = (row) => (intraday ? Number(row.timestamp) : row.date);
     const timeText = (row) =>
       intraday
@@ -144,23 +120,60 @@ export function setupCharts({
       quoteNode.textContent = money(Number(quote.price), 2);
       quoteNode.title = `${quote.kind} · ${quote.timestamp || quote.as_of} · ${quote.source}`;
     }
-    const holdingQuote = state.data.portfolio.holdings.find(
-      (h) => h.ticker === ticker,
-    );
+    const holdingQuote = state.data.portfolio.holdings.find((h) => h.ticker === ticker);
     const weightNode = $(".ticker-weight");
     if (weightNode && holdingQuote)
       weightNode.textContent =
-        (holdingQuote.weight_total == null
-          ? "Unknown"
-          : holdingQuote.weight_total.toFixed(1) + "%") + " of total";
+        (holdingQuote.weight_total == null ? "Unknown" : holdingQuote.weight_total.toFixed(1) + "%") +
+        " of total";
     const age = quote.timestamp
-      ? Math.max(
-          0,
-          Math.floor((Date.now() - Date.parse(quote.timestamp)) / 60000),
-        )
+      ? Math.max(0, Math.floor((Date.now() - Date.parse(quote.timestamp)) / 60000))
       : null;
-    const status = `${quote.kind}: ${quote.price == null ? "Unavailable" : money(Number(quote.price), 2)} · ${quote.timestamp ? new Date(quote.timestamp).toLocaleString() : quote.as_of || "date unavailable"}${age == null ? "" : ` · ${age < 60 ? age + "m" : Math.floor(age / 60) + "h"} old`} · Market ${String(quote.market_status || "unknown").toLowerCase()}`;
-    target.innerHTML = `<div class="card chart-card"><div class="card-header"><div><h2>${esc(ticker)} · price history</h2><p class="card-subtitle">${esc(metadata.source === "yahoo" ? "Yahoo Finance" : metadata.source || "Imported prices")} · ${esc(metadata.currency || "USD")} · ${candleLabel(interval)}${r.rows.length ? " · Latest bar " + esc(timeText(r.rows.at(-1))) : ""}</p><p class="quote-status" aria-label="Quote freshness">${esc(status)}</p></div></div>${warning ? `<div class="callout" role="alert">${esc(warning)}${r.rows.length ? " Showing saved prices; the latest refresh failed." : ""}</div>` : ""}${chartToolbar({ source: sourceControl, interval, range: state.chartRange, settings: state })}<p class="chart-source-note">${sourceControl === "yahoo" ? "Yahoo Finance · regular session · prices may be delayed. " : ""}${metadata.fetched ? "Fetched " + esc(new Date(metadata.fetched).toLocaleString()) + ". " : ""}<span id="chartReturnBase"></span><span id="chartAutoStatus"></span></p><div id="chartReadout" class="chart-readout" aria-label="Chart OHLCV"></div><div id="chartMount" class="chart-mount"></div><div id="technicalFacts" class="technical-facts"></div><details class="chart-provenance"><summary>Source and adjustments</summary><p class="help">${esc(r.chart_note || "")}</p><p class="help">${esc(metadata.adjustment || "")}</p></details><details><summary>View chart data (${r.rows.length} rows)</summary><div class="button-row"><button class="chart-tool-button" id="exportChartData">Download chart CSV</button></div><div id="chartDataTable" class="table-wrap"></div></details><p class="help"><a href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">Charts by TradingView Lightweight Charts</a></p></div>`;
+    const status =
+      `${quote.kind}` +
+      `: ` +
+      `${quote.price == null ? "Unavailable" : money(Number(quote.price), 2)}` +
+      ` · ` +
+      `${quote.timestamp ? new Date(quote.timestamp).toLocaleString() : quote.as_of || "date unavailable"}` +
+      `${age == null ? "" : ` · ${age < 60 ? age + "m" : Math.floor(age / 60) + "h"} old`}` +
+      ` · Market ` +
+      `${String(quote.market_status || "unknown").toLowerCase()}`;
+    target.innerHTML =
+      `<div class="card chart-card"><div class="card-header"><div><h2>` +
+      `${esc(ticker)}` +
+      ` · price history</h2><p class="card-subtitle">` +
+      `${esc(metadata.source === "yahoo" ? "Yahoo Finance" : metadata.source || "Imported prices")}` +
+      ` · ` +
+      `${esc(metadata.currency || "USD")}` +
+      ` · ` +
+      `${candleLabel(interval)}` +
+      `${r.rows.length ? " · Latest bar " + esc(timeText(r.rows.at(-1))) : ""}` +
+      `</p><p class="quote-status" aria-label="Quote freshness">` +
+      `${esc(status)}` +
+      `</p></div></div>` +
+      "".concat(
+        warning
+          ? `<div class="callout" role="alert">${esc(warning)}${r.rows.length ? " Showing saved prices; the latest refresh failed." : ""}</div>`
+          : "",
+      ) +
+      `${chartToolbar({ source: sourceControl, interval, range: state.chartRange, settings: state })}` +
+      `<p class="chart-source-note">` +
+      `${sourceControl === "yahoo" ? "Yahoo Finance · regular session · prices may be delayed. " : ""}` +
+      `${metadata.fetched ? "Fetched " + esc(new Date(metadata.fetched).toLocaleString()) + ". " : ""}` +
+      `<span id="chartReturnBase"></span><span id="chartAutoStatus"></span></p><div id="chartReadout"` +
+      ` class="chart-readout" aria-label="Chart OHLCV"></div><div id="chartMount"` +
+      ` class="chart-mount"></div><div id="technicalFacts" class="technical-facts"></div><details` +
+      ` class="chart-provenance"><summary>Source and adjustments</summary><p class="help">` +
+      `${esc(r.chart_note || "")}` +
+      `</p><p class="help">` +
+      `${esc(metadata.adjustment || "")}` +
+      `</p></details><details><summary>View chart data (` +
+      `${r.rows.length}` +
+      ` rows)</summary><div class="button-row"><button class="chart-tool-button"` +
+      ` id="exportChartData">Download chart CSV</button></div><div id="chartDataTable"` +
+      ` class="table-wrap"></div></details><p class="help"><a` +
+      ` href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">Charts` +
+      ` by TradingView Lightweight Charts</a></p></div>`;
     $("[name=priceSource]").value = sourceControl;
     $("[name=interval]").value = interval;
     $("[name=indicator]").value = state.chartIndicator || "none";
@@ -215,20 +228,13 @@ export function setupCharts({
       if (!event.target.open) return;
       const panel = $("#indicatorSettings"),
         left = event.target.getBoundingClientRect().left;
-      panel.style.left =
-        Math.max(
-          12 - left,
-          Math.min(0, innerWidth - left - panel.offsetWidth - 12),
-        ) + "px";
+      panel.style.left = Math.max(12 - left, Math.min(0, innerWidth - left - panel.offsetWidth - 12)) + "px";
     };
     $("#indicatorSettings").onsubmit = (e) => {
       e.preventDefault();
-      const values = Object.fromEntries(
-        [...new FormData(e.target)].map(([k, v]) => [k, Number(v)]),
-      );
+      const values = Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, Number(v)]));
       if (values.macd_fast >= values.macd_slow) {
-        $("#indicatorError").textContent =
-          "MACD fast must be shorter than slow.";
+        $("#indicatorError").textContent = "MACD fast must be shorter than slow.";
         return;
       }
       state.chartPeriods = values;
@@ -257,8 +263,7 @@ export function setupCharts({
             );
             if (current()) await render(target);
             const failed = refreshed.filter((r) => r.status === "rejected");
-            if (failed.length)
-              throw Error(failed.map((r) => r.reason.message).join("; "));
+            if (failed.length) throw Error(failed.map((r) => r.reason.message).join("; "));
           } catch (e) {
             showError(e);
           } finally {
@@ -274,9 +279,7 @@ export function setupCharts({
     }
     const bars = r.rows.map((row) => ({
       time: timeOf(row),
-      ...Object.fromEntries(
-        ["open", "high", "low", "close"].map((k) => [k, Number(row[k])]),
-      ),
+      ...Object.fromEntries(["open", "high", "low", "close"].map((k) => [k, Number(row[k])])),
     }));
     const sma1 = calcSMA(bars, p.sma50),
       sma2 = calcSMA(bars, p.sma200),
@@ -312,10 +315,7 @@ export function setupCharts({
     const tableRows = r.rows.map((row) => ({
       ...row,
       ...Object.fromEntries(
-        Object.entries(seriesMaps).map(([key, map]) => [
-          key,
-          map.get(timeOf(row)) ?? "",
-        ]),
+        Object.entries(seriesMaps).map(([key, map]) => [key, map.get(timeOf(row)) ?? ""]),
       ),
     }));
     $("#chartDataTable").innerHTML =
@@ -323,19 +323,11 @@ export function setupCharts({
         ...tableRows,
       ]
         .reverse()
-        .map(
-          (row) =>
-            `<tr>${columns.map((k) => `<td>${esc(row[k] ?? "")}</td>`).join("")}</tr>`,
-        )
+        .map((row) => `<tr>${columns.map((k) => `<td>${esc(row[k] ?? "")}</td>`).join("")}</tr>`)
         .join("")}</tbody></table>`;
     $("#exportChartData").onclick = () => {
-      const csv = [
-        columns,
-        ...tableRows.map((row) => columns.map((k) => row[k] ?? "")),
-      ]
-        .map((row) =>
-          row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(","),
-        )
+      const csv = [columns, ...tableRows.map((row) => columns.map((k) => row[k] ?? ""))]
+        .map((row) => row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(","))
         .join("\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       const a = document.createElement("a");
@@ -353,19 +345,11 @@ export function setupCharts({
         return bars.filter((bar, i) => r.rows[i].date.slice(0, 10) >= first);
       }
       const days = { "1M": 30, "3M": 90, "6M": 180, "1Y": 365 }[range] || 365;
-      const cutoff =
-        (intraday ? bars.at(-1).time * 1000 : Date.parse(bars.at(-1).time)) -
-        days * 86400000;
-      return bars.filter(
-        (bar) => (intraday ? bar.time * 1000 : Date.parse(bar.time)) >= cutoff,
-      );
+      const cutoff = (intraday ? bars.at(-1).time * 1000 : Date.parse(bars.at(-1).time)) - days * 86400000;
+      return bars.filter((bar) => (intraday ? bar.time * 1000 : Date.parse(bar.time)) >= cutoff);
     };
     function markerTime(day) {
-      if (
-        day < r.rows[0].date.slice(0, 10) ||
-        day > r.rows.at(-1).date.slice(0, 10)
-      )
-        return null;
+      if (day < r.rows[0].date.slice(0, 10) || day > r.rows.at(-1).date.slice(0, 10)) return null;
       if (interval === "1wk" || interval === "1mo") {
         const bucket = (value) => {
           if (interval === "1mo") return value.slice(0, 7);
@@ -432,9 +416,7 @@ export function setupCharts({
       state.chart = chart;
       let visible = visibleBars(),
         base = visible[0]?.close || bars[0].close;
-      const compareMap = new Map(
-        (comparison?.rows || []).map((row) => [timeOf(row), Number(row.close)]),
-      );
+      const compareMap = new Map((comparison?.rows || []).map((row) => [timeOf(row), Number(row.close)]));
       const common = visible.find((bar) => compareMap.has(bar.time));
       const comparing = !!(compare && common),
         percentage = state.chartDisplay === "percent" || comparing;
@@ -459,9 +441,7 @@ export function setupCharts({
         ? `Returns since ${comparing ? timeText(r.rows[bars.indexOf(common)]) : timeText(r.rows[bars.indexOf(visible[0] || bars[0])])}. `
         : "";
       const candles = chart.addSeries(
-        state.chartType === "line"
-          ? LightweightCharts.LineSeries
-          : LightweightCharts.CandlestickSeries,
+        state.chartType === "line" ? LightweightCharts.LineSeries : LightweightCharts.CandlestickSeries,
         {
           upColor: "#34b38a",
           downColor: "#dd635f",
@@ -479,12 +459,7 @@ export function setupCharts({
             ? { time: bar.time, value: price(bar.close) }
             : {
                 time: bar.time,
-                ...Object.fromEntries(
-                  ["open", "high", "low", "close"].map((k) => [
-                    k,
-                    price(bar[k]),
-                  ]),
-                ),
+                ...Object.fromEntries(["open", "high", "low", "close"].map((k) => [k, price(bar[k])])),
               },
         ),
       );
@@ -499,13 +474,11 @@ export function setupCharts({
           .setData(
             (comparison.rows || []).map((row) => ({
               time: timeOf(row),
-              value:
-                (Number(row.close) / compareMap.get(common.time) - 1) * 100,
+              value: (Number(row.close) / compareMap.get(common.time) - 1) * 100,
             })),
           );
       if (compare && !common)
-        $("#chartReturnBase").textContent =
-          `${compare}: no matching candles available for this range. `;
+        $("#chartReturnBase").textContent = `${compare}: no matching candles available for this range. `;
       const volume = chart.addSeries(
         LightweightCharts.HistogramSeries,
         {
@@ -523,15 +496,12 @@ export function setupCharts({
                 {
                   time: timeOf(row),
                   value: Number(row.volume),
-                  color:
-                    bars[i].close >= bars[i].open ? "#34b38a33" : "#dd635f33",
+                  color: bars[i].close >= bars[i].open ? "#34b38a33" : "#dd635f33",
                 },
               ],
         ),
       );
-      volume
-        .priceScale()
-        .applyOptions({ scaleMargins: { top: 0.1, bottom: 0 } });
+      volume.priceScale().applyOptions({ scaleMargins: { top: 0.1, bottom: 0 } });
       for (const [id, values, color] of [
         ["sma50", sma1, "#60a5fa"],
         ["sma200", sma2, "#c4a0ef"],
@@ -549,35 +519,17 @@ export function setupCharts({
             })
             .setData(values.map((v) => ({ ...v, value: price(v.value) })));
       if (pane === "rsi")
-        chart
-          .addSeries(
-            LightweightCharts.LineSeries,
-            { color: "#c4a0ef", lineWidth: 1 },
-            2,
-          )
-          .setData(rsi);
+        chart.addSeries(LightweightCharts.LineSeries, { color: "#c4a0ef", lineWidth: 1 }, 2).setData(rsi);
       if (pane === "macd") {
         chart
-          .addSeries(
-            LightweightCharts.LineSeries,
-            { color: "#60a5fa", lineWidth: 1 },
-            2,
-          )
+          .addSeries(LightweightCharts.LineSeries, { color: "#60a5fa", lineWidth: 1 }, 2)
           .setData(macd.macdLine);
         chart
-          .addSeries(
-            LightweightCharts.LineSeries,
-            { color: "#f59e0b", lineWidth: 1 },
-            2,
-          )
+          .addSeries(LightweightCharts.LineSeries, { color: "#f59e0b", lineWidth: 1 }, 2)
           .setData(macd.signalLine);
-        chart
-          .addSeries(LightweightCharts.HistogramSeries, {}, 2)
-          .setData(macd.hist);
+        chart.addSeries(LightweightCharts.HistogramSeries, {}, 2).setData(macd.hist);
       }
-      const holding = state.data.portfolio.holdings.find(
-        (h) => h.ticker === ticker,
-      );
+      const holding = state.data.portfolio.holdings.find((h) => h.ticker === ticker);
       if (holding?.basis_complete && holding.shares)
         candles.createPriceLine({
           price: price(holding.cost_basis / holding.shares),
@@ -587,10 +539,7 @@ export function setupCharts({
           title: "Average basis",
         });
       for (const j of state.data.journal.filter(
-        (j) =>
-          j.ticker === ticker &&
-          j.trigger_kind.startsWith("price_") &&
-          j.trigger_value,
+        (j) => j.ticker === ticker && j.trigger_kind.startsWith("price_") && j.trigger_value,
       ))
         candles.createPriceLine({
           price: price(Number(j.trigger_value)),
@@ -622,8 +571,7 @@ export function setupCharts({
         .map(({ day, ...marker }) => ({ ...marker, time: markerTime(day) }))
         .filter((m) => m.time != null)
         .sort((a, b) => (a.time > b.time ? 1 : a.time < b.time ? -1 : 0));
-      if (markers.length)
-        LightweightCharts.createSeriesMarkers(candles, markers);
+      if (markers.length) LightweightCharts.createSeriesMarkers(candles, markers);
       mount.dataset.markerCount = markers.length;
       const panes = chart.panes();
       panes[0]?.setHeight(300);
@@ -631,7 +579,15 @@ export function setupCharts({
       panes[2]?.setHeight(115);
       const show = (row) => {
         $("#chartReadout").innerHTML =
-          `<b>${esc(timeText(row))}</b>${["open", "high", "low", "close"].map((k) => `<span>${k[0].toUpperCase()} <strong>${money(Number(row[k]), 2)}</strong></span>`).join("")}<span>Vol <strong>${row.volume === "" ? "—" : Number(row.volume).toLocaleString()}</strong></span>`;
+          `<b>` +
+          `${esc(timeText(row))}` +
+          `</b>` +
+          `${["open", "high", "low", "close"]
+            .map((k) => `<span>${k[0].toUpperCase()} <strong>${money(Number(row[k]), 2)}</strong></span>`)
+            .join("")}` +
+          `<span>Vol <strong>` +
+          `${row.volume === "" ? "—" : Number(row.volume).toLocaleString()}` +
+          `</strong></span>`;
       };
       show(r.rows.at(-1));
       chart.subscribeCrosshairMove((param) =>
@@ -645,20 +601,9 @@ export function setupCharts({
       ];
       $("#technicalFacts").innerHTML =
         '<span class="eyebrow">Technical facts</span>' +
-        facts
-          .map(
-            ([label, value]) =>
-              `<span>${label}<b class="num">${value}</b></span>`,
-          )
-          .join("");
+        facts.map(([label, value]) => `<span>${label}<b class="num">${value}</b></span>`).join("");
       chart.timeScale().subscribeVisibleTimeRangeChange((bounds) => {
-        if (
-          !bounds ||
-          !current() ||
-          state.chart !== chart ||
-          !mount.isConnected
-        )
-          return;
+        if (!bounds || !current() || state.chart !== chart || !mount.isConnected) return;
         const canonical = (t) =>
           typeof t === "object"
             ? `${t.year}-${String(t.month).padStart(2, "0")}-${String(t.day).padStart(2, "0")}`
@@ -675,30 +620,18 @@ export function setupCharts({
             scale: state.chartScale || "linear",
             view: percentage ? "percent" : "price",
             comparison: comparing ? compare : "",
-            overlays: Object.fromEntries(
-              ["sma50", "sma200", "bb"].map((id) => [id, $("#" + id).checked]),
-            ),
-            baseline_time: comparing
-              ? common.time
-              : (visible[0] || bars[0]).time,
+            overlays: Object.fromEntries(["sma50", "sma200", "bb"].map((id) => [id, $("#" + id).checked])),
+            baseline_time: comparing ? common.time : (visible[0] || bars[0]).time,
             pane,
           },
         };
         renderContexts();
       });
-      if (state.chartRange === "All" || visible.length < 2)
-        chart.timeScale().fitContent();
-      else
-        chart
-          .timeScale()
-          .setVisibleRange({ from: visible[0].time, to: visible.at(-1).time });
+      if (state.chartRange === "All" || visible.length < 2) chart.timeScale().fitContent();
+      else chart.timeScale().setVisibleRange({ from: visible[0].time, to: visible.at(-1).time });
       state.chartObserver?.disconnect();
       state.chartObserver = new ResizeObserver(() => {
-        if (
-          state.chart !== chart ||
-          !mount.clientWidth ||
-          chart.options().width === mount.clientWidth
-        )
+        if (state.chart !== chart || !mount.clientWidth || chart.options().width === mount.clientWidth)
           return;
         const bounds = chart.timeScale().getVisibleLogicalRange();
         chart.applyOptions({ width: mount.clientWidth });

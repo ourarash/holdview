@@ -10,14 +10,20 @@ export function mountModelPicker(
     catalog,
     sequence = 0;
   root.classList.add("workflow-model-slot");
-  root.innerHTML = `<button class="chart-tool-button workflow-model-button" type="button" aria-label="Choose ${label} model" aria-expanded="false">Model · CLI default</button><div class="workflow-model-panel" hidden><strong>Model</strong><div class="discuss-model-list" role="radiogroup" aria-label="${label} model"></div><strong>Reasoning effort</strong><div class="discuss-model-efforts"></div><p class="model-description help"></p><p class="model-foot help"></p></div>`;
+  root.innerHTML =
+    `<button class="chart-tool-button workflow-model-button" type="button" aria-label="Choose ` +
+    `${label}` +
+    ` model" aria-expanded="false">Model · CLI default</button><div class="workflow-model-panel"` +
+    ` hidden><strong>Model</strong><div class="discuss-model-list" role="radiogroup" aria-label="` +
+    `${label}` +
+    ` model"></div><strong>Reasoning effort</strong><div class="discuss-model-efforts"></div><p` +
+    ` class="model-description help"></p><p class="model-foot help"></p></div>`;
   const button = root.querySelector("button"),
     panel = root.querySelector(".workflow-model-panel");
   function paint(note = "") {
     const row = catalog?.models.find((m) => m.id === selection.model);
     button.textContent =
-      (row?.label || selection.model || "CLI default") +
-      (selection.effort ? " · " + selection.effort : "");
+      (row?.label || selection.model || "CLI default") + (selection.effort ? " · " + selection.effort : "");
     if (!catalog) return;
     renderChatModelOptions({
       catalog,
@@ -31,8 +37,7 @@ export function mountModelPicker(
       footNote: "Applies to this workflow run.",
       chooseModel(id) {
         selection.model = id;
-        selection.effort =
-          catalog.models.find((m) => m.id === id)?.default_effort || "";
+        selection.effort = catalog.models.find((m) => m.id === id)?.default_effort || "";
         paint();
         onChange();
       },
@@ -54,8 +59,7 @@ export function mountModelPicker(
       catalog = result.catalog;
       paint();
     } catch (e) {
-      root.querySelector(".model-foot").textContent =
-        e.message + " CLI default is available.";
+      root.querySelector(".model-foot").textContent = e.message + " CLI default is available.";
     }
   };
   root.addEventListener("keydown", (event) => {

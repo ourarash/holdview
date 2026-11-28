@@ -33,7 +33,9 @@ All development, manual QA and E2E runs use a demo or temporary workspace (`hold
 - README: add a short **Phone access** section covering prerequisites (Tailscale on the Mac and phone, same account), `uv run --extra claude holdview --data data serve --remote`, what's blocked from the phone (imports, Inbox, PDF upload, Finder actions — and explicitly state whether journal writes/voids are read-only or allowed), and how to stop.
 - Run it once for real and record the result. `implementation-status.md` still says a real Tailscale connection was never validated.
 
-### 1.2 Code health
+### 1.2 Code health — implemented
+
+- [x] Extracted journal, data dialogs, ticker panels, PDF viewer and job progress modules; existing Home, portfolio and research modules remain separate. App orchestration is about 40 KB. Reformatted handwritten JavaScript with no lines over 160 characters. No intended behavior changes; all 152 backend/HTTP and 59 existing browser tests pass.
 `holdview/static/app.js` is ~74 KB and still growing, with 77 lines over 400 characters across the static JS. The UI polish is implemented; the broader cleanup below remains open:
 - Split `app.js` by view (home, portfolio, ticker, research, journal, dialogs) into modules of reasonable size.
 - Reformat minified-style one-liners. No line over ~160 characters in hand-written code.

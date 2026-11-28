@@ -3,15 +3,12 @@ const purposes = {
   bull: "Make the strongest supported case for keeping or adding shares, and acknowledge evidence against it.",
   bear: "Make the strongest supported case for reducing, selling or waiting, without manufacturing a bearish conclusion.",
   risk: "Check concentration, account placement, tax lots and missing information. A review flag is not a trade order.",
-  synthesis:
-    "Compare the independent reviews, explain agreements and disagreements, and frame the decision.",
+  synthesis: "Compare the independent reviews, explain agreements and disagreements, and frame the decision.",
 };
 
 export function reviewerIdentity(record, role) {
   const call = record.agent_calls?.[role];
-  const actual = (record.models || record.agents || []).find(
-    (model) => model.role === role,
-  );
+  const actual = (record.models || record.agents || []).find((model) => model.role === role);
   return {
     call,
     actual,
@@ -27,23 +24,26 @@ export function reviewerIdentity(record, role) {
 }
 
 export function reviewerSummary(record) {
-  const rows = ['bull','bear','risk'].map(role => {
-    const {agent,model} = reviewerIdentity(record,role);
-    return {role, agent, text: `${agent}${model === 'Not recorded' ? '' : ' · '+model}`};
-  }).filter(row => row.agent !== 'Not recorded');
-  if (!rows.length) return 'Reviewers not recorded';
-  return new Set(rows.map(row=>row.text)).size === 1 ? rows[0].text : rows.map(row=>`${row.role[0].toUpperCase()+row.role.slice(1)}: ${row.text}`).join(' / ');
+  const rows = ["bull", "bear", "risk"]
+    .map((role) => {
+      const { agent, model } = reviewerIdentity(record, role);
+      return { role, agent, text: `${agent}${model === "Not recorded" ? "" : " · " + model}` };
+    })
+    .filter((row) => row.agent !== "Not recorded");
+  if (!rows.length) return "Reviewers not recorded";
+  return new Set(rows.map((row) => row.text)).size === 1
+    ? rows[0].text
+    : rows.map((row) => `${row.role[0].toUpperCase() + row.role.slice(1)}: ${row.text}`).join(" / ");
 }
 
 export function reviewerInfo({ record, role, esc, button }) {
   const retained = record.retained_contexts?.[role];
-  if (retained) record = {...record, ...retained, provenance:retained};
+  if (retained) record = { ...record, ...retained, provenance: retained };
   const { call, actual, agent, model } = reviewerIdentity(record, role);
   const context = record.provenance || record;
   const sources = new Map();
   for (const source of context.attachments || []) {
-    if (!sources.has(source.path))
-      sources.set(source.path, { ...source, pages: new Set(), whole: false });
+    if (!sources.has(source.path)) sources.set(source.path, { ...source, pages: new Set(), whole: false });
     const item = sources.get(source.path);
     if (source.page) item.pages.add(source.page);
     else item.whole = true;
@@ -57,16 +57,25 @@ export function reviewerInfo({ record, role, esc, button }) {
       const date = source.captured
         ? "Captured " + source.captured.slice(0, 10)
         : source.report_date || "Report date not recorded";
-      return `<li>${source.path.startsWith("research/") ? `<a href="${esc(source.path)}${source.whole ? "" : "#page=" + Math.min(...source.pages)}">${name}</a>` : name}<small>${esc(date)} · ${esc(source.captured ? "prepared source note; section dates vary" : pages)}</small></li>`;
+      return (
+        `<li>` +
+        `${
+          source.path.startsWith("research/")
+            ? `<a href="${esc(source.path)}${source.whole ? "" : "#page=" + Math.min(...source.pages)}">${name}</a>`
+            : name
+        }` +
+        `<small>` +
+        `${esc(date)}` +
+        ` · ` +
+        `${esc(source.captured ? "prepared source note; section dates vary" : pages)}` +
+        `</small></li>`
+      );
     })
     .join("");
-  const agentName =
-    agent === "Not recorded" ? agent : agent[0].toUpperCase() + agent.slice(1);
-  const key =
-    (record.id || record.path || context.evidence || "current") + ":" + role;
+  const agentName = agent === "Not recorded" ? agent : agent[0].toUpperCase() + agent.slice(1);
+  const key = (record.id || record.path || context.evidence || "current") + ":" + role;
   const web =
-    call?.web_used === true ||
-    record.web_research?.observed_roles?.includes(role)
+    call?.web_used === true || record.web_research?.observed_roles?.includes(role)
       ? "Used by this reviewer"
       : call?.web === false || record.web_research?.allowed === false
         ? "Disabled"
@@ -75,12 +84,47 @@ export function reviewerInfo({ record, role, esc, button }) {
           : call?.web
             ? "Allowed · use not recorded"
             : "Not recorded";
-  const identity = `<dl><dt>Agent</dt><dd>${esc(agentName)}</dd><dt>Model</dt><dd>${esc(model)}</dd><dt>Reasoning</dt><dd>${esc(call?.effort || "CLI default · level not recorded")}</dd><dt>Web research</dt><dd>${esc(web)}</dd></dl>`;
+  const identity =
+    `<dl><dt>Agent</dt><dd>` +
+    `${esc(agentName)}` +
+    `</dd><dt>Model</dt><dd>` +
+    `${esc(model)}` +
+    `</dd><dt>Reasoning</dt><dd>` +
+    `${esc(call?.effort || "CLI default · level not recorded")}` +
+    `</dd><dt>Web research</dt><dd>` +
+    `${esc(web)}` +
+    `</dd></dl>`;
   inspections.set(key, {
     title: role[0].toUpperCase() + role.slice(1) + " run details",
-    body: `${identity}<h3>Task prompt</h3><pre>${esc(call?.task || "The exact task prompt was not saved for this older run.")}</pre><h3>Shared writing and safety instructions</h3><pre>${esc(record.agent_instructions || "The exact instructions were not saved for this older run.")}</pre><h3>Context and sources</h3><div class="markdown">${sourceList ? `<ul>${sourceList}</ul>` : "<p>No original documents were recorded.</p>"}</div>${context.evidence ? button("Open saved context", "file", `data-path="${esc(context.evidence)}"`) : ""}`,
+    body:
+      `${identity}` +
+      `<h3>Task prompt</h3><pre>` +
+      `${esc(call?.task || "The exact task prompt was not saved for this older run.")}` +
+      `</pre><h3>Shared writing and safety instructions</h3><pre>` +
+      `${esc(record.agent_instructions || "The exact instructions were not saved for this older run.")}` +
+      `</pre><h3>Context and sources</h3><div class="markdown">` +
+      `${sourceList ? `<ul>${sourceList}</ul>` : "<p>No original documents were recorded.</p>"}` +
+      `</div>` +
+      `${
+        context.evidence ? button("Open saved context", "file", `data-path="${esc(context.evidence)}"`) : ""
+      }`,
   });
-  return `<details class="reviewer-info" data-info-key="${esc(role)}"><summary>Agent details</summary>${retained ? `<p class="help">Retained analysis · earlier facts from ${esc(retained.created || "date unavailable")}.</p>` : ""}${identity}<p class="reviewer-purpose">${esc(purposes[role])}</p>${button("Inspect run details", "inspect-reviewer", `data-inspection="${esc(key)}"`)}</details>`;
+  return (
+    `<details class="reviewer-info" data-info-key="` +
+    `${esc(role)}` +
+    `"><summary>Agent details</summary>` +
+    `${
+      retained
+        ? `<p class="help">Retained analysis · earlier facts from ${esc(retained.created || "date unavailable")}.</p>`
+        : ""
+    }` +
+    `${identity}` +
+    `<p class="reviewer-purpose">` +
+    `${esc(purposes[role])}` +
+    `</p>` +
+    `${button("Inspect run details", "inspect-reviewer", `data-inspection="${esc(key)}"`)}` +
+    `</details>`
+  );
 }
 
 export function reviewerInspection(key) {

@@ -51,25 +51,18 @@ function markdownSourceBlocks(tokenizer, markdown, doc, serializer) {
     if (t.level !== 0 || !t.map || t.nesting === -1) continue;
     starts.push(t.map[0]);
     if (t.nesting === 1) {
-      for (var depth = 1; depth > 0 && ++i < tokens.length; )
-        depth += tokens[i].nesting;
+      for (var depth = 1; depth > 0 && ++i < tokens.length;) depth += tokens[i].nesting;
     }
   }
   if (!starts.length || starts.length !== doc.childCount) return null;
   var lineStarts = [0];
-  for (
-    var c = markdown.indexOf("\n");
-    c !== -1;
-    c = markdown.indexOf("\n", c + 1)
-  )
-    lineStarts.push(c + 1);
+  for (var c = markdown.indexOf("\n"); c !== -1; c = markdown.indexOf("\n", c + 1)) lineStarts.push(c + 1);
   function at(line) {
     return line < lineStarts.length ? lineStarts[line] : markdown.length;
   }
   var blocks = [];
   doc.forEach(function (node, _offset, index) {
-    var end =
-      index + 1 < starts.length ? at(starts[index + 1]) : markdown.length;
+    var end = index + 1 < starts.length ? at(starts[index + 1]) : markdown.length;
     blocks.push({
       type: node.type.name,
       serialized: _serializeBlock(serializer, doc, node),
@@ -108,8 +101,7 @@ var _BLOCK_START = /^(?:[-+*>|]|#{1,6}|\d{1,9}[.)]|[=-]+|`{3,}.*|~{3,}.*|<.*)$/;
 // the changed words between them are wrapped to the paragraph's width
 // (or kept on one line when its lines are short, as in a chat log).
 function _keepWrap(text, type, before) {
-  if (type !== "paragraph" || !before || before.type !== "paragraph")
-    return text;
+  if (type !== "paragraph" || !before || before.type !== "paragraph") return text;
   var oldLines = before.source.replace(/\n\s*$/, "").split("\n");
   if (oldLines.length < 2) return text;
   var words = function (line) {
@@ -129,8 +121,7 @@ function _keepWrap(text, type, before) {
   var fits = function (line, from) {
     var row = words(line);
     if (!row.length || from + row.length > tokens.length) return 0;
-    for (var i = 0; i < row.length; i++)
-      if (tokens[from + i].word !== row[i]) return 0;
+    for (var i = 0; i < row.length; i++) if (tokens[from + i].word !== row[i]) return 0;
     return row.length;
   };
   var head = 0,
@@ -145,12 +136,7 @@ function _keepWrap(text, type, before) {
     end = tokens.length;
   while (tail > head) {
     var row = words(oldLines[tail - 1]);
-    if (
-      !row.length ||
-      end - row.length < used ||
-      !fits(oldLines[tail - 1], end - row.length)
-    )
-      break;
+    if (!row.length || end - row.length < used || !fits(oldLines[tail - 1], end - row.length)) break;
     end -= row.length;
     tail--;
   }
@@ -174,10 +160,7 @@ function _keepWrap(text, type, before) {
     current = "";
   tokens.slice(used, end).forEach(function (token) {
     var wrap =
-      width >= 40 &&
-      current &&
-      (current + " " + token.word).length > width &&
-      !_BLOCK_START.test(token.word);
+      width >= 40 && current && (current + " " + token.word).length > width && !_BLOCK_START.test(token.word);
     if (wrap) {
       middle.push(current);
       current = "";
@@ -189,10 +172,7 @@ function _keepWrap(text, type, before) {
     }
   });
   if (current) middle.push(current);
-  return oldLines
-    .slice(0, head)
-    .concat(middle, oldLines.slice(tail))
-    .join("\n");
+  return oldLines.slice(0, head).concat(middle, oldLines.slice(tail)).join("\n");
 }
 
 // A quotation or callout keeps its paragraphs' lines the same way,
@@ -231,10 +211,7 @@ function _keepQuotedWrap(text, type, before) {
       oldPart = oldPart.slice(oldCut + 1);
     }
     if (_NOT_PLAIN.test(part) || _NOT_PLAIN.test(oldPart)) return text;
-    parts.push(
-      head +
-        _keepWrap(part, "paragraph", { type: "paragraph", source: oldPart }),
-    );
+    parts.push(head + _keepWrap(part, "paragraph", { type: "paragraph", source: oldPart }));
   }
   return parts
     .map(function (part) {
@@ -249,9 +226,7 @@ function _keepQuotedWrap(text, type, before) {
 }
 
 function _keepLines(text, type, before) {
-  return _QUOTED[type]
-    ? _keepQuotedWrap(text, type, before)
-    : _keepWrap(text, type, before);
+  return _QUOTED[type] ? _keepQuotedWrap(text, type, before) : _keepWrap(text, type, before);
 }
 
 // *doc* as Markdown, writing each block that is unchanged since
@@ -270,21 +245,13 @@ function serializeKeepingSource(saved, doc, serializer) {
   // break cannot pair with a later one and orphan everything between.
   var match = new Array(now.length).fill(-1);
   var head = 0;
-  while (
-    head < now.length &&
-    head < old.length &&
-    now[head] === old[head].serialized
-  ) {
+  while (head < now.length && head < old.length && now[head] === old[head].serialized) {
     match[head] = head;
     head++;
   }
   var tailN = now.length,
     tailO = old.length;
-  while (
-    tailN > head &&
-    tailO > head &&
-    now[tailN - 1] === old[tailO - 1].serialized
-  ) {
+  while (tailN > head && tailO > head && now[tailN - 1] === old[tailO - 1].serialized) {
     match[--tailN] = --tailO;
   }
   var n = tailN - head,
@@ -300,7 +267,7 @@ function serializeKeepingSource(saved, doc, serializer) {
             : Math.max(lcs[a + 1][b], lcs[a][b + 1]);
       }
     }
-    for (a = 0, b = 0; a < n && b < m; ) {
+    for (a = 0, b = 0; a < n && b < m;) {
       if (now[head + a] === old[head + b].serialized) {
         match[head + a] = head + b;
         a++;
@@ -315,10 +282,7 @@ function serializeKeepingSource(saved, doc, serializer) {
     var last = k === now.length - 1;
     // A kept block followed by its own successor keeps the exact
     // gap between them; anything else gets one blank line.
-    if (
-      src !== -1 &&
-      (last ? src === old.length - 1 : match[k + 1] === src + 1)
-    ) {
+    if (src !== -1 && (last ? src === old.length - 1 : match[k + 1] === src + 1)) {
       out += old[src].source;
       continue;
     }
@@ -331,8 +295,4 @@ function serializeKeepingSource(saved, doc, serializer) {
   return out;
 }
 
-export {
-  tokenizerKeepingInlineHtml,
-  markdownSourceBlocks,
-  serializeKeepingSource,
-};
+export { tokenizerKeepingInlineHtml, markdownSourceBlocks, serializeKeepingSource };

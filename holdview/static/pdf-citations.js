@@ -1,8 +1,7 @@
 // Match only an actual quoted passage. Never choose a passage from a paraphrase.
 const ligatures = { ﬀ: "ff", ﬁ: "fi", ﬂ: "fl", ﬃ: "ffi", ﬄ: "ffl" };
 const letters = (char) => (char === "\u00ad" ? "" : ligatures[char] || char);
-const normalized = (value) =>
-  [...value].map(letters).join("").replace(/\s+/g, " ").trim();
+const normalized = (value) => [...value].map(letters).join("").replace(/\s+/g, " ").trim();
 
 export function highlightPdfQuote({ layer, sheet, overlay, quote }) {
   overlay.replaceChildren();
@@ -16,10 +15,7 @@ export function highlightPdfQuote({ layer, sheet, overlay, quote }) {
     chars.push(char);
     positions.push(position);
   }
-  const walker = document.createTreeWalker(
-    layer,
-    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-  );
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
   let node, previousRect;
   while ((node = walker.nextNode())) {
     if (node.nodeName === "BR") {
@@ -59,15 +55,11 @@ export function highlightPdfQuote({ layer, sheet, overlay, quote }) {
     const range = document.createRange();
     range.setStart(first.node, first.start);
     range.setEnd(last.node, last.end);
-    const rects = [...range.getClientRects()].filter(
-      (rect) => rect.width > 0.5 && rect.height > 0.5,
-    );
+    const rects = [...range.getClientRects()].filter((rect) => rect.width > 0.5 && rect.height > 0.5);
     if (!rects.length) continue;
     count++;
     for (const rect of rects) {
-      const key = [rect.left, rect.top, rect.width, rect.height]
-        .map((n) => Math.round(n * 100))
-        .join(":");
+      const key = [rect.left, rect.top, rect.width, rect.height].map((n) => Math.round(n * 100)).join(":");
       if (seen.has(key)) continue;
       seen.add(key);
       const mark = document.createElement("span");
@@ -89,7 +81,21 @@ export function citationNotice({ citation, count, esc, button }) {
   const message = citation.quote
     ? count
       ? `Highlighted ${count === 1 ? "the exact quoted passage" : count + " exact matches"} on this page.`
-      : "The quoted passage could not be matched on this page. No passage has been highlighted; scanned text or different wording may need a manual check."
+      : "The quoted passage could not be matched on this page. No passage has been highlighted; scanned" +
+        " text or different wording may need a manual check."
     : "This citation specifies a page, without an exact quote. The page is open; a precise passage is not recorded.";
-  return `<div><strong>${esc(message)}</strong>${citation.quote ? `<blockquote>${esc(citation.quote)}</blockquote>` : citation.context ? `<p class="help">From the review: ${esc(citation.context)}</p>` : ""}<small>Temporary reading annotation · the original PDF stays unchanged.</small></div>${button(citation.quote && count ? "Clear highlight" : "Dismiss", "pdf-clear-citation")}`;
+  return (
+    `<div><strong>` +
+    `${esc(message)}` +
+    `</strong>` +
+    `${
+      citation.quote
+        ? `<blockquote>${esc(citation.quote)}</blockquote>`
+        : citation.context
+          ? `<p class="help">From the review: ${esc(citation.context)}</p>`
+          : ""
+    }` +
+    `<small>Temporary reading annotation · the original PDF stays unchanged.</small></div>` +
+    `${button(citation.quote && count ? "Clear highlight" : "Dismiss", "pdf-clear-citation")}`
+  );
 }

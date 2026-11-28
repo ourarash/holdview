@@ -1,29 +1,18 @@
-export function setupRouting({
-  state,
-  navigate,
-  openPdf,
-  openFile,
-  openJob,
-  showError,
-}) {
+export function setupRouting({ state, navigate, openPdf, openFile, openJob, showError }) {
   let restoring = false,
     last = "";
   function write(route, replace = false) {
     if (restoring) return;
     const params = new URLSearchParams(
-      Object.entries(route).filter(
-        ([, value]) => value !== "" && value != null,
-      ),
+      Object.entries(route).filter(([, value]) => value !== "" && value != null),
     );
     const hash = "#" + params.toString();
-    if (location.hash !== hash)
-      history[replace ? "replaceState" : "pushState"](null, "", hash);
+    if (location.hash !== hash) history[replace ? "replaceState" : "pushState"](null, "", hash);
     last = hash;
     localStorage.setItem("holdview-route", hash);
   }
   async function restore() {
-    const hash =
-      location.hash || localStorage.getItem("holdview-route") || "#view=home";
+    const hash = location.hash || localStorage.getItem("holdview-route") || "#view=home";
     const route = Object.fromEntries(new URLSearchParams(hash.slice(1)));
     restoring = true;
     try {
@@ -34,30 +23,28 @@ export function setupRouting({
         await openPdf(
           route.path,
           Number(route.page) || 1,
-          route.citation || route.quote
-            ? { quote: route.quote || "", context: route.context || "" }
-            : null,
+          route.citation || route.quote ? { quote: route.quote || "", context: route.context || "" } : null,
         );
-      else if (
-        route.view === "ticker" &&
-        /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(route.ticker || "")
-      )
+      else if (route.view === "ticker" && /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(route.ticker || ""))
         navigate(
           "ticker",
           route.ticker,
-          ["review", "brief", "chart", "lots", "journal", "files"].includes(route.tab)
-            ? route.tab
-            : "review",
+          ["review", "brief", "chart", "lots", "journal", "files"].includes(route.tab) ? route.tab : "review",
           route.review || "",
         );
       else
         navigate(
-          ["home", "portfolio", "research", "journal"].includes(route.view)
-            ? route.view
-            : "home",
-          '',
-          route.view === 'research' ? (['sources','reviews','briefs','digests','investigations'].includes(route.tab) ? route.tab : 'sources') :
-            route.view === 'journal' ? (route.tab === 'scorecard' ? 'scorecard' : 'entries') : undefined,
+          ["home", "portfolio", "research", "journal"].includes(route.view) ? route.view : "home",
+          "",
+          route.view === "research"
+            ? ["sources", "reviews", "briefs", "digests", "investigations"].includes(route.tab)
+              ? route.tab
+              : "sources"
+            : route.view === "journal"
+              ? route.tab === "scorecard"
+                ? "scorecard"
+                : "entries"
+              : undefined,
         );
       history.replaceState(null, "", hash);
       last = hash;

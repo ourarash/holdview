@@ -15,9 +15,7 @@ export function renderChatModelOptions(config) {
   if (!catalog || !list) return;
   // Choosing anything rebuilds both rows, which would drop a keyboard
   // user back to the document. Remember where they were standing.
-  var active = list.parentElement.contains(document.activeElement)
-    ? document.activeElement
-    : null;
+  var active = list.parentElement.contains(document.activeElement) ? document.activeElement : null;
   var restore =
     active &&
     active.dataset &&
@@ -38,8 +36,7 @@ export function renderChatModelOptions(config) {
             (catalog.default.effort ? " · " + catalog.default.effort : "") +
             ", from " +
             (catalog.default.source || "your own configuration")
-          : catalog.default.source ||
-            "Whatever this agent is configured to use"),
+          : catalog.default.source || "Whatever this agent is configured to use"),
       badge: "Default",
     },
   ].concat(catalog.models || []);
@@ -50,9 +47,7 @@ export function renderChatModelOptions(config) {
     option.setAttribute("role", "radio");
     var checked = (row.id || "") === selection.model;
     option.setAttribute("aria-checked", checked ? "true" : "false");
-    option.appendChild(
-      elementWith("discuss-model-option-tick", checked ? "●" : ""),
-    );
+    option.appendChild(elementWith("discuss-model-option-tick", checked ? "●" : ""));
     var body = document.createElement("span");
     body.style.minWidth = "0";
     var name = document.createElement("strong");
@@ -60,12 +55,8 @@ export function renderChatModelOptions(config) {
     body.appendChild(name);
     body.appendChild(elementWith("", row.description || ""));
     option.appendChild(body);
-    if (row.badge)
-      option.appendChild(elementWith("discuss-model-badge", row.badge));
-    else if (row.retiring)
-      option.appendChild(
-        elementWith("discuss-model-badge retiring", "Retiring"),
-      );
+    if (row.badge) option.appendChild(elementWith("discuss-model-badge", row.badge));
+    else if (row.retiring) option.appendChild(elementWith("discuss-model-badge retiring", "Retiring"));
     else option.appendChild(document.createElement("span"));
     option.dataset.discussModel = row.id || "";
     option.onclick = function () {
@@ -73,9 +64,7 @@ export function renderChatModelOptions(config) {
     };
     list.appendChild(option);
   });
-  var ladder = selection.model
-    ? discussModelEfforts(catalog, selection.model)
-    : [];
+  var ladder = selection.model ? discussModelEfforts(catalog, selection.model) : [];
   var describedBy = null;
   efforts.replaceChildren();
   // Always the full union, with this model's missing rungs greyed
@@ -105,20 +94,13 @@ export function renderChatModelOptions(config) {
   if (restore) {
     var again =
       restore.kind === "model"
-        ? list.querySelector(
-            '[data-discuss-model="' + CSS.escape(restore.id) + '"]',
-          )
-        : efforts.querySelector(
-            '[data-discuss-effort="' +
-              CSS.escape(restore.id) +
-              '"]:not(:disabled)',
-          );
+        ? list.querySelector('[data-discuss-model="' + CSS.escape(restore.id) + '"]')
+        : efforts.querySelector('[data-discuss-effort="' + CSS.escape(restore.id) + '"]:not(:disabled)');
     if (again) again.focus();
   }
   config.description.textContent = selection.model
     ? describedBy || "Model default"
-    : config.inheritEffortDescription ||
-      "Set by your " + config.agentLabel + " configuration";
+    : config.inheritEffortDescription || "Set by your " + config.agentLabel + " configuration";
   var foot = config.foot;
   if (config.note) {
     foot.textContent = config.note;
@@ -129,9 +111,7 @@ export function renderChatModelOptions(config) {
       config.footNote ||
       (selection.model
         ? "Pinned to this conversation, from your next message on."
-        : "Holdview sends no model, so " +
-          config.agentLabel +
-          " uses its own configuration.");
+        : "Holdview sends no model, so " + config.agentLabel + " uses its own configuration.");
   }
 }
 

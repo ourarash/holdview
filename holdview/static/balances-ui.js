@@ -1,19 +1,22 @@
 // All amounts and weights come from Decimal calculations in balances.py.
 export function balanceViews({ state, esc, money, percent, button }) {
-  const colors = [
-    "#cf7772",
-    "#69a9c5",
-    "#77af95",
-    "#a599c8",
-    "#c7ac75",
-    "#8e9da1",
-  ];
+  const colors = ["#cf7772", "#69a9c5", "#77af95", "#a599c8", "#c7ac75", "#8e9da1"];
   function scope() {
     const scopes = state.data.portfolio.balance_scopes;
     return scopes.find((s) => s.key === state.accountScope) || scopes[0];
   }
   function selector() {
-    return `<label class="balance-selector">Account <select name="accountScope" aria-label="Balance account">${state.data.portfolio.balance_scopes.map((s) => `<option value="${esc(s.key)}" ${s.key === scope().key ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></label>`;
+    return (
+      `<label class="balance-selector">Account <select name="accountScope" aria-label="Balance` +
+      ` account">` +
+      `${state.data.portfolio.balance_scopes
+        .map(
+          (s) =>
+            `<option value="${esc(s.key)}" ${s.key === scope().key ? "selected" : ""}>${esc(s.label)}</option>`,
+        )
+        .join("")}` +
+      `</select></label>`
+    );
   }
   function allocation(s) {
     if (!s.values_complete)
@@ -21,19 +24,141 @@ export function balanceViews({ state, esc, money, percent, button }) {
     const positive = s.holdings.filter((h) => h.value > 0);
     const title = (h) =>
       `${h.ticker} · ${money(h.value, 2)} · ${percent(h.weight_scope)} of ${s.key === "all" ? "portfolio" : "selected accounts"}`;
-    return `<div class="allocation-line" aria-label="Holding allocation">${positive.map((h, i) => `<button class="allocation-segment" data-ticker="${esc(h.ticker)}" style="flex:${h.weight_scope} 1 0;background:${colors[i % colors.length]}" aria-label="Open ${esc(title(h))}" title="${esc(title(h))}"></button>`).join("")}</div><div class="allocation-legend">${s.holdings.map((h, i) => `<button class="allocation-link" data-ticker="${esc(h.ticker)}" title="${esc(title(h))}"><i style="background:${colors[s.holdings.filter((p) => p.value > 0).findIndex((p) => p.ticker === h.ticker) % colors.length] || "#8e9da1"}"></i><b>${esc(h.ticker)}</b> ${percent(h.weight_scope)}</button>`).join("")}</div>`;
+    return (
+      `<div class="allocation-line" aria-label="Holding allocation">` +
+      "".concat(
+        positive
+          .map(
+            (h, i) =>
+              `<button class="allocation-segment" data-ticker="` +
+              "".concat(esc(h.ticker)) +
+              `" style="flex:` +
+              "".concat(h.weight_scope) +
+              ` 1 0;background:` +
+              "".concat(colors[i % colors.length]) +
+              `" aria-label="Open ` +
+              "".concat(esc(title(h))) +
+              `" title="` +
+              "".concat(esc(title(h))) +
+              `"></button>`,
+          )
+          .join(""),
+      ) +
+      `</div><div class="allocation-legend">` +
+      "".concat(
+        s.holdings
+          .map(
+            (h, i) =>
+              `<button class="allocation-link" data-ticker="` +
+              "".concat(esc(h.ticker)) +
+              `" title="` +
+              "".concat(esc(title(h))) +
+              `"><i style="background:` +
+              "".concat(
+                colors[
+                  s.holdings.filter((p) => p.value > 0).findIndex((p) => p.ticker === h.ticker) %
+                    colors.length
+                ] || "#8e9da1",
+              ) +
+              `"></i><b>` +
+              "".concat(esc(h.ticker)) +
+              `</b> ` +
+              "".concat(percent(h.weight_scope)) +
+              `</button>`,
+          )
+          .join(""),
+      ) +
+      `</div>`
+    );
   }
   function categories(s) {
-    const rows = s.categories.filter(
-      (c) => c.kind !== "unclassified" || c.count,
+    const rows = s.categories.filter((c) => c.kind !== "unclassified" || c.count);
+    return (
+      `<section class="balance-categories" aria-label="Balances by category"><div` +
+      ` class="card-header"><h3>Balance by category</h3>` +
+      `${!s.classifications_complete ? button("Fill missing categories", "classify-assets") : ""}` +
+      `</div><div class="category-grid">` +
+      "".concat(
+        rows
+          .map(
+            (c, i) =>
+              `<button class="category-card" data-balance-category="` +
+              "".concat(c.kind) +
+              `"><span><i style="background:` +
+              "".concat(colors[i % colors.length]) +
+              `"></i>` +
+              "".concat(esc(c.label)) +
+              `</span><strong class="num">` +
+              "".concat(money(c.value, 2)) +
+              `</strong><small>` +
+              "".concat(c.partial ? "Known portion · " : "") +
+              "".concat(
+                c.weight_scope == null
+                  ? "Share unavailable"
+                  : percent(c.weight_scope) + " of selected balance",
+              ) +
+              `</small></button>`,
+          )
+          .join(""),
+      ) +
+      `</div>` +
+      `${
+        !s.classifications_complete
+          ? '<p class="help">Some holdings still need a stock/fund classification. Their values are included' +
+            " under Unclassified. Fill missing categories uses Yahoo Finance’s stock/fund labels.</p>"
+          : ""
+      }` +
+      `<p class="help">Position values include cash sweeps. Margin balances and other account` +
+      ` liabilities are not included.</p></section>`
     );
-    return `<section class="balance-categories" aria-label="Balances by category"><div class="card-header"><h3>Balance by category</h3>${!s.classifications_complete ? button("Fill missing categories", "classify-assets") : ""}</div><div class="category-grid">${rows.map((c, i) => `<button class="category-card" data-balance-category="${c.kind}"><span><i style="background:${colors[i % colors.length]}"></i>${esc(c.label)}</span><strong class="num">${money(c.value, 2)}</strong><small>${c.partial ? "Known portion · " : ""}${c.weight_scope == null ? "Share unavailable" : percent(c.weight_scope) + " of selected balance"}</small></button>`).join("")}</div>${!s.classifications_complete ? '<p class="help">Some holdings still need a stock/fund classification. Their values are included under Unclassified. Fill missing categories uses Yahoo Finance’s stock/fund labels.</p>' : ""}<p class="help">Position values include cash sweeps. Margin balances and other account liabilities are not included.</p></section>`;
   }
   function snapshot(footer = "") {
     const p = state.data.portfolio,
       s = scope(),
       largest = s.largest_stock;
-    return `<div class="card snapshot-card"><div class="card-header"><div><h2>Portfolio snapshot</h2><p class="card-subtitle">${esc(s.label)} · ${s.holdings.length} holdings · ${s.accounts.length} account${s.accounts.length === 1 ? "" : "s"}</p></div><div class="button-row">${selector()}${button("Import", "import")}</div></div><div class="hero-value">${s.holdings.length ? money(s.total, 2) : "No holdings imported"}</div><p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>${allocation(s)}${categories(s)}<div class="stat-grid"><div><div class="stat-label">Largest single stock</div><div class="stat-val">${largest ? `${esc(largest.ticker)} · ${percent(largest.weight_scope)}` : "Unavailable"}</div><div class="stat-sub">${!s.classifications_complete ? "Needs complete stock/fund labels" : largest ? `${percent(largest.weight_total)} of total portfolio · ${p.settings.position_cap_pct}% review threshold` : "No single stocks in this selection"}</div></div><div><div class="stat-label">Research</div><div class="stat-val">${state.data.research.length} PDF${state.data.research.length === 1 ? "" : "s"}</div><div class="stat-sub">Original reports with page citations</div></div><div><div class="stat-label">Wash-sale windows</div><div class="stat-val">${p.wash_sales.checks.filter((c) => c.open).length} open</div><div class="stat-sub">Across all accounts · check imported coverage below</div></div></div>${footer}</div>`;
+    return (
+      `<div class="card snapshot-card"><div class="card-header"><div><h2>Portfolio snapshot</h2><p` +
+      ` class="card-subtitle">` +
+      `${esc(s.label)}` +
+      ` · ` +
+      `${s.holdings.length}` +
+      ` holdings · ` +
+      `${s.accounts.length}` +
+      ` account` +
+      `${s.accounts.length === 1 ? "" : "s"}` +
+      `</p></div><div class="button-row">` +
+      `${selector()}` +
+      `${button("Import", "import")}` +
+      `</div></div><div class="hero-value">` +
+      `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}` +
+      `</div><p class="muted">` +
+      `${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"}` +
+      ` · Broker close-of-business values; newer cached quotes used when available</p>` +
+      `${allocation(s)}` +
+      `${categories(s)}` +
+      `<div class="stat-grid"><div><div class="stat-label">Largest single stock</div><div` +
+      ` class="stat-val">` +
+      `${largest ? `${esc(largest.ticker)} · ${percent(largest.weight_scope)}` : "Unavailable"}` +
+      `</div><div class="stat-sub">` +
+      `${
+        !s.classifications_complete
+          ? "Needs complete stock/fund labels"
+          : largest
+            ? `${percent(largest.weight_total)} of total portfolio · ${p.settings.position_cap_pct}% review threshold`
+            : "No single stocks in this selection"
+      }` +
+      `</div></div><div><div class="stat-label">Research</div><div class="stat-val">` +
+      `${state.data.research.length}` +
+      ` PDF` +
+      `${state.data.research.length === 1 ? "" : "s"}` +
+      `</div><div class="stat-sub">Original reports with page citations</div></div><div><div` +
+      ` class="stat-label">Wash-sale windows</div><div class="stat-val">` +
+      `${p.wash_sales.checks.filter((c) => c.open).length}` +
+      ` open</div><div class="stat-sub">Across all accounts · check imported coverage` +
+      ` below</div></div></div>` +
+      `${footer}` +
+      `</div>`
+    );
   }
   function holdingsTable(holdings, { byAccount = false } = {}) {
     const basis = state.weightBasis || "total",
@@ -48,19 +173,64 @@ export function balanceViews({ state, esc, money, percent, button }) {
           ? a.ticker.localeCompare(b.ticker)
           : (a[sort] ?? -Infinity) - (b[sort] ?? -Infinity)),
     );
-    return `<div class="table-wrap"><table class="holdings-table"><thead><tr><th>Ticker</th><th>Placement</th><th class="num">Shares</th><th class="num">Value</th>${byAccount ? '<th class="num">% of account</th>' : ""}<th>${basis === "total" ? "% of total" : "% of single stocks"}</th><th class="num">Unrealized gain</th></tr></thead><tbody>${
-      rows
-        .map((h, i) => {
-          const weight = basis === "total" ? h.weight_total : h.weight_stocks;
-          const cap =
-            basis === "total" && h.asset_type === "stock"
-              ? p.settings.position_cap_pct
-              : null;
-          return `<tr><td><button class="ticker-link ticker-pill" data-ticker="${esc(h.ticker)}">${esc(h.ticker)}</button><small class="asset-label">${esc(h.asset_type)}</small></td><td><div class="placement-pills">${[...new Set(h.accounts.map((a) => a.account_type))].map((type) => `<span class="placement-pill ${type === "IRA" ? "is-ira" : ""}">${type === "IRA" ? "IRA" : "Taxable"}</span>`).join("")}</div></td><td class="num">${h.shares.toLocaleString()}</td><td class="num">${money(h.value, 2)}</td>${byAccount ? `<td class="num">${percent(h.weight_scope)}</td>` : ""}<td><div class="exposure-label num">${percent(weight)}</div><div class="exposure-track"><span style="width:${Math.max(0, Math.min(100, weight || 0))}%;background:${colors[i % colors.length]}"></span>${cap ? `<i class="cap-marker" style="left:${cap}%" title="${cap}% position threshold"></i>` : ""}</div></td><td class="num ${h.gain > 0 ? "text-success" : h.gain < 0 ? "text-danger" : ""}">${money(h.gain, 2)}</td></tr>`;
-        })
-        .join("") ||
-      '<tr><td colspan="7">No holdings match this selection.</td></tr>'
-    }</tbody></table></div>`;
+    return (
+      `<div class="table-wrap"><table` +
+      ` class="holdings-table"><thead><tr><th>Ticker</th><th>Placement</th><th` +
+      ` class="num">Shares</th><th class="num">Value</th>` +
+      `${byAccount ? '<th class="num">% of account</th>' : ""}` +
+      `<th>` +
+      `${basis === "total" ? "% of total" : "% of single stocks"}` +
+      `</th><th class="num">Unrealized gain</th></tr></thead><tbody>` +
+      "".concat(
+        rows
+          .map((h, i) => {
+            const weight = basis === "total" ? h.weight_total : h.weight_stocks;
+            const cap = basis === "total" && h.asset_type === "stock" ? p.settings.position_cap_pct : null;
+            return (
+              `<tr><td><button class="ticker-link ticker-pill" data-ticker="` +
+              "".concat(esc(h.ticker)) +
+              `">` +
+              "".concat(esc(h.ticker)) +
+              `</button><small class="asset-label">` +
+              "".concat(esc(h.asset_type)) +
+              `</small></td><td><div class="placement-pills">` +
+              "".concat(
+                [...new Set(h.accounts.map((a) => a.account_type))]
+                  .map(
+                    (type) =>
+                      `<span class="placement-pill ${type === "IRA" ? "is-ira" : ""}">${type === "IRA" ? "IRA" : "Taxable"}</span>`,
+                  )
+                  .join(""),
+              ) +
+              `</div></td><td class="num">` +
+              "".concat(h.shares.toLocaleString()) +
+              `</td><td class="num">` +
+              "".concat(money(h.value, 2)) +
+              `</td>` +
+              "".concat(byAccount ? `<td class="num">${percent(h.weight_scope)}</td>` : "") +
+              `<td><div class="exposure-label num">` +
+              "".concat(percent(weight)) +
+              `</div><div class="exposure-track"><span style="width:` +
+              "".concat(Math.max(0, Math.min(100, weight || 0))) +
+              `%;background:` +
+              "".concat(colors[i % colors.length]) +
+              `"></span>` +
+              "".concat(
+                cap
+                  ? `<i class="cap-marker" style="left:${cap}%" title="${cap}% position threshold"></i>`
+                  : "",
+              ) +
+              `</div></td><td class="num ` +
+              "".concat(h.gain > 0 ? "text-success" : h.gain < 0 ? "text-danger" : "") +
+              `">` +
+              "".concat(money(h.gain, 2)) +
+              `</td></tr>`
+            );
+          })
+          .join("") || '<tr><td colspan="7">No holdings match this selection.</td></tr>',
+      ) +
+      `</tbody></table></div>`
+    );
   }
   function matches(h) {
     const f = state.portfolioFilter || "all";
@@ -76,28 +246,45 @@ export function balanceViews({ state, esc, money, percent, button }) {
   }
   function positions() {
     const s = scope();
-    if (state.portfolioGrouping !== "accounts")
-      return holdingsTable(s.holdings.filter(matches));
-    const included = new Set(
-      s.accounts.map((a) => JSON.stringify([a.broker, a.account])),
-    );
+    if (state.portfolioGrouping !== "accounts") return holdingsTable(s.holdings.filter(matches));
+    const included = new Set(s.accounts.map((a) => JSON.stringify([a.broker, a.account])));
     return state.data.portfolio.balance_scopes
       .filter(
         (a) =>
           a.key.startsWith("account-") &&
-          a.accounts.some((a) =>
-            included.has(JSON.stringify([a.broker, a.account])),
-          ),
+          a.accounts.some((a) => included.has(JSON.stringify([a.broker, a.account]))),
       )
       .map(
         (a) =>
-          `<section class="account-balance-card"><div class="card-header"><div><h3>${esc(a.label)}</h3><p class="help">${esc(a.accounts[0].account_type === "IRA" ? "IRA" : "Taxable")} · Positions as of ${esc(a.accounts[0].as_of)}</p></div><div class="num"><strong>${money(a.total, 2)}</strong><small>${percent(a.weight_total)} of total portfolio</small></div></div>${holdingsTable(a.holdings.filter(matches), { byAccount: true })}</section>`,
+          `<section class="account-balance-card"><div class="card-header"><div><h3>` +
+          `${esc(a.label)}` +
+          `</h3><p class="help">` +
+          `${esc(a.accounts[0].account_type === "IRA" ? "IRA" : "Taxable")}` +
+          ` · Positions as of ` +
+          `${esc(a.accounts[0].as_of)}` +
+          `</p></div><div class="num"><strong>` +
+          `${money(a.total, 2)}` +
+          `</strong><small>` +
+          `${percent(a.weight_total)}` +
+          ` of total portfolio</small></div></div>` +
+          `${holdingsTable(a.holdings.filter(matches), { byAccount: true })}` +
+          `</section>`,
       )
       .join("");
   }
   function navigationTickers() {
-    const sort=state.holdingsSort || 'value',direction=state.holdingsDirection==='asc'?1:-1;
-    return [...scope().holdings].filter(matches).sort((a,b)=>direction*(sort==='ticker'?a.ticker.localeCompare(b.ticker):(a[sort] ?? -Infinity)-(b[sort] ?? -Infinity))).map(h=>h.ticker);
+    const sort = state.holdingsSort || "value",
+      direction = state.holdingsDirection === "asc" ? 1 : -1;
+    return [...scope().holdings]
+      .filter(matches)
+      .sort(
+        (a, b) =>
+          direction *
+          (sort === "ticker"
+            ? a.ticker.localeCompare(b.ticker)
+            : (a[sort] ?? -Infinity) - (b[sort] ?? -Infinity)),
+      )
+      .map((h) => h.ticker);
   }
   return { scope, selector, snapshot, categories, positions, navigationTickers };
 }

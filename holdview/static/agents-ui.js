@@ -3,17 +3,7 @@ import { renderChatModelOptions } from "./proseview-model-picker.js";
 // Proseview's dock, composer, model controls and Group surfaces, wired to
 // Holdview's file-backed research jobs rather than manuscript editing.
 export function setupAgentUI(host) {
-  const {
-    state,
-    api,
-    esc,
-    markdown,
-    modal,
-    toast,
-    refresh,
-    pollJob,
-    renderContexts,
-  } = host;
+  const { state, api, esc, markdown, modal, toast, refresh, pollJob, renderContexts } = host;
   const $ = (s) => document.querySelector(s),
     $$ = (s) => [...document.querySelectorAll(s)];
   const names = { codex: "Codex", claude: "Claude", agy: "Agy" };
@@ -45,53 +35,57 @@ export function setupAgentUI(host) {
   const panel = $(".agent-dock");
   const current = () => (active === "group" ? group : chats[active]);
   function hidePopovers() {
-    for (const id of [
-      "discussModelPicker",
-      "discussSendMenu",
-      "discussContextPicker",
-    ])
+    for (const id of ["discussModelPicker", "discussSendMenu", "discussContextPicker"])
       $("#" + id).hidden = true;
     $$(".group-model-picker").forEach((e) => (e.hidden = true));
-    $$(
-      ".discuss-model-chip,.discuss-send-more-btn,.discuss-context-button",
-    ).forEach((e) => e.setAttribute("aria-expanded", "false"));
+    $$(".discuss-model-chip,.discuss-send-more-btn,.discuss-context-button").forEach((e) =>
+      e.setAttribute("aria-expanded", "false"),
+    );
     modelTarget = null;
   }
   function messageCard(message, groupMessage = false) {
     const user = message.role === "user";
-    const name = user
-      ? "Me"
-      : message.name || names[message.agent] || "Assistant";
+    const name = user ? "Me" : message.name || names[message.agent] || "Assistant";
     const body = user
       ? `<div class="message-text">${esc(message.text)}</div>`
       : `<div class="markdown">${markdown(message.text)}</div>`;
-    return `<article class="chat-message-card ${groupMessage ? "group-turn-card " : ""}${user ? "user is-user" : ""}"><header class="chat-message-header ${groupMessage ? "group-turn-head" : ""}"><span class="chat-message-name">${esc(name)}</span><span class="message-state">${esc(message.status || "")}</span></header>${body}</article>`;
+    return (
+      `<article class="chat-message-card ` +
+      `${groupMessage ? "group-turn-card " : ""}` +
+      `${user ? "user is-user" : ""}` +
+      `"><header class="chat-message-header ` +
+      `${groupMessage ? "group-turn-head" : ""}` +
+      `"><span class="chat-message-name">` +
+      `${esc(name)}` +
+      `</span><span class="message-state">` +
+      `${esc(message.status || "")}` +
+      `</span></header>` +
+      `${body}` +
+      `</article>`
+    );
   }
   function renderChat() {
     const conversation = chats[active];
     if (!conversation) return;
     $("#chatLog").innerHTML =
       conversation.messages.map((m) => messageCard(m)).join("") ||
-      `<div class="discuss-empty"><strong>What would you like to explore?</strong><span>Ask ${names[active]} about your portfolio, a holding, or the research you’re reading.</span></div>`;
+      `<div class="discuss-empty"><strong>What would you like to explore?</strong><span>Ask ` +
+        `${names[active]}` +
+        ` about your portfolio, a holding, or the research you’re reading.</span></div>`;
     $("#sendChat").disabled = conversation.busy;
     $("#chatLog").setAttribute("aria-busy", String(conversation.busy));
     $("#agentStatus").textContent = conversation.busy ? "Working" : "Ready";
     $("#discussTurnStatus").hidden = !conversation.busy;
-    $("#discussTurnState").textContent =
-      conversation.progress || "Reading the supplied evidence";
+    $("#discussTurnState").textContent = conversation.progress || "Reading the supplied evidence";
     updateModelChip();
     updateContextLabel();
   }
   function updateContextLabel() {
-    $("#discussSees").textContent = state.ticker
-      ? "Holding context"
-      : "Portfolio";
+    $("#discussSees").textContent = state.ticker ? "Holding context" : "Portfolio";
     $("#discussSees").title =
       "Prompt context: policy, snapshot" +
       (state.ticker ? ", " + state.ticker : "") +
-      (state.attachments.length
-        ? ", " + state.attachments.length + " attached sources"
-        : "");
+      (state.attachments.length ? ", " + state.attachments.length + " attached sources" : "");
   }
   function switchTab(agent) {
     if (![...Object.keys(names), "group"].includes(agent)) return;
@@ -123,9 +117,7 @@ export function setupAgentUI(host) {
   async function loadCatalog(agent) {
     if (catalogs[agent]) return catalogs[agent];
     if (!catalogRequests[agent])
-      catalogRequests[agent] = api(
-        "/api/agents/models?agent=" + encodeURIComponent(agent),
-      )
+      catalogRequests[agent] = api("/api/agents/models?agent=" + encodeURIComponent(agent))
         .then((r) => (catalogs[agent] = r.catalog))
         .finally(() => delete catalogRequests[agent]);
     return catalogRequests[agent];
@@ -145,9 +137,7 @@ export function setupAgentUI(host) {
   function modelLabel(agent, selection) {
     const catalog = catalogs[agent],
       row = catalog?.models.find((m) => m.id === selection.model);
-    return selection.model
-      ? row?.label || selection.model
-      : catalog?.default.label || "Default";
+    return selection.model ? row?.label || selection.model : catalog?.default.label || "Default";
   }
   function updateModelChip() {
     if (active === "group") return;
@@ -171,16 +161,26 @@ export function setupAgentUI(host) {
       : "Follow " + names[active] + " CLI settings";
   }
   function modelPanelHtml(prefix) {
-    return `<div class="discuss-model-picker-head"><strong>Model</strong><span>Applies from your next message</span></div><div id="${prefix}List" class="discuss-model-list" role="radiogroup" aria-label="Model"></div><div class="discuss-model-effort-head"><strong>Reasoning effort</strong><span id="${prefix}Desc"></span></div><div id="${prefix}Efforts" class="discuss-model-efforts" role="group" aria-label="Reasoning effort"></div><p id="${prefix}Foot" class="discuss-model-foot"></p>`;
+    return (
+      `<div class="discuss-model-picker-head"><strong>Model</strong><span>Applies from your next` +
+      ` message</span></div><div id="` +
+      `${prefix}` +
+      `List" class="discuss-model-list" role="radiogroup" aria-label="Model"></div><div` +
+      ` class="discuss-model-effort-head"><strong>Reasoning effort</strong><span id="` +
+      `${prefix}` +
+      `Desc"></span></div><div id="` +
+      `${prefix}` +
+      `Efforts" class="discuss-model-efforts" role="group" aria-label="Reasoning effort"></div><p id="` +
+      `${prefix}` +
+      `Foot" class="discuss-model-foot"></p>`
+    );
   }
   async function openModelPicker(target = null) {
     const isGroup = target !== null,
       selection = isGroup ? group.participants[target] : chats[active],
       agent = isGroup ? selection.agent : active;
     if ((isGroup ? group : selection).busy) return;
-    const element = isGroup
-      ? $("#groupModelPicker" + target)
-      : $("#discussModelPicker");
+    const element = isGroup ? $("#groupModelPicker" + target) : $("#discussModelPicker");
     const opening = element.hidden;
     hidePopovers();
     if (!opening) return;
@@ -189,15 +189,12 @@ export function setupAgentUI(host) {
     // inside the popup so the document's outside-click handler does not close it.
     element.onclick = (event) => event.stopPropagation();
     element.hidden = false;
-    const chip = isGroup
-      ? $("#groupModelChip" + target)
-      : $("#discussModelChip");
+    const chip = isGroup ? $("#groupModelChip" + target) : $("#discussModelChip");
     chip.setAttribute("aria-expanded", "true");
     const prefix = isGroup ? "groupModel" + target : "discussModel";
     if (isGroup) element.innerHTML = modelPanelHtml(prefix);
     else {
-      $("#discussModelList").innerHTML =
-        '<p class="help">Loading models from ' + names[agent] + "…</p>";
+      $("#discussModelList").innerHTML = '<p class="help">Loading models from ' + names[agent] + "…</p>";
     }
     let note = "";
     try {
@@ -241,12 +238,8 @@ export function setupAgentUI(host) {
     const p = group.participants[i],
       el = $("#groupModelChip" + i);
     if (el) {
-      el.querySelector(".discuss-model-name").textContent = modelLabel(
-        p.agent,
-        p,
-      );
-      el.title =
-        p.name + " · " + names[p.agent] + (p.effort ? " · " + p.effort : "");
+      el.querySelector(".discuss-model-name").textContent = modelLabel(p.agent, p);
+      el.title = p.name + " · " + names[p.agent] + (p.effort ? " · " + p.effort : "");
       el.disabled = group.busy;
     }
   }
@@ -254,38 +247,77 @@ export function setupAgentUI(host) {
     $("#groupModelControls").innerHTML = group.participants
       .map(
         (p, i) =>
-          `<div class="group-model-control"><button id="groupModelChip${i}" type="button" class="discuss-model-chip group-model-chip" data-agent-action="group-model" data-seat="${i}" aria-label="Model for ${esc(p.name)}" aria-haspopup="dialog" aria-expanded="false" ${group.busy ? "disabled" : ""}><span>${esc(p.name)}</span><span class="discuss-model-sep">·</span><span class="discuss-model-name">${esc(modelLabel(p.agent, p))}</span><span class="discuss-model-caret">▾</span></button><div id="groupModelPicker${i}" class="discuss-model-picker group-model-picker" role="dialog" aria-label="Choose ${esc(p.name)} model" hidden></div></div>`,
+          `<div class="group-model-control"><button id="groupModelChip` +
+          `${i}` +
+          `" type="button" class="discuss-model-chip group-model-chip" data-agent-action="group-model"` +
+          ` data-seat="` +
+          `${i}` +
+          `" aria-label="Model for ` +
+          `${esc(p.name)}` +
+          `" aria-haspopup="dialog" aria-expanded="false" ` +
+          `${group.busy ? "disabled" : ""}` +
+          `><span>` +
+          `${esc(p.name)}` +
+          `</span><span class="discuss-model-sep">·</span><span class="discuss-model-name">` +
+          `${esc(modelLabel(p.agent, p))}` +
+          `</span><span class="discuss-model-caret">▾</span></button><div id="groupModelPicker` +
+          `${i}` +
+          `" class="discuss-model-picker group-model-picker" role="dialog" aria-label="Choose ` +
+          `${esc(p.name)}` +
+          ` model" hidden></div></div>`,
       )
       .join("");
   }
   function participantPicker() {
-    return `<div class="group-participant-picker">${group.participants
-      .map(
-        (p, i) =>
-          `<label class="group-participant-choice">Participant ${i + 1}<input data-profile-name="${i}" aria-label="Participant ${i + 1} name" value="${esc(p.name)}" maxlength="60" ${group.busy ? "disabled" : ""}><select data-profile-agent="${i}" aria-label="Participant ${i + 1} agent" ${group.busy ? "disabled" : ""}>${Object.keys(
-            names,
+    return (
+      `<div class="group-participant-picker">` +
+      "".concat(
+        group.participants
+          .map(
+            (p, i) =>
+              `<label class="group-participant-choice">Participant ` +
+              "".concat(i + 1) +
+              `<input data-profile-name="` +
+              "".concat(i) +
+              `" aria-label="Participant ` +
+              "".concat(i + 1) +
+              ` name" value="` +
+              "".concat(esc(p.name)) +
+              `" maxlength="60" ` +
+              "".concat(group.busy ? "disabled" : "") +
+              `><select data-profile-agent="` +
+              "".concat(i) +
+              `" aria-label="Participant ` +
+              "".concat(i + 1) +
+              ` agent" ` +
+              "".concat(group.busy ? "disabled" : "") +
+              `>` +
+              "".concat(
+                Object.keys(names)
+                  .map((a) => `<option value="${a}" ${a === p.agent ? "selected" : ""}>${names[a]}</option>`)
+                  .join(""),
+              ) +
+              `</select></label>`,
           )
-            .map(
-              (a) =>
-                `<option value="${a}" ${a === p.agent ? "selected" : ""}>${names[a]}</option>`,
-            )
-            .join("")}</select></label>`,
-      )
-      .join(
-        "",
-      )}</div><label class="group-participant-count">Participants <select id="groupCount" aria-label="Number of participants" ${group.busy ? "disabled" : ""}><option value="2" ${group.participants.length === 2 ? "selected" : ""}>2 assistants</option><option value="3" ${group.participants.length === 3 ? "selected" : ""}>3 assistants</option></select></label>`;
+          .join(""),
+      ) +
+      `</div><label class="group-participant-count">Participants <select id="groupCount"` +
+      ` aria-label="Number of participants" ` +
+      `${group.busy ? "disabled" : ""}` +
+      `><option value="2" ` +
+      `${group.participants.length === 2 ? "selected" : ""}` +
+      `>2 assistants</option><option value="3" ` +
+      `${group.participants.length === 3 ? "selected" : ""}` +
+      `>3 assistants</option></select></label>`
+    );
   }
   function renderGroup() {
     const target = $("#groupTargetSelect"),
       previous = target.value;
     target.innerHTML =
       '<option value="all">Group (all participants)</option>' +
-      group.participants
-        .map((p, i) => `<option value="${i + 1}">${esc(p.name)} only</option>`)
-        .join("");
-    target.value = [...target.options].some((o) => o.value === previous)
-      ? previous
-      : "all";
+      group.participants.map((p, i) => `<option value="${i + 1}">${esc(p.name)} only</option>`).join("");
+    target.value = [...target.options].some((o) => o.value === previous) ? previous : "all";
     $("#groupHeaderSummary").textContent = group.participants
       .map((p) => p.name + " · " + names[p.agent])
       .join(" / ");
@@ -296,14 +328,28 @@ export function setupAgentUI(host) {
       ? group.progress || "Participants are reading the same evidence"
       : "One turn per invited participant, then a recap.";
     const source = group.source
-      ? `<details class="group-turn-card chat-message-card is-context"><summary>From ${esc(group.source.agent)} · ${group.source.messages.length} messages</summary>${group.source.messages.map((m) => messageCard(m, true)).join("")}</details>`
+      ? `<details class="group-turn-card chat-message-card is-context"><summary>From ` +
+        `${esc(group.source.agent)}` +
+        ` · ` +
+        `${group.source.messages.length}` +
+        ` messages</summary>` +
+        `${group.source.messages.map((m) => messageCard(m, true)).join("")}` +
+        `</details>`
       : "";
-    const empty = `<div class="discuss-empty group-empty"><strong>What should we discuss?</strong><span>Choose participants, then type a message or choose a discussion starter.</span>${participantPicker()}<div class="group-preset-cards"><button type="button" class="group-preset-card" data-agent-action="preset" data-preset="second"><strong>Second opinion</strong><small>Evaluate the existing answer and preserve disagreements.</small></button><button type="button" class="group-preset-card" data-agent-action="preset" data-preset="thesis"><strong>Test the thesis</strong><small>Challenge the strongest case for holding this investment.</small></button><button type="button" class="group-preset-card" data-agent-action="preset" data-preset="risk"><strong>Portfolio fit</strong><small>Discuss concentration, account placement and the trade-offs.</small></button></div></div>`;
+    const empty =
+      `<div class="discuss-empty group-empty"><strong>What should we discuss?</strong><span>Choose` +
+      ` participants, then type a message or choose a discussion starter.</span>` +
+      `${participantPicker()}` +
+      `<div class="group-preset-cards"><button type="button" class="group-preset-card"` +
+      ` data-agent-action="preset" data-preset="second"><strong>Second opinion</strong><small>Evaluate` +
+      ` the existing answer and preserve disagreements.</small></button><button type="button"` +
+      ` class="group-preset-card" data-agent-action="preset" data-preset="thesis"><strong>Test the` +
+      ` thesis</strong><small>Challenge the strongest case for holding this` +
+      ` investment.</small></button><button type="button" class="group-preset-card"` +
+      ` data-agent-action="preset" data-preset="risk"><strong>Portfolio fit</strong><small>Discuss` +
+      ` concentration, account placement and the trade-offs.</small></button></div></div>`;
     $("#groupBody").innerHTML =
-      source +
-      (group.messages.length
-        ? group.messages.map((m) => messageCard(m, true)).join("")
-        : empty);
+      source + (group.messages.length ? group.messages.map((m) => messageCard(m, true)).join("") : empty);
     $("#groupSourceContext").hidden = false;
     $("#groupSourceContext").innerHTML = $("#agentContexts").innerHTML;
     renderGroupModels();
@@ -344,10 +390,7 @@ export function setupAgentUI(host) {
         effort: conversation.effort,
         web: true,
         ticker: state.view === "ticker" ? state.ticker : "",
-        chart:
-          state.view === "ticker" && state.tab === "chart"
-            ? state.chartContext
-            : null,
+        chart: state.view === "ticker" && state.tab === "chart" ? state.chartContext : null,
         question,
         attachments: state.attachments.map((a) => ({ ...a })),
         history,
@@ -389,18 +432,14 @@ export function setupAgentUI(host) {
           (h) =>
             h &&
             new RegExp(
-              "(?:^|\\s)@" +
-                h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-                "(?=$|[\\s.,;:!?])",
+              "(?:^|\\s)@" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?=$|[\\s.,;:!?])",
               "i",
             ).test(question),
         )
       )
         mentioned.push(i + 1);
     });
-    return mentioned.length
-      ? mentioned
-      : group.participants.map((_, i) => i + 1);
+    return mentioned.length ? mentioned : group.participants.map((_, i) => i + 1);
   }
   async function submitGroup(event) {
     event.preventDefault();
@@ -409,10 +448,7 @@ export function setupAgentUI(host) {
     hidePopovers();
     const session = group,
       recipients = selectedRecipients(question);
-    const history = [
-      ...(session.source?.messages || []),
-      ...session.history,
-    ].slice(-30);
+    const history = [...(session.source?.messages || []), ...session.history].slice(-30);
     session.messages.push({ role: "user", text: question });
     session.history.push({ role: "user", text: question });
     session.title ||= question.slice(0, 90);
@@ -446,10 +482,7 @@ export function setupAgentUI(host) {
         title: session.title,
         web: true,
         ticker: state.view === "ticker" ? state.ticker : "",
-        chart:
-          state.view === "ticker" && state.tab === "chart"
-            ? state.chartContext
-            : null,
+        chart: state.view === "ticker" && state.tab === "chart" ? state.chartContext : null,
         question,
         participants: session.participants.map((p) => ({ ...p })),
         recipients,
@@ -493,11 +526,7 @@ export function setupAgentUI(host) {
   }
   function forkToGroup() {
     const source = chats[active];
-    if (
-      !source ||
-      source.busy ||
-      !source.history.some((m) => m.role === "assistant")
-    ) {
+    if (!source || source.busy || !source.history.some((m) => m.role === "assistant")) {
       toast("Finish an agent reply before sending this conversation to Group");
       return;
     }
@@ -554,17 +583,29 @@ export function setupAgentUI(host) {
   async function historyDialog() {
     const kind = active === "group" ? "group" : "chat",
       agent = active;
-    modal(
-      "Conversation history",
-      '<p class="help">Loading saved conversations…</p>',
-    );
+    modal("Conversation history", '<p class="help">Loading saved conversations…</p>');
     try {
       const result = await api("/api/conversations?kind=" + kind);
-      const rows = result.conversations.filter(
-        (r) => kind === "group" || r.agent === agent,
-      );
+      const rows = result.conversations.filter((r) => kind === "group" || r.agent === agent);
       $("#modalBody").innerHTML =
-        `<div class="agent-history-list">${rows.map((r, i) => `<button type="button" class="agent-history-row" data-history-index="${i}"><strong>${esc(r.title)}</strong><small>${esc(new Date(r.created).toLocaleString())} · ${esc(kind === "group" ? "Group" : names[r.agent])}</small></button>`).join("") || '<p class="muted">No saved conversations yet.</p>'}</div>`;
+        `<div class="agent-history-list">` +
+        "".concat(
+          rows
+            .map(
+              (r, i) =>
+                `<button type="button" class="agent-history-row" data-history-index="` +
+                "".concat(i) +
+                `"><strong>` +
+                "".concat(esc(r.title)) +
+                `</strong><small>` +
+                "".concat(esc(new Date(r.created).toLocaleString())) +
+                ` · ` +
+                "".concat(esc(kind === "group" ? "Group" : names[r.agent])) +
+                `</small></button>`,
+            )
+            .join("") || '<p class="muted">No saved conversations yet.</p>',
+        ) +
+        `</div>`;
       $("#modalBody").onclick = (event) => {
         const b = event.target.closest("[data-history-index]");
         if (!b) return;
@@ -583,15 +624,11 @@ export function setupAgentUI(host) {
         if (kind === "group") {
           group = {
             ...restored,
-            participants: r.participants.length
-              ? r.participants
-              : group.participants,
+            participants: r.participants.length ? r.participants : group.participants,
             source: null,
           };
           group.participants = group.participants.map((p) =>
-            typeof p === "string"
-              ? { agent: p, name: names[p], model: "", effort: "" }
-              : p,
+            typeof p === "string" ? { agent: p, name: names[p], model: "", effort: "" } : p,
           );
         } else chats[agent] = restored;
         $("#modal").close();
@@ -614,7 +651,13 @@ export function setupAgentUI(host) {
         .slice(0, 60)
         .map(
           (f) =>
-            `<button type="button" class="discuss-context-option" data-agent-context="${esc(f.path)}" role="option"><span class="discuss-context-option-icon">${f.type === "pdf" ? "▣" : "▤"}</span><span class="discuss-context-option-path">${esc(f.path)}</span></button>`,
+            `<button type="button" class="discuss-context-option" data-agent-context="` +
+            `${esc(f.path)}` +
+            `" role="option"><span class="discuss-context-option-icon">` +
+            `${f.type === "pdf" ? "▣" : "▤"}` +
+            `</span><span class="discuss-context-option-path">` +
+            `${esc(f.path)}` +
+            `</span></button>`,
         )
         .join("") || '<p class="discuss-context-empty">No matching files</p>';
   }
@@ -631,7 +674,18 @@ export function setupAgentUI(host) {
   function promptContext() {
     modal(
       "Prompt context",
-      `<p>Your investment policy, imported snapshot, brief and journal are supplied with each question.</p><p class="help">${esc(state.ticker ? "Current ticker: " + state.ticker : "Whole portfolio")}</p>${state.attachments.map((a) => `<p>${esc(a.path)}${a.page ? " · PDF page " + a.page : ""}${a.selection ? " · selected passage" : ""}</p>`).join("") || '<p class="muted">No extra files attached.</p>'}`,
+      `<p>Your investment policy, imported snapshot, brief and journal are supplied with each` +
+        ` question.</p><p class="help">` +
+        `${esc(state.ticker ? "Current ticker: " + state.ticker : "Whole portfolio")}` +
+        `</p>` +
+        `${
+          state.attachments
+            .map(
+              (a) =>
+                `<p>${esc(a.path)}${a.page ? " · PDF page " + a.page : ""}${a.selection ? " · selected passage" : ""}</p>`,
+            )
+            .join("") || '<p class="muted">No extra files attached.</p>'
+        }`,
     );
   }
   panel.addEventListener("click", (event) => {
@@ -668,20 +722,24 @@ export function setupAgentUI(host) {
     else if (action === "group-context") {
       modal(
         "Group evidence",
-        `<p class="help">The Group receives your policy, snapshot, journal and these explicit sources.</p>${state.attachments.map((a) => "<p>" + esc(a.path) + (a.page ? " p." + a.page : "") + "</p>").join("") || "<p>No extra files attached. Attach a PDF/page/passage from the reader, or add a file below.</p>"}<div class="file-list">${(
-          state.data?.files || []
-        )
-          .filter(
-            (f) =>
-              ["md", "txt", "pdf"].includes(f.type) &&
-              !f.path.includes("evidence-"),
-          )
-          .slice(0, 30)
-          .map(
-            (f) =>
-              `<button type="button" class="file-card" data-group-attach="${esc(f.path)}">${esc(f.path)}</button>`,
-          )
-          .join("")}</div>`,
+        `<p class="help">The Group receives your policy, snapshot, journal and these explicit` +
+          ` sources.</p>` +
+          `${
+            state.attachments
+              .map((a) => "<p>" + esc(a.path) + (a.page ? " p." + a.page : "") + "</p>")
+              .join("") ||
+            "<p>No extra files attached. Attach a PDF/page/passage from the reader, or add a file below.</p>"
+          }` +
+          `<div class="file-list">` +
+          `${(state.data?.files || [])
+            .filter((f) => ["md", "txt", "pdf"].includes(f.type) && !f.path.includes("evidence-"))
+            .slice(0, 30)
+            .map(
+              (f) =>
+                `<button type="button" class="file-card" data-group-attach="${esc(f.path)}">${esc(f.path)}</button>`,
+            )
+            .join("")}` +
+          `</div>`,
       );
       $("#modalBody").onclick = (e) => {
         const b = e.target.closest("[data-group-attach]");
@@ -704,15 +762,13 @@ export function setupAgentUI(host) {
       menu.hidden = !opening;
       t.setAttribute("aria-expanded", String(opening));
       menu.querySelector("button").disabled =
-        chats[active].busy ||
-        !chats[active].history.some((m) => m.role === "assistant");
+        chats[active].busy || !chats[active].history.some((m) => m.role === "assistant");
     } else if (action === "fork") {
       hidePopovers();
       forkToGroup();
     } else if (action === "stop") {
       const job = current().job;
-      if (job)
-        api("/api/jobs/stop", { id: job }).catch((e) => toast(e.message));
+      if (job) api("/api/jobs/stop", { id: job }).catch((e) => toast(e.message));
     } else if (action === "participants") {
       if (group.busy) {
         toast("Wait for the current turn before changing participants");
@@ -742,8 +798,7 @@ export function setupAgentUI(host) {
         p.model = "";
         p.effort = "";
       } else if (t.dataset.profileName !== undefined) {
-        group.participants[Number(t.dataset.profileName)].name =
-          t.value.trim() || "Participant";
+        group.participants[Number(t.dataset.profileName)].name = t.value.trim() || "Participant";
       } else if (t.id === "groupCount") {
         const n = Number(t.value);
         if (n === 3 && group.participants.length === 2)
@@ -810,10 +865,7 @@ export function setupAgentUI(host) {
   handle.addEventListener("keydown", (e) => {
     if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
     e.preventDefault();
-    width = Math.max(
-      340,
-      Math.min(640, width + (e.key === "ArrowLeft" ? 20 : -20)),
-    );
+    width = Math.max(340, Math.min(640, width + (e.key === "ArrowLeft" ? 20 : -20)));
     panel.style.setProperty("--agent-panel-width", width + "px");
     localStorage.setItem("holdview-agent-width", width);
   });

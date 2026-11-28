@@ -39,9 +39,7 @@ export function calcRSI(bars, p) {
         l /= p;
         o.push({
           time: bars[i].time,
-          value: +(
-            l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l)
-          ).toFixed(2),
+          value: +(l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l)).toFixed(2),
         });
       }
     } else {
@@ -49,9 +47,7 @@ export function calcRSI(bars, p) {
       l = (l * (p - 1) + ls) / p;
       o.push({
         time: bars[i].time,
-        value: +(
-          l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l)
-        ).toFixed(2),
+        value: +(l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l)).toFixed(2),
       });
     }
   }

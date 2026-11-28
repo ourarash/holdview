@@ -22,15 +22,8 @@ import {
   liftListItem,
   sinkListItem,
 } from "./vendor/pm/prosemirror-schema-list.js";
-import {
-  inputRules,
-  wrappingInputRule,
-  textblockTypeInputRule,
-} from "./vendor/pm/prosemirror-inputrules.js";
-import {
-  markdownSourceBlocks,
-  serializeKeepingSource,
-} from "./proseview-markdown.js";
+import { inputRules, wrappingInputRule, textblockTypeInputRule } from "./vendor/pm/prosemirror-inputrules.js";
+import { markdownSourceBlocks, serializeKeepingSource } from "./proseview-markdown.js";
 
 export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
   const plain = path.toLowerCase().endsWith(".txt");
@@ -71,13 +64,7 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
         null,
         value
           .split("\n")
-          .map((line) =>
-            plainSchema.node(
-              "paragraph",
-              null,
-              line ? plainSchema.text(line) : null,
-            ),
-          ),
+          .map((line) => plainSchema.node("paragraph", null, line ? plainSchema.text(line) : null)),
       );
     const head = /^(---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$))/.exec(value);
     prefix = head?.[0] || "";
@@ -95,33 +82,63 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
   initialDoc = doc;
   modal(
     "Edit " + path,
-    `<div class="document-editor"><div class="editor-topline"><div class="editor-modes" role="tablist" aria-label="Editor mode"><button type="button" role="tab" aria-selected="true" data-editor-mode="rich">${plain ? "Text" : "Rich text"}</button><button type="button" role="tab" aria-selected="false" data-editor-mode="source">Source</button></div><span id="editorWordCount" class="editor-word-count"></span><button type="button" class="editor-tool" data-editor-command="find" aria-label="Find and replace">Find / replace</button></div><div class="editor-format-bar" role="toolbar" aria-label="Text formatting">${(plain
-      ? [
-          ["undo", "Undo", "↶"],
-          ["redo", "Redo", "↷"],
-        ]
-      : [
-          ["undo", "Undo", "↶"],
-          ["redo", "Redo", "↷"],
-          ["bold", "Bold", "<b>B</b>"],
-          ["italic", "Italic", "<i>I</i>"],
-          ["code", "Inline code", "&lt;/&gt;"],
-          ["h1", "Heading 1", "H1"],
-          ["h2", "Heading 2", "H2"],
-          ["paragraph", "Paragraph", "¶"],
-          ["bullet", "Bullet list", "• List"],
-          ["ordered", "Numbered list", "1. List"],
-          ["quote", "Block quote", "❞"],
-          ["link", "Insert link", "Link"],
-        ]
-    )
-      .map(
-        ([cmd, label, text]) =>
-          `<button type="button" class="editor-format-btn" data-editor-command="${cmd}" aria-label="${label}" title="${label}">${text}</button>`,
-      )
-      .join(
-        "",
-      )}</div><div id="editorFindBar" class="editor-find-bar" hidden><input id="editorFind" aria-label="Find text" placeholder="Find text"><input id="editorReplace" aria-label="Replace with" placeholder="Replace with"><button type="button" data-editor-command="next">Next</button><button type="button" data-editor-command="replace">Replace</button><button type="button" data-editor-command="replace-all">Replace all</button><span id="editorFindStatus" role="status"></span></div><div id="editorLinkBar" class="editor-find-bar" hidden><input id="editorLink" aria-label="Link URL" placeholder="https://…"><button type="button" data-editor-command="apply-link">Apply link</button></div><p id="editorFrontmatterHint" class="editor-frontmatter-hint" ${prefix ? "" : "hidden"}>YAML frontmatter is preserved. Use Source to edit policy settings.</p><div id="proseEditorHost" class="prose-editor-host ${plain ? "plain-text-editor" : ""}"></div><textarea id="editorSource" class="editor-source" aria-label="File content" spellcheck="false" hidden></textarea><div class="editor-save-bar"><span id="editorSaveStatus" role="status">No unsaved changes</span><span class="editor-save-hint">⌘/Ctrl S to save · dated revisions · concurrent edits checked</span><button type="button" class="pill-btn" data-editor-command="cancel">Cancel</button><button type="button" class="primary-pill" id="editorSave" data-editor-command="save" disabled>Save changes</button></div><div id="editorError" role="alert"></div></div>`,
+    `<div class="document-editor"><div class="editor-topline"><div class="editor-modes"` +
+      ` role="tablist" aria-label="Editor mode"><button type="button" role="tab" aria-selected="true"` +
+      ` data-editor-mode="rich">` +
+      `${plain ? "Text" : "Rich text"}` +
+      `</button><button type="button" role="tab" aria-selected="false"` +
+      ` data-editor-mode="source">Source</button></div><span id="editorWordCount"` +
+      ` class="editor-word-count"></span><button type="button" class="editor-tool"` +
+      ` data-editor-command="find" aria-label="Find and replace">Find / replace</button></div><div` +
+      ` class="editor-format-bar" role="toolbar" aria-label="Text formatting">` +
+      "".concat(
+        (plain
+          ? [
+              ["undo", "Undo", "↶"],
+              ["redo", "Redo", "↷"],
+            ]
+          : [
+              ["undo", "Undo", "↶"],
+              ["redo", "Redo", "↷"],
+              ["bold", "Bold", "<b>B</b>"],
+              ["italic", "Italic", "<i>I</i>"],
+              ["code", "Inline code", "&lt;/&gt;"],
+              ["h1", "Heading 1", "H1"],
+              ["h2", "Heading 2", "H2"],
+              ["paragraph", "Paragraph", "¶"],
+              ["bullet", "Bullet list", "• List"],
+              ["ordered", "Numbered list", "1. List"],
+              ["quote", "Block quote", "❞"],
+              ["link", "Insert link", "Link"],
+            ]
+        )
+          .map(
+            ([cmd, label, text]) =>
+              `<button type="button" class="editor-format-btn" data-editor-command="${cmd}" aria-label="${label}" title="${label}">${text}</button>`,
+          )
+          .join(""),
+      ) +
+      `</div><div id="editorFindBar" class="editor-find-bar" hidden><input id="editorFind"` +
+      ` aria-label="Find text" placeholder="Find text"><input id="editorReplace" aria-label="Replace` +
+      ` with" placeholder="Replace with"><button type="button"` +
+      ` data-editor-command="next">Next</button><button type="button"` +
+      ` data-editor-command="replace">Replace</button><button type="button"` +
+      ` data-editor-command="replace-all">Replace all</button><span id="editorFindStatus"` +
+      ` role="status"></span></div><div id="editorLinkBar" class="editor-find-bar" hidden><input` +
+      ` id="editorLink" aria-label="Link URL" placeholder="https://…"><button type="button"` +
+      ` data-editor-command="apply-link">Apply link</button></div><p id="editorFrontmatterHint"` +
+      ` class="editor-frontmatter-hint" ` +
+      `${prefix ? "" : "hidden"}` +
+      `>YAML frontmatter is preserved. Use Source to edit policy settings.</p><div` +
+      ` id="proseEditorHost" class="prose-editor-host ` +
+      `${plain ? "plain-text-editor" : ""}` +
+      `"></div><textarea id="editorSource" class="editor-source" aria-label="File content"` +
+      ` spellcheck="false" hidden></textarea><div class="editor-save-bar"><span id="editorSaveStatus"` +
+      ` role="status">No unsaved changes</span><span class="editor-save-hint">⌘/Ctrl S to save · dated` +
+      ` revisions · concurrent edits checked</span><button type="button" class="pill-btn"` +
+      ` data-editor-command="cancel">Cancel</button><button type="button" class="primary-pill"` +
+      ` id="editorSave" data-editor-command="save" disabled>Save changes</button></div><div` +
+      ` id="editorError" role="alert"></div></div>`,
   );
   const $ = (s) => document.querySelector(s),
     dialog = $("#modal"),
@@ -129,27 +146,13 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
   dialog.classList.add("editor-dialog");
   function content() {
     if (mode === "source") return $("#editorSource").value;
-    if (plain)
-      return view.state.doc.textBetween(
-        0,
-        view.state.doc.content.size,
-        "\n",
-        "\n",
-      );
+    if (plain) return view.state.doc.textBetween(0, view.state.doc.content.size, "\n", "\n");
     if (
       view.state.doc.eq(initialDoc) &&
-      prefix ===
-        (/^(---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$))/.exec(original)?.[0] || "")
+      prefix === (/^(---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$))/.exec(original)?.[0] || "")
     )
       return original;
-    return (
-      prefix +
-      serializeKeepingSource(
-        sourceBlocks,
-        view.state.doc,
-        defaultMarkdownSerializer,
-      )
-    );
+    return prefix + serializeKeepingSource(sourceBlocks, view.state.doc, defaultMarkdownSerializer);
   }
   function update() {
     dirty = content() !== original;
@@ -159,10 +162,8 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
       : dirty
         ? "Unsaved changes"
         : "No unsaved changes";
-    const text =
-      mode === "source" ? $("#editorSource").value : view.state.doc.textContent;
-    $("#editorWordCount").textContent =
-      (text.trim().match(/\S+/g) || []).length.toLocaleString() + " words";
+    const text = mode === "source" ? $("#editorSource").value : view.state.doc.textContent;
+    $("#editorWordCount").textContent = (text.trim().match(/\S+/g) || []).length.toLocaleString() + " words";
   }
   async function save() {
     if (saving || !dirty) return;
@@ -209,10 +210,7 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
       "Mod-b": toggleMark(schema.marks.strong),
       "Mod-i": toggleMark(schema.marks.em),
       "Mod-`": toggleMark(schema.marks.code),
-      Enter: chainCommands(
-        splitListItem(schema.nodes.list_item),
-        baseKeymap.Enter,
-      ),
+      Enter: chainCommands(splitListItem(schema.nodes.list_item), baseKeymap.Enter),
       Tab: sinkListItem(schema.nodes.list_item),
       "Shift-Tab": liftListItem(schema.nodes.list_item),
     });
@@ -222,17 +220,11 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
       inputRules({
         rules: [
           wrappingInputRule(/^\s*([-+*])\s$/, schema.nodes.bullet_list),
-          wrappingInputRule(
-            /^(\d+)\.\s$/,
-            schema.nodes.ordered_list,
-            (match) => ({ order: +match[1] }),
-          ),
+          wrappingInputRule(/^(\d+)\.\s$/, schema.nodes.ordered_list, (match) => ({ order: +match[1] })),
           wrappingInputRule(/^>\s$/, schema.nodes.blockquote),
-          textblockTypeInputRule(
-            /^(#{1,6})\s$/,
-            schema.nodes.heading,
-            (match) => ({ level: match[1].length }),
-          ),
+          textblockTypeInputRule(/^(#{1,6})\s$/, schema.nodes.heading, (match) => ({
+            level: match[1].length,
+          })),
         ],
       }),
     );
@@ -254,25 +246,15 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
     if (next === "source") $("#editorSource").value = content();
     else {
       const nextDoc = parse($("#editorSource").value);
-      view.dispatch(
-        view.state.tr.replaceWith(
-          0,
-          view.state.doc.content.size,
-          nextDoc.content,
-        ),
-      );
+      view.dispatch(view.state.tr.replaceWith(0, view.state.doc.content.size, nextDoc.content));
     }
     mode = next;
     $("#proseEditorHost").hidden = next === "source";
     $("#editorSource").hidden = next !== "source";
     root
       .querySelectorAll("[data-editor-mode]")
-      .forEach((b) =>
-        b.setAttribute("aria-selected", String(b.dataset.editorMode === next)),
-      );
-    root
-      .querySelectorAll(".editor-format-btn")
-      .forEach((b) => (b.disabled = next === "source"));
+      .forEach((b) => b.setAttribute("aria-selected", String(b.dataset.editorMode === next)));
+    root.querySelectorAll(".editor-format-btn").forEach((b) => (b.disabled = next === "source"));
     update();
     (next === "source" ? $("#editorSource") : view).focus();
   }
@@ -282,21 +264,13 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
     if (!query) return output;
     if (mode === "source") {
       const text = $("#editorSource").value.toLowerCase();
-      for (
-        let at = text.indexOf(query);
-        at >= 0;
-        at = text.indexOf(query, at + query.length)
-      )
+      for (let at = text.indexOf(query); at >= 0; at = text.indexOf(query, at + query.length))
         output.push({ from: at, to: at + query.length });
     } else
       view.state.doc.descendants((node, pos) => {
         if (!node.isText) return;
         const text = node.text.toLowerCase();
-        for (
-          let at = text.indexOf(query);
-          at >= 0;
-          at = text.indexOf(query, at + query.length)
-        )
+        for (let at = text.indexOf(query); at >= 0; at = text.indexOf(query, at + query.length))
           output.push({ from: pos + at, to: pos + at + query.length });
       });
     return output;
@@ -309,10 +283,7 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
     const all = matches();
     $("#editorFindStatus").textContent = all.length + " matches";
     if (!all.length) return;
-    const end =
-      mode === "source"
-        ? $("#editorSource").selectionEnd
-        : view.state.selection.to;
+    const end = mode === "source" ? $("#editorSource").selectionEnd : view.state.selection.to;
     const found = all.find((m) => m.from >= end) || all[0];
     if (mode === "source") {
       $("#editorSource").focus();
@@ -320,23 +291,15 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
     } else
       view.dispatch(
         view.state.tr
-          .setSelection(
-            TextSelection.create(view.state.doc, found.from, found.to),
-          )
+          .setSelection(TextSelection.create(view.state.doc, found.from, found.to))
           .scrollIntoView(),
       );
   }
   function replace(all) {
     let found = matches();
     if (!all) {
-      const from =
-        mode === "source"
-          ? $("#editorSource").selectionStart
-          : view.state.selection.from;
-      const to =
-        mode === "source"
-          ? $("#editorSource").selectionEnd
-          : view.state.selection.to;
+      const from = mode === "source" ? $("#editorSource").selectionStart : view.state.selection.from;
+      const to = mode === "source" ? $("#editorSource").selectionEnd : view.state.selection.to;
       found = found.filter((m) => m.from === from && m.to === to);
     }
     const replacement = $("#editorReplace").value;
@@ -347,8 +310,7 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
       update();
     } else {
       let tr = view.state.tr;
-      for (const m of found.reverse())
-        tr = tr.insertText(replacement, m.from, m.to);
+      for (const m of found.reverse()) tr = tr.insertText(replacement, m.from, m.to);
       view.dispatch(tr);
     }
     $("#editorFindStatus").textContent = found.length + " replaced";
@@ -375,8 +337,7 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
     }
     if (command === "find") return showFind();
     if (command === "next") return findNext();
-    if (command === "replace" || command === "replace-all")
-      return replace(command === "replace-all");
+    if (command === "replace" || command === "replace-all") return replace(command === "replace-all");
     if (command === "link") {
       $("#editorLinkBar").hidden = false;
       $("#editorLink").focus();
@@ -385,8 +346,7 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
     if (command === "apply-link") {
       const href = $("#editorLink").value.trim();
       if (!/^(https?:\/\/|mailto:|#)/i.test(href)) {
-        $("#editorError").textContent =
-          "Use an HTTPS/HTTP link, mailto address or page anchor.";
+        $("#editorError").textContent = "Use an HTTPS/HTTP link, mailto address or page anchor.";
         return;
       }
       toggleMark(schema.marks.link, { href })(view.state, view.dispatch);
@@ -429,10 +389,7 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
     if (!dirty) return;
     const button = e.target.closest("button,a");
     if (!button || root.contains(button)) return;
-    if (
-      (!dialog.contains(button) || button.dataset.action === "close-modal") &&
-      !discard()
-    ) {
+    if ((!dialog.contains(button) || button.dataset.action === "close-modal") && !discard()) {
       e.preventDefault();
       e.stopImmediatePropagation();
     }

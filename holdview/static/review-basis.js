@@ -50,7 +50,19 @@ export function reviewBasis({ review, content, esc, button }) {
       const date = source.captured
         ? "Captured " + source.captured.slice(0, 10)
         : source.report_date || "Date not recorded";
-      return `<li>${source.path.startsWith("research/") ? `<a href="${esc(source.path)}${source.whole ? "" : "#page=" + Math.min(...source.pages)}">${name}</a>` : name}<small>${esc(date)} · ${esc(source.captured ? "Prepared source note; section dates vary" : pages)}</small></li>`;
+      return (
+        `<li>` +
+        `${
+          source.path.startsWith("research/")
+            ? `<a href="${esc(source.path)}${source.whole ? "" : "#page=" + Math.min(...source.pages)}">${name}</a>`
+            : name
+        }` +
+        `<small>` +
+        `${esc(date)}` +
+        ` · ` +
+        `${esc(source.captured ? "Prepared source note; section dates vary" : pages)}` +
+        `</small></li>`
+      );
     })
     .join("");
   const webList = [...webSources.values()]
@@ -59,11 +71,38 @@ export function reviewBasis({ review, content, esc, button }) {
         `<li><a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a><small>${esc(url.hostname)}</small></li>`,
     )
     .join("");
-  return `<section class="review-basis" aria-label="Review basis">
-    <div class="review-basis-line"><strong>Based on</strong><span>${documentStatus}</span><span>${portfolioStatus}</span><span class="review-web-status">${webStatus}</span></div>
-    <details><summary>View sources</summary><div class="review-basis-sources markdown">
-      <section><h3>Documents provided to ${review.reused_from ? "updated reviewers and synthesis" : "reviewers"}</h3>${documentList ? `<ul>${documentList}</ul>` : `<p>${Array.isArray(review.attachments) ? "No original documents attached." : "The attached-document list was not recorded."}</p>`}</section>
-      <section><h3>Web sources cited (${webSources.size})</h3>${webList ? `<ul>${webList}</ul>` : "<p>No external web links cited in this review.</p>"}</section>
-    </div><p class="help">Attached documents were provided as context. Cited web pages are the sources linked in the review, not a complete search history or a guarantee that every claim was checked.</p>${web?.recorded_from ? `<p class="help">${esc(web.recorded_from)}</p>` : ""}${review.evidence ? button("Open saved portfolio context", "file", `data-path="${esc(review.evidence)}"`) : ""}</details>
-  </section>`;
+  return (
+    `<section class="review-basis" aria-label="Review basis">
+    <div` +
+    ` class="review-basis-line"><strong>Based on</strong><span>` +
+    `${documentStatus}` +
+    `</span><span>` +
+    `${portfolioStatus}` +
+    `</span><span class="review-web-status">` +
+    `${webStatus}` +
+    `</span></div>
+    <details><summary>View sources</summary><div class="review-basis-sources` +
+    ` markdown">
+      <section><h3>Documents provided to ` +
+    `${review.reused_from ? "updated reviewers and synthesis" : "reviewers"}` +
+    `</h3>` +
+    `${
+      documentList
+        ? `<ul>${documentList}</ul>`
+        : `<p>${Array.isArray(review.attachments) ? "No original documents attached." : "The attached-document list was not recorded."}</p>`
+    }` +
+    `</section>
+      <section><h3>Web sources cited (` +
+    `${webSources.size}` +
+    `)</h3>` +
+    `${webList ? `<ul>${webList}</ul>` : "<p>No external web links cited in this review.</p>"}` +
+    `</section>
+    </div><p class="help">Attached documents were provided as context. Cited web` +
+    ` pages are the sources linked in the review, not a complete search history or a guarantee that` +
+    ` every claim was checked.</p>` +
+    `${web?.recorded_from ? `<p class="help">${esc(web.recorded_from)}</p>` : ""}` +
+    `${review.evidence ? button("Open saved portfolio context", "file", `data-path="${esc(review.evidence)}"`) : ""}` +
+    `</details>
+  </section>`
+  );
 }

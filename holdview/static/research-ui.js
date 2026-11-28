@@ -15,7 +15,13 @@ export function setupResearchTools({
   function search() {
     modal(
       "Search",
-      `<div class="filter-pills" role="tablist" aria-label="Search scope"><button class="filter-pill active" id="searchWorkspace" role="tab" aria-selected="true">Workspace</button><button class="filter-pill" id="searchSymbols" role="tab" aria-selected="false">Symbols & companies</button></div><input id="searchInput" aria-label="Search" placeholder="Ticker, document title, or text inside your research…" style="width:100%;margin-top:14px"><p id="searchHint" class="help">Workspace search stays local. Enter an exact ticker to open its chart.</p><div id="searchResults"></div>`,
+      `<div class="filter-pills" role="tablist" aria-label="Search scope"><button class="filter-pill` +
+        ` active" id="searchWorkspace" role="tab" aria-selected="true">Workspace</button><button` +
+        ` class="filter-pill" id="searchSymbols" role="tab" aria-selected="false">Symbols &` +
+        ` companies</button></div><input id="searchInput" aria-label="Search" placeholder="Ticker,` +
+        ` document title, or text inside your research…" style="width:100%;margin-top:14px"><p` +
+        ` id="searchHint" class="help">Workspace search stays local. Enter an exact ticker to open its` +
+        ` chart.</p><div id="searchResults"></div>`,
     );
     let mode = "workspace",
       sequence = 0,
@@ -30,11 +36,16 @@ export function setupResearchTools({
       const symbol = query.toUpperCase(),
         exact = /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(symbol);
       if (mode === "workspace" && exact)
-        target.innerHTML = `<button class="search-chart-result" data-chart-ticker="${esc(symbol)}"><span class="ticker-pill">${esc(symbol)}</span><span><strong>Open chart</strong><small>Yahoo Finance · no API key</small></span><span>↵</span></button>`;
+        target.innerHTML =
+          `<button class="search-chart-result" data-chart-ticker="` +
+          `${esc(symbol)}` +
+          `"><span class="ticker-pill">` +
+          `${esc(symbol)}` +
+          `</span><span><strong>Open chart</strong><small>Yahoo Finance · no API` +
+          ` key</small></span><span>↵</span></button>`;
       try {
         const result = await api(
-          (mode === "workspace" ? "/api/search?q=" : "/api/symbols?q=") +
-            encodeURIComponent(query),
+          (mode === "workspace" ? "/api/search?q=" : "/api/symbols?q=") + encodeURIComponent(query),
         );
         if (seq !== sequence || !target.isConnected) return;
         for (const item of result.results) {
@@ -42,7 +53,14 @@ export function setupResearchTools({
           button.className = "triage-row search-hit";
           button.innerHTML =
             mode === "workspace"
-              ? `<div><strong>${esc(item.name)}${item.page ? " · p." + item.page : ""}</strong><small>${esc(item.snippet)}</small></div><span class="tree-tag">${esc(item.type)}</span>`
+              ? `<div><strong>` +
+                `${esc(item.name)}` +
+                `${item.page ? " · p." + item.page : ""}` +
+                `</strong><small>` +
+                `${esc(item.snippet)}` +
+                `</small></div><span class="tree-tag">` +
+                `${esc(item.type)}` +
+                `</span>`
               : `<div><strong>${esc(item.ticker)} · ${esc(item.name)}</strong><small>${esc(item.exchange)}</small></div>`;
           button.onclick = () => {
             $("#modal").close();
@@ -52,14 +70,10 @@ export function setupResearchTools({
           };
           target.append(button);
         }
-        if (!target.children.length)
-          target.textContent = "No matching results.";
+        if (!target.children.length) target.textContent = "No matching results.";
       } catch (e) {
         if (seq === sequence && target.isConnected)
-          target.insertAdjacentHTML(
-            "beforeend",
-            `<p class="help">${esc(e.message)}</p>`,
-          );
+          target.insertAdjacentHTML("beforeend", `<p class="help">${esc(e.message)}</p>`);
       }
     }
     function setMode(value) {
@@ -103,20 +117,50 @@ export function setupResearchTools({
   function events() {
     modal(
       "Event study",
-      `<h3>1. Describe the event</h3><form id="eventDiscovery"><div class="form-grid"><label class="form-field">Ticker<input name="ticker" value="${esc(state.ticker)}" required></label>${select("Research agent", "agent", agentOptions(), state.agent)}<div id="eventModel"></div><label class="form-field">Search since<input name="start" type="date" value="${new Date(Date.now() - 5 * 365 * 86400000).toISOString().slice(0, 10)}" required></label></div><label class="form-field">Describe the historical event<textarea name="question" rows="3" placeholder="For example: NVIDIA earnings with a guidance reduction"></textarea></label><div class="button-row"><button type="submit" class="primary-pill">Find past events</button><button type="button" class="pill-btn" id="addEventRow">Add date manually</button><button type="button" class="pill-btn" id="stopDiscovery" hidden>Stop research</button></div><p id="discoveryStatus" role="status" class="help">An agent proposes sourced dates. Confirm or edit them before calculating.</p></form><h3>2. Confirm the dates and sources</h3><form id="confirmEvents"><div class="table-wrap"><table><thead><tr><th>Use</th><th>Event</th><th>Timestamp with timezone</th><th>Original source</th></tr></thead><tbody id="eventCandidates"></tbody></table></div><p class="help">Before-market news uses that day's open; intraday/after-market news uses the next regular open. Missing history remains unavailable.</p><button type="submit" class="primary-pill">Confirm dates & calculate</button><h3>3. Results</h3><div id="eventResults"></div></form>`,
+      `<h3>1. Describe the event</h3><form id="eventDiscovery"><div class="form-grid"><label` +
+        ` class="form-field">Ticker<input name="ticker" value="` +
+        `${esc(state.ticker)}` +
+        `" required></label>` +
+        `${select("Research agent", "agent", agentOptions(), state.agent)}` +
+        `<div id="eventModel"></div><label class="form-field">Search since<input name="start"` +
+        ` type="date" value="` +
+        `${new Date(Date.now() - 5 * 365 * 86400000).toISOString().slice(0, 10)}` +
+        `" required></label></div><label class="form-field">Describe the historical event<textarea` +
+        ` name="question" rows="3" placeholder="For example: NVIDIA earnings with a guidance` +
+        ` reduction"></textarea></label><div class="button-row"><button type="submit"` +
+        ` class="primary-pill">Find past events</button><button type="button" class="pill-btn"` +
+        ` id="addEventRow">Add date manually</button><button type="button" class="pill-btn"` +
+        ` id="stopDiscovery" hidden>Stop research</button></div><p id="discoveryStatus" role="status"` +
+        ` class="help">An agent proposes sourced dates. Confirm or edit them before` +
+        ` calculating.</p></form><h3>2. Confirm the dates and sources</h3><form id="confirmEvents"><div` +
+        ` class="table-wrap"><table><thead><tr><th>Use</th><th>Event</th><th>Timestamp with` +
+        ` timezone</th><th>Original source</th></tr></thead><tbody` +
+        ` id="eventCandidates"></tbody></table></div><p class="help">Before-market news uses that day's` +
+        ` open; intraday/after-market news uses the next regular open. Missing history remains` +
+        ` unavailable.</p><button type="submit" class="primary-pill">Confirm dates &` +
+        ` calculate</button><h3>3. Results</h3><div id="eventResults"></div></form>`,
     );
     const picker = mountModelPicker($("#eventModel"), {
       api,
       agent: state.agent,
       label: "event research",
     });
-    $("#eventDiscovery").elements.agent.onchange = (e) =>
-      picker.setAgent(e.target.value);
+    $("#eventDiscovery").elements.agent.onchange = (e) => picker.setAgent(e.target.value);
     let jobId = "",
       busy = false;
     function add(event = {}) {
       const row = document.createElement("tr");
-      row.innerHTML = `<td><input type="checkbox" aria-label="Include event" checked></td><td><input name="title" aria-label="Event title" value="${esc(event.title || "")}"></td><td><input name="timestamp" aria-label="Event timestamp" placeholder="2025-01-15T08:00:00-05:00" value="${esc(event.timestamp || "")}" required></td><td><input name="source" aria-label="Event source" type="url" placeholder="https://company.com/original" value="${esc(event.source || "")}" required></td>`;
+      row.innerHTML =
+        `<td><input type="checkbox" aria-label="Include event" checked></td><td><input name="title"` +
+        ` aria-label="Event title" value="` +
+        `${esc(event.title || "")}` +
+        `"></td><td><input name="timestamp" aria-label="Event timestamp"` +
+        ` placeholder="2025-01-15T08:00:00-05:00" value="` +
+        `${esc(event.timestamp || "")}` +
+        `" required></td><td><input name="source" aria-label="Event source" type="url"` +
+        ` placeholder="https://company.com/original" value="` +
+        `${esc(event.source || "")}` +
+        `" required></td>`;
       $("#eventCandidates").append(row);
     }
     $("#addEventRow").onclick = () => add();
@@ -128,8 +172,7 @@ export function setupResearchTools({
       if (busy) return;
       const values = Object.fromEntries(new FormData(e.target));
       if (!values.question.trim()) {
-        $("#discoveryStatus").textContent =
-          "Describe the event to research, or add a sourced date manually.";
+        $("#discoveryStatus").textContent = "Describe the event to research, or add a sourced date manually.";
         return;
       }
       busy = true;
@@ -148,20 +191,16 @@ export function setupResearchTools({
         const result = await pollJob(job.id, (j) => {
           if ($("#discoveryStatus"))
             $("#discoveryStatus").textContent =
-              j.error ||
-              j.progress?.at(-1) ||
-              "Finding original sourced event timestamps…";
+              j.error || j.progress?.at(-1) || "Finding original sourced event timestamps…";
         });
         if (!$("#eventCandidates")) return;
-        if (result.status !== "completed")
-          throw Error(result.error || result.status);
+        if (result.status !== "completed") throw Error(result.error || result.status);
         $("#eventCandidates").replaceChildren();
         for (const event of result.events || []) add(event);
         $("#discoveryStatus").textContent =
           `${result.events.length} candidate dates. Review the timestamps and sources, then confirm.`;
       } catch (e) {
-        if ($("#discoveryStatus"))
-          $("#discoveryStatus").textContent = e.message;
+        if ($("#discoveryStatus")) $("#discoveryStatus").textContent = e.message;
       } finally {
         busy = false;
         if (button.isConnected) button.disabled = false;
@@ -172,17 +211,12 @@ export function setupResearchTools({
       e.preventDefault();
       const button = e.target.querySelector("[type=submit]"),
         target = $("#eventResults"),
-        ticker = $("#eventDiscovery")
-          .elements.ticker.value.trim()
-          .toUpperCase();
+        ticker = $("#eventDiscovery").elements.ticker.value.trim().toUpperCase();
       const events = [...$("#eventCandidates").rows]
         .filter((row) => row.querySelector("[type=checkbox]").checked)
         .map((row) =>
           Object.fromEntries(
-            ["title", "timestamp", "source"].map((name) => [
-              name,
-              row.querySelector(`[name=${name}]`).value,
-            ]),
+            ["title", "timestamp", "source"].map((name) => [name, row.querySelector(`[name=${name}]`).value]),
           ),
         );
       if (!events.length) {
@@ -197,18 +231,42 @@ export function setupResearchTools({
           use_cache: true,
         });
         const r = await api("/api/events", { ticker, events });
-        target.innerHTML = `<div class="callout">${esc(r.warning)} · ${r.total} events / ${r.independent_episodes} non-overlapping episodes</div><div class="table-wrap"><table><thead><tr><th>Symbol</th><th>Sessions</th><th>n</th><th>Median</th><th>Minimum</th><th>Maximum</th></tr></thead><tbody>${Object.entries(
-          r.summary,
-        )
-          .flatMap(([symbol, periods]) =>
-            Object.entries(periods).map(
-              ([days, stats]) =>
-                `<tr><td>${esc(symbol)}</td><td>${days}</td><td>${stats.n}</td>${["median", "min", "max"].map((k) => `<td>${stats[k] == null ? "Unavailable" : stats[k].toFixed(2) + "%"}</td>`).join("")}</tr>`,
-            ),
-          )
-          .join(
-            "",
-          )}</tbody></table></div>${Object.keys(loaded.errors || {}).length ? '<p class="help">Some refreshes failed; calculations used available cached history.</p>' : ""}`;
+        target.innerHTML =
+          `<div class="callout">` +
+          `${esc(r.warning)}` +
+          ` · ` +
+          `${r.total}` +
+          ` events / ` +
+          `${r.independent_episodes}` +
+          ` non-overlapping episodes</div><div` +
+          ` class="table-wrap"><table><thead><tr><th>Symbol</th><th>Sessions</th><th>n</th><th>Median</th>` +
+          `<th>Minimum</th><th>Maximum</th></tr></thead><tbody>` +
+          "".concat(
+            Object.entries(r.summary)
+              .flatMap(([symbol, periods]) =>
+                Object.entries(periods).map(
+                  ([days, stats]) =>
+                    `<tr><td>` +
+                    "".concat(esc(symbol)) +
+                    `</td><td>` +
+                    "".concat(days) +
+                    `</td><td>` +
+                    "".concat(stats.n) +
+                    `</td>` +
+                    "".concat(
+                      ["median", "min", "max"]
+                        .map(
+                          (k) => `<td>${stats[k] == null ? "Unavailable" : stats[k].toFixed(2) + "%"}</td>`,
+                        )
+                        .join(""),
+                    ) +
+                    `</tr>`,
+                ),
+              )
+              .join(""),
+          ) +
+          `</tbody></table></div>` +
+          `${Object.keys(loaded.errors || {}).length ? '<p class="help">Some refreshes failed; calculations used available cached history.</p>' : ""}`;
       } catch (e) {
         target.textContent = e.message;
       } finally {

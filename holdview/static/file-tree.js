@@ -1,38 +1,184 @@
-import {freshnessBadge} from './file-freshness.js';
+import { freshnessBadge } from "./file-freshness.js";
 
-export function fileTree({files,state,esc}) {
-  const row=(file,raw=false)=> {
-    const name=raw?file.name:file.title || file.name;
-    return `<div class="sidebar-file-row ${file.older?'is-older':''}"><button class="tree-file" data-file="${esc(file.path)}" ${!raw && file.role==="settings"?'data-settings-panel="true"':''} ${["policy","settings"].includes(file.role)?`aria-label="${esc(name)}"`:""} title="${esc(file.path)}"><span class="tree-file-name">${esc(name)}</span><span class="tree-tag">${file.type.toUpperCase()}</span></button>${freshnessBadge(file,esc)}<button type="button" class="sidebar-row-more" data-file-menu="${esc(file.path)}" aria-label="More actions for ${esc(name)}" aria-haspopup="menu" aria-expanded="false">…</button></div>`;
+export function fileTree({ files, state, esc }) {
+  const row = (file, raw = false) => {
+    const name = raw ? file.name : file.title || file.name;
+    return (
+      `<div class="sidebar-file-row ` +
+      `${file.older ? "is-older" : ""}` +
+      `"><button class="tree-file" data-file="` +
+      `${esc(file.path)}` +
+      `" ` +
+      `${!raw && file.role === "settings" ? 'data-settings-panel="true"' : ""}` +
+      ` ` +
+      `${["policy", "settings"].includes(file.role) ? `aria-label="${esc(name)}"` : ""}` +
+      ` title="` +
+      `${esc(file.path)}` +
+      `"><span class="tree-file-name">` +
+      `${esc(name)}` +
+      `</span><span class="tree-tag">` +
+      `${file.type.toUpperCase()}` +
+      `</span></button>` +
+      `${freshnessBadge(file, esc)}` +
+      `<button type="button" class="sidebar-row-more" data-file-menu="` +
+      `${esc(file.path)}` +
+      `" aria-label="More actions for ` +
+      `${esc(name)}` +
+      `" aria-haspopup="menu" aria-expanded="false">…</button></div>`
+    );
   };
-  const expanded=(key,fallback=false)=>state.expandedFileGroups?.has(key)?state.expandedFileGroups.get(key):fallback;
-  const group=(key,label,content,open=false,aria="")=>`<details data-tree-key="${esc(key)}" ${expanded(key,open)?'open':''}><summary ${aria?`aria-label="${esc(aria)}"`:""}>${label}</summary>${content}</details>`;
-  const list=rows=>{
-    const current=rows.filter(f=>!f.older),older=rows.filter(f=>f.older);
-    return current.map(f=>row(f)).join('')+(older.length?`<details class="older-files" data-tree-key="older:${esc(rows[0].group+':'+rows[0].tickers.join(','))}" ${expanded('older:'+rows[0].group+':'+rows[0].tickers.join(','),state.showOlder)?'open':''}><summary>Older (${older.length})</summary>${older.map(f=>row(f)).join('')}</details>`:'');
+  const expanded = (key, fallback = false) =>
+    state.expandedFileGroups?.has(key) ? state.expandedFileGroups.get(key) : fallback;
+  const group = (key, label, content, open = false, aria = "") =>
+    `<details data-tree-key="` +
+    `${esc(key)}` +
+    `" ` +
+    `${expanded(key, open) ? "open" : ""}` +
+    `><summary ` +
+    `${aria ? `aria-label="${esc(aria)}"` : ""}` +
+    `>` +
+    `${label}` +
+    `</summary>` +
+    `${content}` +
+    `</details>`;
+  const list = (rows) => {
+    const current = rows.filter((f) => !f.older),
+      older = rows.filter((f) => f.older);
+    return (
+      current.map((f) => row(f)).join("") +
+      (older.length
+        ? `<details class="older-files" data-tree-key="older:` +
+          `${esc(rows[0].group + ":" + rows[0].tickers.join(","))}` +
+          `" ` +
+          `${
+            expanded("older:" + rows[0].group + ":" + rows[0].tickers.join(","), state.showOlder)
+              ? "open"
+              : ""
+          }` +
+          `><summary>Older (` +
+          `${older.length}` +
+          `)</summary>` +
+          `${older.map((f) => row(f)).join("")}` +
+          `</details>`
+        : "")
+    );
   };
-  const controls=`<div class="sidebar-view-switch" role="group" aria-label="File explorer view">${[['role','By role'],['folders','Folders']].map(([key,label])=>`<button type="button" data-sidebar-mode="${key}" aria-pressed="${(state.sidebarMode || 'role')===key}">${label}</button>`).join('')}</div>`;
-  if(state.sidebarMode==='folders') {
-    const root={};
-    for(const file of files) {
-      const parts=file.path.split('/');let node=root;
-      for(const part of parts.slice(0,-1)) node=node[part] ??= {};
+  const controls = `<div class="sidebar-view-switch" role="group" aria-label="File explorer view">${[
+    ["role", "By role"],
+    ["folders", "Folders"],
+  ]
+    .map(
+      ([key, label]) =>
+        `<button type="button" data-sidebar-mode="${key}" aria-pressed="${(state.sidebarMode || "role") === key}">${label}</button>`,
+    )
+    .join("")}</div>`;
+  if (state.sidebarMode === "folders") {
+    const root = {};
+    for (const file of files) {
+      const parts = file.path.split("/");
+      let node = root;
+      for (const part of parts.slice(0, -1)) node = node[part] ??= {};
       (node.$files ??= []).push(file);
     }
-    function folders(node,path='') {
-      return Object.keys(node).filter(k=>k!=='$files').sort().map(name=>group('folder:'+path+name,esc(name),folders(node[name],path+name+'/'))).join('')+(node.$files || []).map(f=>row(f,true)).join('');
+    function folders(node, path = "") {
+      return (
+        Object.keys(node)
+          .filter((k) => k !== "$files")
+          .sort()
+          .map((name) => group("folder:" + path + name, esc(name), folders(node[name], path + name + "/")))
+          .join("") + (node.$files || []).map((f) => row(f, true)).join("")
+      );
     }
-    return controls+folders(root);
+    return controls + folders(root);
   }
-  const session=new Set(state.data.portfolio.session.selected),companies=new Map();
-  for(const f of files.filter(f=>f.group==='company')) {
-    const symbol=f.tickers[0];if(!companies.has(symbol))companies.set(symbol,[]);companies.get(symbol).push(f);
+  const session = new Set(state.data.portfolio.session.selected),
+    companies = new Map();
+  for (const f of files.filter((f) => f.group === "company")) {
+    const symbol = f.tickers[0];
+    if (!companies.has(symbol)) companies.set(symbol, []);
+    companies.get(symbol).push(f);
   }
-  const order={brief:0,review:1,brief_proposal:2,pdf:3,capture:4};
-  const companyRows=[...companies].sort(([a],[b])=>Number(session.has(b))-Number(session.has(a)) || a.localeCompare(b)).map(([symbol,rows])=>group('company:'+symbol,`<button class="tree-company-link" data-ticker="${esc(symbol)}" aria-label="Open ${esc(symbol)} workspace">${esc(symbol)}</button>`,list(rows.sort((a,b)=>(order[a.role]??8)-(order[b.role]??8) || b.sort_date.localeCompare(a.sort_date))),session.has(symbol),"Files for "+symbol)).join('');
-  const research=files.filter(f=>f.group==='research');
-  const subgroups=[['Runs',research.filter(f=>['overview','digest','weekly_batch'].includes(f.role))],['Investigations',research.filter(f=>['investigation','signal','brief_proposal'].includes(f.role))],['Notes',research.filter(f=>!['overview','digest','weekly_batch','investigation','signal','brief_proposal','pdf','capture'].includes(f.role))],['General PDFs',research.filter(f=>['pdf','capture'].includes(f.role))]];
-  const researchRows=subgroups.filter(([,rows])=>rows.length).map(([label,rows])=>group('research:'+label,`${label} <span class="tree-folder-count">${rows.length}</span>`,list(rows.sort((a,b)=>b.sort_date.localeCompare(a.sort_date))),['Notes','General PDFs'].includes(label))).join('');
-  const policy=files.filter(f=>f.group==='policy').sort((a,b)=>({policy:0,settings:2,playbook:1}[a.role])-({policy:0,settings:2,playbook:1}[b.role]) || a.title.localeCompare(b.title));
-  return controls+`<section class="tree-role-section" aria-label="Companies"><h3>Companies</h3>${companyRows || '<p class="tree-empty">No company documents yet.</p>'}</section><section class="tree-role-section" aria-label="Research & Notes"><h3>Research & Notes</h3>${researchRows || '<p class="tree-empty">Create a note or add research.</p>'}</section><section class="tree-role-section" aria-label="Policy & Setup"><h3>Policy & Setup</h3>${policy.map(f=>row(f)).join('')}</section>`+(state.showDataFiles?group('data','Workspace data',files.filter(f=>f.group==='data').map(f=>row(f,true)).join(''),true):'');
+  const order = { brief: 0, review: 1, brief_proposal: 2, pdf: 3, capture: 4 };
+  const companyRows = [...companies]
+    .sort(([a], [b]) => Number(session.has(b)) - Number(session.has(a)) || a.localeCompare(b))
+    .map(([symbol, rows]) =>
+      group(
+        "company:" + symbol,
+        `<button class="tree-company-link" data-ticker="${esc(symbol)}" aria-label="Open ${esc(symbol)} workspace">${esc(symbol)}</button>`,
+        list(
+          rows.sort(
+            (a, b) => (order[a.role] ?? 8) - (order[b.role] ?? 8) || b.sort_date.localeCompare(a.sort_date),
+          ),
+        ),
+        session.has(symbol),
+        "Files for " + symbol,
+      ),
+    )
+    .join("");
+  const research = files.filter((f) => f.group === "research");
+  const subgroups = [
+    ["Runs", research.filter((f) => ["overview", "digest", "weekly_batch"].includes(f.role))],
+    [
+      "Investigations",
+      research.filter((f) => ["investigation", "signal", "brief_proposal"].includes(f.role)),
+    ],
+    [
+      "Notes",
+      research.filter(
+        (f) =>
+          ![
+            "overview",
+            "digest",
+            "weekly_batch",
+            "investigation",
+            "signal",
+            "brief_proposal",
+            "pdf",
+            "capture",
+          ].includes(f.role),
+      ),
+    ],
+    ["General PDFs", research.filter((f) => ["pdf", "capture"].includes(f.role))],
+  ];
+  const researchRows = subgroups
+    .filter(([, rows]) => rows.length)
+    .map(([label, rows]) =>
+      group(
+        "research:" + label,
+        `${label} <span class="tree-folder-count">${rows.length}</span>`,
+        list(rows.sort((a, b) => b.sort_date.localeCompare(a.sort_date))),
+        ["Notes", "General PDFs"].includes(label),
+      ),
+    )
+    .join("");
+  const policy = files
+    .filter((f) => f.group === "policy")
+    .sort(
+      (a, b) =>
+        ({ policy: 0, settings: 2, playbook: 1 })[a.role] - { policy: 0, settings: 2, playbook: 1 }[b.role] ||
+        a.title.localeCompare(b.title),
+    );
+  return (
+    controls +
+    (`<section class="tree-role-section" aria-label="Companies"><h3>Companies</h3>` +
+      `${companyRows || '<p class="tree-empty">No company documents yet.</p>'}` +
+      `</section><section class="tree-role-section" aria-label="Research & Notes"><h3>Research &` +
+      ` Notes</h3>` +
+      `${researchRows || '<p class="tree-empty">Create a note or add research.</p>'}` +
+      `</section><section class="tree-role-section" aria-label="Policy & Setup"><h3>Policy &` +
+      ` Setup</h3>` +
+      `${policy.map((f) => row(f)).join("")}` +
+      `</section>`) +
+    (state.showDataFiles
+      ? group(
+          "data",
+          "Workspace data",
+          files
+            .filter((f) => f.group === "data")
+            .map((f) => row(f, true))
+            .join(""),
+          true,
+        )
+      : "")
+  );
 }
