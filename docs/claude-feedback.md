@@ -67,6 +67,8 @@ One glance per holding (and per watchlist ticker): how the price is behaving, wh
 | It can contradict the review. | Disagreements are stated in one line, never silently resolved. |
 
 ### Part A: Trend gauge (code only, exact)
+
+- [x] Shared Decimal indicator modules for SMA, RSI, Bollinger, MACD, ROC and trailing-high/drawdown. Split adjustment and weekly/monthly aggregation use Decimal. Tested rising, falling, flat, missing and split-adjusted series (161 backend/HTTP tests pass). Gauge UI and reading scorecard remain in progress.
 **Visual:** a semicircular dial, Weak ↔ Neutral ↔ Strong, in the app's calm style (not neon). Below it, four small labeled bars that explain the needle. There's an interval picker: 1m, 5m, 15m, 1H, 1D (default), 1W, 1M, with the last choice remembered per ticker.
 
 **Inputs (each normalized to −1…+1, equal weight unless the scorecard later justifies otherwise):**

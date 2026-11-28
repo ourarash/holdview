@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from .imports import parse_csv, SCHEMAS
 from .price_cache import active_base, active_rows, activate
 from .store import csv_text, digest, now
+from .portfolio import number
 
 
 def fetch_json(url, headers=None):
@@ -281,12 +282,12 @@ def refresh_filings(store, ticker):
 
 def adjusted_chart_rows(rows):
     """Normalize plotting bars without changing raw execution-price baselines."""
-    if not rows or not all(r.get("adjusted_close") and float(r["close"]) > 0 for r in rows):
+    if not rows or not all(r.get("adjusted_close") and number(r["close"]) > 0 for r in rows):
         return rows, False
     output = []
     for row in rows:
-        factor = float(row["adjusted_close"]) / float(row["close"])
-        output.append({**row, **{field: str(float(row[field]) * factor) for field in ("open", "high", "low", "close")}})
+        factor = number(row["adjusted_close"]) / number(row["close"])
+        output.append({**row, **{field: str(number(row[field]) * factor) for field in ("open", "high", "low", "close")}})
     return output, True
 
 
@@ -305,9 +306,9 @@ def prices_for_chart(store, ticker, source="", interval="1d"):
             day = date.fromisoformat(row["date"])
             key = (day - timedelta(days=day.weekday())).isoformat() if interval == "1wk" else row["date"][:7]
             groups.setdefault(key, []).append(row)
-        rows = [{"date": group[0]["date"], "open": group[0]["open"], "high": str(max(float(r["high"]) for r in group)),
-                 "low": str(min(float(r["low"]) for r in group)), "close": group[-1]["close"], "adjusted_close": group[-1]["adjusted_close"],
-                 "volume": str(sum(float(r["volume"]) for r in group)) if all(r["volume"] for r in group) else ""}
+        rows = [{"date": group[0]["date"], "open": group[0]["open"], "high": str(max(number(r["high"]) for r in group)),
+                 "low": str(min(number(r["low"]) for r in group)), "close": group[-1]["close"], "adjusted_close": group[-1]["adjusted_close"],
+                 "volume": str(sum(number(r["volume"]) for r in group)) if all(r["volume"] for r in group) else ""}
                 for group in groups.values()]
         note = "Candles aggregated from split/dividend-adjusted daily bars. First and current periods may contain a partial week/month."
     return {"rows": rows, "source": [{**m, "interval": interval} for m in metadata], "interval": interval,

@@ -18,47 +18,20 @@ def periods(values=None):
     return result
 
 
-def indicators(rows, settings=None):
+def indicator_parameters(settings=None):
     p = periods(settings)
-    closes = [float(row["close"]) for row in rows]
-    output = [dict(row) for row in rows]
-    def ema(values, period):
-        result = [None] * len(values)
-        if len(values) >= period:
-            result[period-1] = sum(values[:period])/period
-            for i in range(period, len(values)):
-                result[i] = values[i]*2/(period+1) + result[i-1]*(1-2/(period+1))
-        return result
-    for key in ("sma50", "sma200", "bb"):
-        period = p[key]
-        for i in range(period-1, len(rows)):
-            window = closes[i-period+1:i+1]
-            mean = sum(window)/period
-            if key == "bb":
-                sd = (sum((v-mean)**2 for v in window)/period)**.5
-                output[i].update(bb_upper=round(mean+p['bb_mult']*sd, 2), bb_lower=round(mean-p['bb_mult']*sd, 2))
-            else:
-                output[i][key] = round(mean, 2)
-    gain = loss = 0
-    for i in range(1, len(rows)):
-        delta = closes[i]-closes[i-1]
-        if i <= p["rsi"]:
-            gain += max(0, delta); loss += max(0, -delta)
-            if i == p["rsi"]:
-                gain /= p["rsi"]; loss /= p["rsi"]
-        else:
-            gain = (gain*(p["rsi"]-1)+max(0, delta))/p["rsi"]
-            loss = (loss*(p["rsi"]-1)+max(0, -delta))/p["rsi"]
-        if i >= p["rsi"]:
-            output[i]["rsi"] = round((50 if gain == 0 else 100) if loss == 0 else 100-100/(1+gain/loss), 2)
-    fast, slow = ema(closes, p["macd_fast"]), ema(closes, p["macd_slow"])
-    macd = [(i, fast[i]-slow[i]) for i in range(len(rows)) if fast[i] is not None and slow[i] is not None]
-    signals = ema([v for _, v in macd], p["macd_signal"])
-    for (i, value), signal in zip(macd, signals):
-        output[i]["macd"] = round(value, 2)
-        if signal is not None:
-            output[i].update(macd_signal=round(signal, 2), macd_hist=round(value-signal, 2))
-    return output
+    return {"sma": {"fast": p["sma50"], "slow": p["sma200"]},
+            "rsi": {"period": p["rsi"]}, "bollinger": {"period": p["bb"], "multiplier": p["bb_mult"]},
+            "macd": {"fast": p["macd_fast"], "slow": p["macd_slow"], "signal": p["macd_signal"]}}
+
+
+def indicators(rows, settings=None):
+    from decimal import Decimal
+    from .indicators import compute
+    computed = compute(rows, indicator_parameters(settings))
+    # Round only the presentation boundary; signal rules use the exact values.
+    return [{key: float(round(value, 2)) if isinstance(value, Decimal) else value
+             for key, value in row.items()} for row in computed]
 
 
 def chart_context(store, spec):
