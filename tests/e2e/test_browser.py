@@ -1260,3 +1260,33 @@ def test_evidence_cards_cap_visible_requests_and_explain_how_to_fetch(browser_pa
     expect(panel.locator('[data-request-id="'+ident+'"]')).to_have_count(0)
     page.reload()
     expect(panel.locator('[data-request-id="'+ident+'"]')).to_have_count(0)
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_downloads_inbox_previews_imports_and_requires_pdf_confirmation(browser_page,app,tmp_path):
+    from test_inbox import populated
+    _,folder=populated(app['store'],tmp_path)
+    app['api']('/api/inbox/settings',{'folder':str(folder)})
+    originals={p.name:p.read_bytes() for p in folder.iterdir()}
+    page=browser_page;page.reload()
+    page.get_by_role('region',name='Downloads inbox').get_by_role('button',name='Review & import').click()
+    modal=page.locator('#modal')
+    expect(modal).to_contain_text('6 positions · 7 lots')
+    expect(modal).to_contain_text('Superseded')
+    expect(modal).to_contain_text('Not recognized')
+    assert not app['api']('/api/state')['research']
+    page.get_by_role('button',name='Confirm & import selected files',exact=True).click()
+    expect(modal).to_be_visible()
+    expect(modal.locator('[name=inbox-file]:checked')).to_have_count(0)
+    assert len(app['api']('/api/state')['portfolio']['holdings'])==5
+    assert originals=={p.name:p.read_bytes() for p in folder.iterdir()}
+    page.get_by_role('button',name='Add as research',exact=True).click()
+    expect(modal).to_contain_text('I checked the ticker and date')
+    expect(page.locator('#inboxPdf [name=confirmed]')).not_to_be_checked()
+    page.locator('#inboxPdf [name=tickers]').fill('TEST-A')
+    page.locator('#inboxPdf [name=confirmed]').check()
+    page.get_by_role('button',name='Add this PDF as research',exact=True).click()
+    expect(modal).to_contain_text('Get fresh data')
+    reports=app['api']('/api/state')['research']
+    assert len(reports)==1 and reports[0]['tickers']=='TEST-A' and reports[0]['report_date']==''
+    assert originals=={p.name:p.read_bytes() for p in folder.iterdir()}

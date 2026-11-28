@@ -17,8 +17,18 @@ export function setupImportUI({
   function open() {
     modal(
       "Import broker exports or research",
-      `<div id="importDropZone" class="import-drop-zone"><strong>Drop your Merrill export pack or research PDFs</strong><p>Holdings, tax lots, quarterly activity and yearly realized gain/loss files. Merrill headers are recognized exactly; no column mapping.</p><label class="pill-btn">Choose files<input id="csvFile" aria-label="Broker CSVs or research PDFs" type="file" accept=".csv,.pdf" multiple></label></div><p class="help">Use the tabular Download/Export files. Account/Portfolio Summary is a free-form report and cannot be imported.</p><div id="importPreview" aria-live="polite"></div><button class="pill-btn" id="manualImport">Other CSV / manual mapping</button>`,
+      `<div class="button-row"><button class="pill-btn" data-action="fresh-data">Check Downloads inbox</button><span id="importInboxHint" class="help"></span></div><div id="importDropZone" class="import-drop-zone"><strong>Drop your Merrill export pack or research PDFs</strong><p>Holdings, tax lots, quarterly activity and yearly realized gain/loss files. Merrill headers are recognized exactly; no column mapping.</p><label class="pill-btn">Choose files<input id="csvFile" aria-label="Broker CSVs or research PDFs" type="file" accept=".csv,.pdf" multiple></label></div><p class="help">Use the tabular Download/Export files. Account/Portfolio Summary is a free-form report and cannot be imported.</p><div id="importPreview" aria-live="polite"></div><button class="pill-btn" id="manualImport">Other CSV / manual mapping</button>`,
     );
+    const inboxHint = $("#importInboxHint");
+    const checkInbox = async () => {
+      const result = await api("/api/inbox/scan", {});
+      if (inboxHint.isConnected) inboxHint.textContent = result.selected.length + " new recognized CSVs waiting";
+    };
+    checkInbox().catch(() => {});
+    const inboxTimer = setInterval(() => {
+      if (!inboxHint.isConnected || !$("#modal").open) return clearInterval(inboxTimer);
+      checkInbox().catch(() => {});
+    }, 30000);
     $("#manualImport").onclick = () => manualImportDialog();
     $("#csvFile").onchange = (e) => choose([...e.target.files]);
     const zone = $("#importDropZone");

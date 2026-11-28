@@ -10,7 +10,22 @@ from pypdf import PdfReader
 from .store import digest, markdown_record, now, uid
 
 
-def upload_pdf(store, name, data, report_date=""):
+def upload_pdf(store, name, data, report_date="", *, tickers=None, source_url="", captured=""):
+    import re
+    from datetime import date
+    from urllib.parse import urlparse
+    if report_date:
+        try:
+            date.fromisoformat(report_date)
+        except (ValueError, TypeError):
+            raise ValueError("this needs the report date as YYYY-MM-DD, or leave it unavailable") from None
+    symbols = [t.strip().upper() for t in str(tickers or "").split(",") if t.strip()]
+    if any(not re.fullmatch(r"[A-Z0-9.^-]{1,25}", t) for t in symbols):
+        raise ValueError("this needs comma-separated tickers from the PDF")
+    if source_url and (urlparse(source_url).scheme != "https" or not urlparse(source_url).hostname):
+        raise ValueError("this needs an original HTTPS source URL")
+    if captured:
+        date.fromisoformat(captured[:10])
     if not name.lower().endswith(".pdf") or not data.startswith(b"%PDF-"):
         raise ValueError("This needs an original PDF document")
     if len(data) > 30 * 1024 * 1024:
@@ -32,7 +47,7 @@ def upload_pdf(store, name, data, report_date=""):
         path = store.path(rel)
         with path.open("xb") as f:
             f.write(data)
-        row = {"path": rel, "name": filename, "hash": checksum, "pages": str(pages), "uploaded": now(), "report_date": report_date}
+        row = {"path": rel, "name": filename, "hash": checksum, "pages": str(pages), "uploaded": now(), "report_date": report_date, "tickers": ",".join(dict.fromkeys(symbols)), "source_url":source_url, "captured":captured}
         store.append("research/index.csv", row)
         return {**row, "duplicate": False}
 
@@ -75,7 +90,7 @@ def attach_context(store, attachments):
                 raise ValueError("This PDF page has no extractable text. OCR is needed before sending it to an agent.")
             report = next((r for r in store.rows('research/index.csv') if r['path'] == path), {})
             evidence.append({"path": path, "hash": checksum, "page": page_num, "selection": bool(selection),
-                             'report_date': report.get('report_date') or None, 'name': report.get('name') or target.name, "text": text})
+                             'report_date': report.get('report_date') or None, 'name': report.get('name') or target.name, 'captured':report.get('captured') or None, 'source_url':report.get('source_url') or None, 'tickers':report.get('tickers') or None, "text": text})
         elif target.suffix.lower() in {".md", ".txt", ".csv"}:
             from .web_sources import saved_web_sources
             source = next((s for s in saved_web_sources(store) if s['context'] == path), {})

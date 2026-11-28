@@ -25,6 +25,7 @@ from .search import search_workspace
 from .onboarding import setup_state, save_setup, session_state, save_sec_contact
 from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
+from .inbox import Inbox
 
 STATIC = Path(__file__).parent / "static"
 
@@ -37,6 +38,7 @@ class App:
         self.model_catalogs = {}
         self.search_cache = {}
         self.weekly = WeeklyReviews(store, self.jobs)
+        self.inbox = Inbox(store)
 
     def conversations(self, mode):
         """Latest saved turn in each conversation; transcripts remain Markdown."""
@@ -68,11 +70,22 @@ class App:
         return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
                 "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
-                'evidence_requests': requests_view(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store),
+                'inbox': self.inbox.scan(use_cache=True), 'evidence_requests': requests_view(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/inbox/scan':
+            return self.inbox.scan()
+        if route == '/api/inbox/settings':
+            return self.inbox.configure(data.get('folder',''))
+        if route == '/api/inbox/preview':
+            return self.inbox.preview(data.get('selected'))
+        if route == '/api/inbox/import':
+            result = self.inbox.import_selected(data.get('selected'))
+            return {**result, 'evidence_requests':requests_view(s)}
+        if route == '/api/inbox/pdf':
+            return self.inbox.import_pdf(data)
         if route == '/api/evidence/skip':
             return skip_request(s, data['id'])
         if route == '/api/evidence/reset':
@@ -112,7 +125,7 @@ class App:
                 content = base64.b64decode(data["data"], validate=True)
             except ValueError:
                 raise ValueError("Invalid PDF upload") from None
-            return upload_pdf(s, data["name"], content, data.get("report_date", ""))
+            return upload_pdf(s, data["name"], content, data.get("report_date", ""), tickers=data.get("tickers"), source_url=data.get("source_url", ""), captured=data.get("captured", ""))
         if route == "/api/files/save":
             return save_edit(s, data["path"], data["content"], data["hash"])
         if route == "/api/files/new":
@@ -343,7 +356,7 @@ def make_server(app, port=0, *, remote_only=False):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("Request must be an object")
-                if remote_only and (urlparse(self.path).path.startswith('/api/import') or urlparse(self.path).path in {"/api/research/upload", "/api/files/reveal"}):
+                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/files/reveal"}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
                 self.send(app.post(urlparse(self.path).path, data))
             except (ValueError, KeyError, TypeError) as exc:

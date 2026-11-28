@@ -14,6 +14,7 @@ import { reviewView } from "./review-ui.js";
 import { reviewerInspection } from "./reviewer-info.js";
 import { renderJobReviewers } from "./job-review.js";
 import { weeklyPanel, runRefresh } from "./weekly-ui.js";
+import { inboxBanner, setupInboxUI } from "./inbox-ui.js";
 import { evidencePanel, evidenceHelp } from "./evidence-ui.js";
 import { claimHelp } from "./claim-help.js";
 import { researchLibrary } from "./research-library.js";
@@ -251,6 +252,7 @@ function renderView() {
   const content = $("#mainContent");
   if (state.view === "home") {
     content.innerHTML =
+      inboxBanner({data:state.data, esc, button}) +
       evidencePanel({data:state.data, esc, button, money}) +
       `<div id="weeklyPanel">${weeklyPanel({ data: state.data, esc, button })}</div>` +
       sessionUI.card() +
@@ -1325,6 +1327,7 @@ document.addEventListener("click", async (e) => {
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
     if (await sessionUI.action(a, symbol)) return;
+    if (await inboxUI.action(a, t)) return;
     if (
       ![
         "close-modal",
@@ -1381,7 +1384,6 @@ document.addEventListener("click", async (e) => {
       finally { t.disabled = false; }
       return;
     }
-    if (a === "fresh-data") { importDialog(); return; }
     if (a === "research-mode") {
       state.researchMode = t.dataset.mode;
       renderView();
@@ -1618,6 +1620,7 @@ function openTickerChart(raw) {
   state.chartSource = "yahoo";
   navigate("ticker", ticker, "chart");
 }
+const inboxUI = setupInboxUI({state, api, esc, button, modal, field, formTask, refresh, toast, money});
 const importUI = setupImportUI({
   api,
   esc,

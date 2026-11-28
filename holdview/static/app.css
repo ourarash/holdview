@@ -3319,3 +3319,7 @@ dialog:has(#secContactForm) {
 .evidence-request p { font-size: 13px; line-height: 1.6; }
 .evidence-request .eyebrow { margin-right: 8px; }
 .evidence-panel h2 { font-size: 17px; }
+.inbox-banner { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.inbox-banner small { display:block; margin-top:5px; color:var(--text-muted); }
+.inbox-table td { max-width:240px; overflow-wrap:anywhere; }
+.inbox-table small { display:block; margin-top:4px; color:var(--text-muted); }

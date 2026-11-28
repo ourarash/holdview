@@ -15,3 +15,10 @@ def store(tmp_path):
 def demo(store):
     seed_demo(store)
     return store
+
+
+@pytest.fixture(autouse=True)
+def isolated_downloads(tmp_path, monkeypatch):
+    folder=tmp_path/'Downloads'
+    folder.mkdir(exist_ok=True)
+    monkeypatch.setenv('HOLDVIEW_INBOX', str(folder))

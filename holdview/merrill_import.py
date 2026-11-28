@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 import json
+import re
 
 from . import merrill
 from .store import csv_text, digest, now, uid
@@ -25,7 +26,10 @@ def prepare(store, files, activity_accounts=None):
         if checksum in imported or any(p['hash'] == checksum for p in parsed):
             duplicates += 1
             continue
-        parsed.append({**pack, 'raw': raw, 'hash': checksum, 'name': file.get('name', 'Merrill export.csv')})
+        archive = file.get('archive_name', '')
+        if archive and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.()-]{0,159}\.csv', archive):
+            raise ValueError('this needs a clean CSV archive filename')
+        parsed.append({**pack, 'archive_name':archive, 'raw': raw, 'hash': checksum, 'name': file.get('name', 'Merrill export.csv')})
     snap = store.snapshot()
     positions, lots = list(snap['positions']), list(snap['lots'])
     accounts = {(a['broker'], a['account']): dict(a) for a in store.rows('accounts.csv')}
@@ -107,8 +111,8 @@ def prepare(store, files, activity_accounts=None):
             acct['transactions_from'], acct['transactions_through'] = min(r[0] for r in ranges), max(r[1] for r in ranges)
             latest = ranges[0][1]
             for start, end in ranges[1:]:
-                if (date.fromisoformat(start)-date.fromisoformat(latest)).days > 93:
-                    warnings.append('Activity coverage needs a missing statement period between '+latest+' and '+start)
+                if (date.fromisoformat(start)-date.fromisoformat(latest)).days > 1:
+                    warnings.append('Activity coverage needs an export for the missing period between '+latest+' and '+start)
                 latest = max(latest, end)
     groups = {r['identical_group'] for r in transactions.values() if r.get('identical_group')}
     summary = {'positions': len(positions), 'lots': len(lots), 'activity_rows': len(transactions), 'realized_lots': len(realized),
@@ -124,7 +128,7 @@ def prepare(store, files, activity_accounts=None):
 def preview(store, files, activity_accounts=None):
     result = prepare(store, files, activity_accounts)
     return {'summary': result['summary'], 'files': [{'name': p['name'], 'kind': p['kind'], 'rows': len(p['rows']), 'as_of': p['as_of']} for p in result['parsed']],
-            'accounts': [{'account': a['account'], 'label': a['nickname'], 'account_type': a['account_type'], 'as_of': a['as_of']} for a in result['accounts']],
+            'accounts': [{'account': a['account'], 'label': a['nickname'], 'account_type': a['account_type'], 'as_of': a['as_of'], 'transactions_from':a.get('transactions_from',''), 'transactions_through':a.get('transactions_through',''), 'lots_as_of':a.get('lots_as_of','')} for a in result['accounts']],
             'positions': [{k: r.get(k, '') for k in ('ticker', 'description', 'asset_type', 'registration', 'shares', 'market_value', 'cost_basis', 'active_ticker')} for r in result['positions']]}
 
 
@@ -137,7 +141,7 @@ def import_pack(store, files, activity_accounts=None):
         ident = uid()
         base = 'snapshots/' + ident
         for pack in result['parsed']:
-            target = store.path('exports/'+pack['hash']+'.csv')
+            target = store.path('exports/'+(pack.get('archive_name') or pack['hash']+'.csv'))
             if target.exists() and target.read_bytes() != pack['raw']:
                 raise ValueError('this needs the unchanged original export; stored content differs')
         def normalized(rows, fields):
@@ -153,7 +157,7 @@ def import_pack(store, files, activity_accounts=None):
         store.put_rows('accounts.csv', accounts, ACCOUNT_FIELDS)
         store.put_rows('activity-coverage.csv', result['coverage'], ['broker','account','start','end','source_hash'])
         for pack in result['parsed']:
-            target = store.path('exports/'+pack['hash']+'.csv')
+            target = store.path('exports/'+(pack.get('archive_name') or pack['hash']+'.csv'))
             if not target.exists():
                 with target.open('xb') as f:
                     f.write(pack['raw'])
