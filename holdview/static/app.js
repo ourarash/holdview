@@ -10,6 +10,7 @@ import { workspaceViews } from "./workspace-views.js";
 import { setupFilesUI } from "./files-ui.js";
 import { reviewView } from "./review-ui.js";
 import { renderJobReviewers } from "./job-review.js";
+import { claimHelp } from "./claim-help.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) =>
@@ -1303,7 +1304,10 @@ document.addEventListener("click", async (e) => {
       $("#modal").open
     )
       $("#modal").close();
-    if (a === "sidebar") {
+    if (a === "claim-help") {
+      const help = claimHelp(t.dataset.claim, esc);
+      if (help) modal(help.title, help.body);
+    } else if (a === "sidebar") {
       if (innerWidth < 760) $("#appShell").classList.toggle("sidebar-open");
       else $("#appShell").classList.toggle("sidebar-closed");
     } else if (a === "dock") $("#appShell").classList.toggle("dock-closed");

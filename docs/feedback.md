@@ -361,3 +361,14 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
 - Validation: 98 backend/HTTP and 33 Chromium tests passed, including all four
   web-status cases and a mobile source list. The real ORCL review displays four
   attached documents and web research used.
+
+### Explain claim badges
+- [x] Fact, Analyst opinion and Inference badges have brief hover descriptions
+  and an info icon. Clicking or using the keyboard opens a plain-English
+  explanation, a clearly hypothetical example and advice on reading the label.
+- [x] Explain that a source claim is not automatically independently verified,
+  an analyst's estimate is not a guaranteed outcome, and an inference is the
+  reviewer's conclusion rather than a fact established by its source figures.
+- Validation: 98 backend/HTTP and 34 Chromium tests passed. Browser coverage
+  exercises all three explanations, keyboard open/Escape close and mobile use.
+  The Inference explanation was also checked in the real ORCL review.

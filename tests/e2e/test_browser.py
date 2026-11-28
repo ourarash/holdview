@@ -878,6 +878,38 @@ def test_review_is_scannable_without_losing_evidence_or_reviewer_detail(browser_
     assert next(r for r in store.records('reviews') if r['path']==path)['body']==body
 
 
+def test_claim_badges_explain_their_meaning_and_examples_with_keyboard_and_touch(browser_page,app):
+    from holdview.store import markdown_record,now
+    page=browser_page
+    body='## Decision summary\n\n[Fact] A reported result. [Analyst opinion] An estimated value. [Inference] A conclusion from the evidence.'
+    app['store'].write('reviews/review-NVDA-help.md',markdown_record({'kind':'review','ticker':'NVDA','created':now()},body))
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    page.reload()
+    for label,example,explanation in [
+        ('Fact','The company reported $100 million in revenue last quarter.','This label alone does not mean it was independently verified.'),
+        ('Analyst opinion','A broker’s analyst estimates that the shares are worth $50.','It depends on the analyst’s assumptions.'),
+        ('Inference','Spending is rising faster than cash receipts, so the company may need more financing.','the reviewer makes the connection.'),
+    ]:
+        badge=page.get_by_role('button',name='Explain '+label,exact=True)
+        expect(badge).to_have_attribute('title',re.compile('Click for an example'))
+        badge.focus()
+        badge.press('Enter')
+        dialog=page.get_by_role('dialog')
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_role('heading',name=label+': what it means',exact=True)).to_be_visible()
+        expect(dialog).to_contain_text(explanation)
+        expect(dialog.get_by_role('heading',name='Hypothetical example',exact=True)).to_be_visible()
+        expect(dialog).to_contain_text(example)
+        page.keyboard.press('Escape')
+        expect(dialog).to_be_hidden()
+    page.set_viewport_size({'width':390,'height':844})
+    page.get_by_role('button',name='Explain Inference',exact=True).click()
+    expect(page.get_by_role('dialog')).to_be_visible()
+    assert page.get_by_role('dialog').evaluate('(el) => el.scrollWidth <= el.clientWidth')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    expect(page.locator('.review-takeaway')).to_be_visible()
+
+
 @pytest.mark.parametrize('web,status',[
     ({'allowed':True,'used':True},'Web research used'),
     ({'allowed':False,'used':False},'Web research off'),

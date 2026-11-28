@@ -2499,13 +2499,61 @@ th {
   margin-top: 16px;
 }
 .claim-pill {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   vertical-align: 1px;
-  padding: 1px 6px;
+  padding: 2px 7px;
+  min-height: 24px;
+  border: 0;
   border-radius: 4px;
   font: 500 10px/1.6 var(--font-ui);
   background: var(--surface-muted);
   color: var(--text-soft);
+}
+.claim-pill svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  opacity: 0.7;
+}
+.claim-pill:hover {
+  filter: brightness(1.12);
+}
+.claim-pill:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.claim-help {
+  max-width: 66ch;
+  color: var(--text-soft);
+  font: 14px/1.65 var(--font-ui);
+}
+.claim-help-definition {
+  color: var(--text-main);
+}
+.claim-help-example {
+  background: var(--surface-note);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 18px;
+  margin: 20px 0;
+}
+.claim-help-example h3 {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin: 0 0 10px;
+}
+.claim-help-example blockquote {
+  margin: 0 0 12px;
+  padding-left: 12px;
+  border-left: 2px solid var(--primary);
+  color: var(--text-main);
+}
+.claim-help-example p {
+  margin-bottom: 0;
 }
 .claim-fact {
   background: var(--surface-info);
