@@ -1347,3 +1347,33 @@ def test_brief_explains_the_result_and_remembers_its_own_choices(browser_page,ap
     expect(page.locator('#workflowDefaultsSummary')).to_contain_text('test-quick · low')
     expect(page.locator('#workflowForm [name=web]')).not_to_be_checked()
     assert app['api']('/api/state')['review_defaults']['web'] is False
+
+
+def test_overview_uses_saved_fact_columns_and_one_actionable_sector_notice(browser_page,app):
+    from holdview.store import markdown_record,now
+    snapshot=app['store'].snapshot()['id']
+    facts={}
+    ranked=[]
+    for ticker in ['NVDA','MSFT']:
+        row=[]
+        for field,value,display in [('weight_total','1.23','1.23'),('gain','-123.45','-123.45'),('missing_data','sector','sector')]:
+            fact={'ticker':ticker,'field':field,'value':value,'display':display,'label':'Raw internal label'}
+            facts[ticker+':'+field]=fact;row.append(fact)
+        ranked.append({'ticker':ticker,'facts':row,'reason_tags':['missing_data','unrealized_loss']})
+    app['store'].write('reviews/overview-layout.md',markdown_record({'kind':'overview','created':now(),'snapshot':snapshot,'facts':facts,'ranked':ranked},'Synthetic overview'))
+    page=browser_page
+    source_state=app['api']('/api/state')
+    source_state['setup']['sec_ready']=False
+    page.route('**/api/state',lambda route:route.fulfill(json=source_state))
+    page.reload()
+    table=page.locator('.overview-table')
+    expect(table).to_be_visible()
+    expect(table.locator('th')).to_contain_text(['Holding','% of portfolio','Unrealized gain / loss','Why review'])
+    expect(table).to_contain_text('1.23%')
+    expect(table).to_contain_text('−$123.45')
+    expect(table).not_to_contain_text('Unavailable data: sector')
+    expect(page.locator('.overview-gaps')).to_contain_text('Sector unknown · 2 holdings')
+    before=app['api']('/api/state')['portfolio']['session']
+    page.locator('.overview-gaps').get_by_role('button',name='Fetch SEC sectors',exact=True).click()
+    expect(page.locator('#modal')).to_contain_text('contact email')
+    assert app['api']('/api/state')['portfolio']['session']==before

@@ -2,7 +2,7 @@
 
 Nov 28, 2026 · Consolidated from code review, real Merrill Edge data imports, and live browser walkthroughs of `http://localhost:8788` (most recently `#view=ticker&ticker=ORCL&tab=review`, `Home`, `Portfolio`, `Research`, `+ Start`, and `Agents` dock).
 
-All **127 backend/HTTP tests** and **48 Chromium E2E tests** pass (`0` JS runtime errors in live browser inspection). Completed items are summarized at the bottom so agents know what is already shipped and do not rebuild or regress it.
+All **127 backend/HTTP tests** and **49 Chromium E2E tests** pass (`0` JS runtime errors in live browser inspection). Completed items are summarized at the bottom so agents know what is already shipped and do not rebuild or regress it.
 
 ---
 
@@ -127,9 +127,9 @@ weekly workflow and test results stand, but these details remain open:
 - [x] **Item 4 — Brief defaults:** Brief agent/model/effort/web choices now persist
   separately from review defaults. The empty Brief tab and setup window explain
   the research note, source choices, start step, saved result and later edits.
-- [ ] **Item 7 — Overview presentation:** Labels are shortened and the overview is
-  collapsible, but its facts remain joined plain text; repeated sector warnings
-  have not become the requested compact pills/columns with a direct action.
+- [x] **Item 7 — Overview presentation:** Saved facts are now aligned in holding,
+  weight and gain/loss columns with concise reason pills. Repeated missing sector
+  warnings become one notice with Fetch SEC sectors. Values stay frozen to the run.
 - [ ] **Item 8 — Evidence ranking:** Ranking uses position size, losses, cap
   proximity and lot timing. It does not yet incorporate reviewer disagreement or
   an explicitly assessed close call.
@@ -185,3 +185,5 @@ CSV recipes are separate from the implementation gaps above.
 - Guided downloads shipped: verified Merrill export/Stock Story page allowlists, editable local playbooks, a live receipt checklist and scoped Copy instructions for Claude. New sites default to inbox-only. Guidance never logs in or clicks Download. Original dates and unavailable figures stay explicit; shared account exports are grouped on Home. Agent suggestions are committed only with a successfully saved run. Validation: 126 backend/HTTP and 47 Chromium tests, including timed inbox arrival; real-workspace checks found no console errors and confirmed the 1100px balance layout with Agents open. The local server has been restarted with the updates. The next genuine broker snapshot supplies the first comparison; no synthetic baseline was inserted.
 
 - Brief follow-up: independent remembered defaults survive reload/restart; changing a model updates the visible summary. Create brief opens setup without starting a job; Start brief writes the editable saved research note. Verified by 127 backend/HTTP and 48 Chromium tests.
+
+- Overview follow-up: compact columns and actionable gap pills use saved verified figures, not today’s values. One shared sector notice replaces repeated warnings. Selection controls remain independent of data-fetch actions. Verified by 127 backend/HTTP and 49 Chromium tests.

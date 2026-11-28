@@ -3326,3 +3326,10 @@ dialog:has(#secContactForm) {
 .guided-downloads { margin:20px 0; padding:16px; border:1px solid var(--border); border-radius:10px; }
 .guided-downloads .triage-row { font-size:13px; gap:12px; }
 .guided-downloads textarea { width:100%; font-size:12px; margin-top:10px; }
+.overview-gaps, .overview-choice, .overview-reasons { display:flex; gap:8px; align-items:center; }
+.overview-gaps { flex-wrap:wrap; margin:12px 0; }
+.overview-choice { cursor:pointer; }
+.overview-reasons { flex-wrap:wrap; }
+.overview-reasons .pill-btn { font-size:11px; padding:4px 8px; }
+.overview-table { min-width:600px; }
+.overview-table td { vertical-align:middle; }
