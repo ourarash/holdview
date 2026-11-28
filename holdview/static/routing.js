@@ -55,6 +55,9 @@ export function setupRouting({
           ["home", "portfolio", "research", "journal"].includes(route.view)
             ? route.view
             : "home",
+          '',
+          route.view === 'research' ? (['sources','reviews','briefs','digests','investigations'].includes(route.tab) ? route.tab : 'sources') :
+            route.view === 'journal' ? (route.tab === 'scorecard' ? 'scorecard' : 'entries') : undefined,
         );
       history.replaceState(null, "", hash);
       last = hash;

@@ -3336,3 +3336,12 @@ dialog:has(#secContactForm) {
 .source-requests { margin:16px 0; padding:12px; border:1px solid var(--border); border-radius:8px; }
 .source-requests label { display:flex; gap:10px; align-items:flex-start; margin:12px 0; }
 .source-requests small { display:block; color:var(--text-muted); margin-top:4px; }
+
+/* Research selection belongs to the card; the document button stays a separate target. */
+.research-pdf-row.file-card { display:flex; align-items:flex-start; gap:12px; }
+.research-pdf-row > input { flex-shrink:0; margin-top:5px; }
+.pdf-card-content { flex:1; min-width:0; padding:0; border:0; background:none; text-align:left; }
+.pdf-card-content strong { display:block; overflow-wrap:normal; word-break:normal; }
+.pdf-card-content small { display:block; margin-top:5px; color:var(--text-muted); }
+.scorecard-methodology { margin:4px 0 20px; }
+.scorecard-methodology summary { color:var(--text-muted); cursor:pointer; }

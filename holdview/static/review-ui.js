@@ -102,6 +102,13 @@ export function reviewView({
     }
     node.replaceWith(fragment);
   }
+  // Old footnotes may sit directly after punctuation, including across text nodes.
+  for (const link of documentBody.querySelectorAll('a')) {
+    if (link.textContent !== 'Saved facts') continue;
+    const previous = link.previousSibling;
+    if (previous?.textContent && /[^\s([{]$/.test(previous.textContent))
+      link.before(document.createTextNode(' '));
+  }
   for (const item of documentBody.querySelectorAll("li")) {
     const pill = [...item.querySelectorAll(".claim-pill")].find(
       (p) => p.closest("li") === item,

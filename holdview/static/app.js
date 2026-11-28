@@ -232,7 +232,10 @@ async function refresh(render = true) {
 function renderFiles() {
   filesUI.render();
 }
-function navigate(view, ticker = "", tab = "review", reviewPath = "") {
+function navigate(view, ticker = "", tab, reviewPath = "") {
+  if (view === 'research') tab = state.researchMode = ['sources','reviews','briefs','digests','investigations'].includes(tab) ? tab : state.researchMode || 'sources';
+  else if (view === 'journal') tab = state.journalMode = ['entries','scorecard'].includes(tab) ? tab : state.journalMode || 'entries';
+  else tab = view === 'ticker' ? tab || 'review' : '';
   if (state.view === "pdf" && view !== "pdf") state.selection = null;
   state.view = view;
   state.ticker = view === "ticker" ? ticker : "";
@@ -1390,8 +1393,7 @@ document.addEventListener("click", async (e) => {
       return;
     }
     if (a === "research-mode") {
-      state.researchMode = t.dataset.mode;
-      renderView();
+      navigate('research', '', t.dataset.mode);
       return;
     }
     if (a === "status-help") {
@@ -1592,8 +1594,7 @@ document.addEventListener("click", async (e) => {
       }
     } else if (a === "events") eventsDialog();
     else if (a === "scorecard" || a === "journal-mode") {
-      state.journalMode = t.dataset.mode || "scorecard";
-      navigate("journal");
+      navigate('journal', '', t.dataset.mode || 'scorecard');
     } else if (a === "what-if") whatIfDialog();
     else if (a === "calendar") calendarDialog(symbol);
   } catch (err) {

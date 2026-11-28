@@ -26,6 +26,15 @@ export function reviewerIdentity(record, role) {
   };
 }
 
+export function reviewerSummary(record) {
+  const rows = ['bull','bear','risk'].map(role => {
+    const {agent,model} = reviewerIdentity(record,role);
+    return {role, agent, text: `${agent}${model === 'Not recorded' ? '' : ' · '+model}`};
+  }).filter(row => row.agent !== 'Not recorded');
+  if (!rows.length) return 'Reviewers not recorded';
+  return new Set(rows.map(row=>row.text)).size === 1 ? rows[0].text : rows.map(row=>`${row.role[0].toUpperCase()+row.role.slice(1)}: ${row.text}`).join(' / ');
+}
+
 export function reviewerInfo({ record, role, esc, button }) {
   const retained = record.retained_contexts?.[role];
   if (retained) record = {...record, ...retained, provenance:retained};
