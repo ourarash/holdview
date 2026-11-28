@@ -155,6 +155,7 @@ def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_so
     if include_rows:
         result['rows'] = copy.deepcopy(cache[cache_key][1])
     result['live_bars_excluded'] = len(all_rows)-len(rows)
+    result['catalog'] = catalog(choices['parameters'])
     latest = result['latest']
     result.update(ticker=ticker, interval=interval, source=metadata.get('source') or source or 'local',
                   price_source='' if canonical == 'legacy' else canonical,

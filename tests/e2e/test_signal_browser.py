@@ -71,3 +71,34 @@ def test_ask_about_signal_attaches_an_immutable_snapshot_to_group(browser_page, 
     frozen=json.JSONDecoder().raw_decode(body)[0]
     assert frozen['signals'][0]['capture_path']==attachment['path']
     assert frozen['signals'][0]['metrics']['rsi']
+
+
+def test_indicator_library_plots_exact_modules_without_changing_votes(browser_page, app):
+    page=browser_page
+    page.get_by_role('button', name='Portfolio', exact=True).click()
+    page.get_by_role('button', name='Open trend chart for NVDA', exact=True).click()
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    before=app['store'].path('signals/preferences.json').read_text()
+    page.locator('#ichimoku').check()
+    expect(page.get_by_label('Ichimoku cloud; projected by candle index, without invented future dates',exact=True)).to_be_visible()
+    page.get_by_role('button',name='Explain Ichimoku',exact=True).click()
+    expect(page.locator('#modalBody')).to_contain_text('Chikou')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.get_by_label('Indicator pane',exact=True).select_option('adx')
+    expect(page.locator('#studyStatus')).to_be_empty()
+    page.get_by_role('button',name='Explain selected pane',exact=True).click()
+    expect(page.locator('#modalBody')).to_contain_text('not confidence')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.locator('#vwap').check()
+    expect(page.locator('#studyStatus')).to_contain_text('needs intraday candles')
+    assert app['store'].path('signals/preferences.json').read_text()==before
+    # Turning on a gauge module is explicit and distinct from drawing it.
+    page.get_by_role('button',name='Signal settings',exact=True).click()
+    page.locator('#signalSettingsForm summary').filter(has_text='Indicators and periods').click()
+    page.locator('#signalSettingsForm input[value=atr]').check()
+    page.get_by_role('button',name='Save signal settings',exact=True).click()
+    expect(page.get_by_label('Trend gauge',exact=True)).to_be_visible()
+    page.locator('.signal-modules summary').click()
+    page.locator('.signal-modules').get_by_role('button',name='Average true range',exact=True).click()
+    expect(page.get_by_label('Indicator pane',exact=True)).to_have_value('atr')
+    expect(page.locator('#studyStatus')).to_be_empty()

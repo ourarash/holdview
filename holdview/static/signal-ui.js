@@ -181,6 +181,14 @@ export function signalPanel(signal, esc) {
     <button class="text-button" data-signal-ask="` +
     "".concat(esc(signal.ticker)) +
     `">Ask about this signal</button>
+    <details class="signal-modules"><summary>Plot an enabled indicator</summary>` +
+    Object.entries(signal.modules)
+      .map(
+        ([name, module]) =>
+          `<button class="filter-pill" data-signal-plot="${name}" data-symbol="${esc(signal.ticker)}">${esc(module.name)}</button>`,
+      )
+      .join("") +
+    `</details>
     <button class="text-button" data-signal-settings="` +
     "".concat(esc(signal.ticker)) +
     `">Signal settings</button>
@@ -208,17 +216,50 @@ export function setupSignalUI({
     const inputs = input ? s.inputs.filter((i) => i.key === input) : s.inputs;
     modal(
       `${ticker} · ${input ? input + " input" : "Trend breakdown"}`,
-      `<p>${esc(summary(s))}</p>
-      <div class="table-wrap"><table><thead><tr><th>Input</th><th>Score</th><th>Values and formula</th></tr></thead><tbody>
-      ${inputs
-        .map(
-          (
-            i,
-          ) => `<tr><td><button class="text-button" data-signal-plot="${i.key}" data-symbol="${esc(ticker)}">${esc(i.name)}</button></td>
-        <td>${esc(signed(i.score))}</td><td>${i.modules.map((n) => `<p>${esc(moduleInfo(s.modules[n]))}</p>`).join("")}</td></tr>`,
-        )
-        .join("")}
-      </tbody></table></div><p class="help">These are descriptive rules. They do not measure investment confidence.</p>`,
+      `<p>` +
+        "".concat(esc(summary(s))) +
+        `</p>
+      <div class="table-wrap"><table><thead><tr><th>Input</th><th>Score</th><th>Values and` +
+        ` formula</th></tr></thead><tbody>
+      ` +
+        "".concat(
+          inputs
+            .map(
+              (i) =>
+                `<tr><td><button class="text-button" data-signal-plot="` +
+                "".concat(i.key) +
+                `" data-symbol="` +
+                "".concat(esc(ticker)) +
+                `">` +
+                "".concat(esc(i.name)) +
+                `</button></td>
+        <td>` +
+                "".concat(esc(signed(i.score))) +
+                `</td><td>` +
+                "".concat(
+                  i.modules
+                    .map(
+                      (n) =>
+                        `<p><button class="text-button"
+          data-signal-plot="` +
+                        "".concat(n) +
+                        `" data-symbol="` +
+                        "".concat(esc(ticker)) +
+                        `">Plot ` +
+                        "".concat(esc(s.modules[n].name)) +
+                        `</button><br>` +
+                        "".concat(esc(moduleInfo(s.modules[n]))) +
+                        `</p>`,
+                    )
+                    .join(""),
+                ) +
+                `</td></tr>`,
+            )
+            .join(""),
+        ) +
+        `
+      </tbody></table></div><p class="help">These are descriptive rules. They do not measure` +
+        ` investment confidence.</p>`,
     );
   }
   async function trackRecord(ticker) {

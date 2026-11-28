@@ -66,7 +66,14 @@ export function chartToolbar({ source, interval, range, settings }) {
       ["none", "None"],
       ["rsi", `RSI ${p.rsi}`],
       ["macd", "MACD"],
+      ["stochastic", "Stochastic %K / %D"],
+      ["adx", "ADX / DMI"],
+      ["atr", "ATR"],
+      ["obv", "OBV"],
+      ["roc", "Rate of change"],
+      ["drawdown", "Drawdown %"],
     ])}` +
+    `<button type="button" class="signal-info" id="paneInfo" aria-label="Explain selected pane">i</button>` +
     `
     </div>
     <div class="chart-control-group chart-overlays" aria-label="Chart overlays">` +
@@ -76,10 +83,24 @@ export function chartToolbar({ source, interval, range, settings }) {
         ["sma200", `SMA ${p.sma200}`, "#c4a0ef"],
         ["bb", `Bollinger ${p.bb}`, "#8f9699"],
         ["high", "Trailing high", "#c7ac75"],
+        ["ichimoku", "Ichimoku", "#7dad98"],
+        ["vwap", "VWAP", "#cbb37c"],
+        ["sequential", "Sequential 9/13", "#cf817b"],
       ]
         .map(
           ([id, label, color]) =>
-            `<label class="indicator-chip" style="--swatch:${color}"><input type="checkbox" id="${id}"><i aria-hidden="true"></i>${label}</label>`,
+            `<span class="study-toggle"><label class="indicator-chip" style="--swatch:` +
+            "".concat(color) +
+            `"><input type="checkbox" id="` +
+            "".concat(id) +
+            `"><i aria-hidden="true"></i>` +
+            "".concat(label) +
+            `</label>
+            <button type="button" class="signal-info" data-study-info="` +
+            "".concat(id) +
+            `" aria-label="Explain ` +
+            "".concat(label) +
+            `">i</button></span>`,
         )
         .join(""),
     ) +

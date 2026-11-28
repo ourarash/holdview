@@ -1112,6 +1112,7 @@ const charts = setupCharts({
   showError,
   refresh,
   renderContexts,
+  modal,
 });
 const balances = balanceViews({ state, esc, money, percent, button });
 const reading = setupReadingControls({ state, balances, navigate, editFile, showError });

@@ -1,8 +1,9 @@
 import {actionPill} from "./action-ui.js";
 import { chartToolbar, isIntraday, candleLabel, chartRanges, defaultChartRange } from "./chart-toolbar.js";
 import { legacyPeriods, signalPanel, miniSignal } from "./signal-ui.js";
+import {extraOverlays, extraPanes, selectStudy, sequentialMarkers, cloudDrawing} from "./chart-studies.js";
 
-export function setupCharts({ state, api, esc, money, showError, refresh, renderContexts }) {
+export function setupCharts({ state, api, esc, money, showError, refresh, renderContexts, modal }) {
   const $ = (s) => document.querySelector(s),
     $$ = (s) => [...document.querySelectorAll(s)];
   const defaults = {
@@ -64,15 +65,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     stop();
     restoreTicker(state.ticker);
     if (state.signalPlot?.ticker === state.ticker) {
-      const key = state.signalPlot.key;
-      state.chartOverlays = {
-        ...state.chartOverlays,
-        sma50: key === "trend",
-        sma200: key === "trend",
-        bb: key === "stretch",
-        high: key === "drawdown",
-      };
-      state.chartIndicator = key === "momentum" ? "macd" : key === "stretch" ? "rsi" : "none";
+      selectStudy(state, state.signalPlot.key);
       state.signalPlot = null;
     }
     const ticker = state.ticker,
@@ -206,6 +199,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           : "",
       ) +
       `${chartToolbar({ source: sourceControl, interval, range: state.chartRange, settings: state })}` +
+      `<p id="studyStatus" class="help" aria-live="polite"></p>` +
       `<p class="chart-source-note">` +
       `${sourceControl === "yahoo" ? "Yahoo Finance · regular session · prices may be delayed. " : ""}` +
       `${metadata.fetched ? "Fetched " + esc(new Date(metadata.fetched).toLocaleString()) + ". " : ""}` +
@@ -236,12 +230,24 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     $("#clearComparison").hidden = !compare;
     $("#chartAuto").checked = !!state.chartAuto;
     $("#chartAuto").disabled = sourceControl === "local";
-    for (const id of ["sma50", "sma200", "bb", "high"])
+    for (const id of ["sma50", "sma200", "bb", "high", ...extraOverlays])
       $("#" + id).checked = state.chartOverlays?.[id] ?? id === "sma50";
     const rerender = () => {
       save();
       render(target).catch(showError);
     };
+    const studyInfo = key => {
+      const name = {sma50:"sma",sma200:"sma",bb:"bollinger",high:"drawdown"}[key] || key;
+      const spec = signal?.catalog?.[name];
+      if (!spec) return;
+      const raw = spec.fields.map(k=>`${k}: ${signal.latest[k] ?? "Unavailable"}`).join(" · ");
+      modal(spec.name, `<p>${esc(spec.explanation)}</p><p>${esc(spec.formula)}</p>
+        <p class="help">Minimum history: ${spec.minimum_history} candles. Parameters: ${esc(JSON.stringify(spec.parameters))}.</p>
+        <p>${esc(raw)}</p><p class="help">Closed candle ${esc(signal.bar_time || "unavailable")}; ${esc(signal.source)}.
+        Chart visibility does not change gauge votes. Enable gauge modules in Signal settings.</p>`);
+    };
+    $$('[data-study-info]').forEach(el=>el.onclick=()=>studyInfo(el.dataset.studyInfo));
+    $('#paneInfo').onclick=()=>studyInfo(state.chartIndicator);
     $("[name=priceSource]").onchange = (e) => {
       state.chartSource = e.target.value;
       if (state.chartSource !== "yahoo" && intraday) {
@@ -362,6 +368,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         "roc_long",
         "trailing_high",
         "drawdown_pct",
+        ...new Set(Object.values(signal?.catalog || {}).flatMap(s=>s.fields)),
       ].map((key) => [key, values(key)]),
     );
     const seriesMaps = Object.fromEntries(
@@ -436,9 +443,16 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       if (state.chart) state.chart.remove();
       const mount = $("#chartMount");
       if (!mount) return;
+      mount.replaceChildren();
       const pane = state.chartIndicator || "none",
         height = pane === "none" ? 450 : 560;
       mount.style.height = height + "px";
+      $('#paneInfo').hidden = pane === "none";
+      const selected = [pane,...extraOverlays.filter(id=>$('#'+id).checked)].filter(id=>id!=="none");
+      $('#studyStatus').textContent = selected.filter(id=>
+        !(signal?.catalog?.[id]?.fields || []).some(field=>values(field).length)
+      ).map(id=>id==='vwap' ? 'VWAP unavailable: this needs intraday candles from the session open with complete volume.'
+        : `${signal?.catalog?.[id]?.name || id}: this needs at least ${signal?.catalog?.[id]?.minimum_history || "more"} complete candles.`).join(' ');
       const css = getComputedStyle(document.documentElement),
         chart = LightweightCharts.createChart(mount, {
           width: mount.clientWidth,
@@ -598,6 +612,20 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           .setData(macd.signalLine);
         chart.addSeries(LightweightCharts.HistogramSeries, {}, 2).setData(macd.hist);
       }
+      for (const [field, label, color] of extraPanes[pane] || [])
+        chart.addSeries(LightweightCharts.LineSeries, {color, lineWidth:1, title:label}, 2).setData(values(field));
+      if ($("#vwap").checked)
+        chart.addSeries(LightweightCharts.LineSeries, {color:"#cbb37c",lineWidth:2,title:"Session VWAP",priceFormat:format})
+          .setData(values("vwap").map(v=>({...v,value:price(v.value)})));
+      let drawCloud = () => {};
+      if ($("#ichimoku").checked) {
+        for (const [field, color] of [["tenkan","#72a9c5"],["kijun","#cf817b"],["cloud_a","#7dad98"],["cloud_b","#cbb37c"],["chikou","#a598c7"]])
+          chart.addSeries(LightweightCharts.LineSeries, {color,lineWidth:1,title:field,priceFormat:format,lastValueVisible:false,priceLineVisible:false})
+            .setData(values(field).map(v=>({...v,value:price(v.value)})));
+        drawCloud = cloudDrawing({chart,mount,candles,rows:r.rows,timeOf,price,displacement:signal.params.parameters.ichimoku.displacement});
+        chart.timeScale().subscribeVisibleLogicalRangeChange(()=>requestAnimationFrame(drawCloud));
+        mount.onpointermove=()=>requestAnimationFrame(drawCloud);
+      }
       const holding = state.data.portfolio.holdings.find((h) => h.ticker === ticker);
       if (holding?.basis_complete && holding.shares)
         candles.createPriceLine({
@@ -618,6 +646,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           title: "Journal trigger",
         });
       const markers = [
+        ...($("#sequential").checked ? sequentialMarkers(r.rows,timeOf).map(m=>({...m,day:null})) : []),
         ...state.data.journal
           .filter((j) => j.ticker === ticker)
           .map((j) => ({
@@ -637,7 +666,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             shape: "square",
           })),
       ]
-        .map(({ day, ...marker }) => ({ ...marker, time: markerTime(day) }))
+        .map(({ day, ...marker }) => day === null ? marker : ({ ...marker, time: markerTime(day) }))
         .filter((m) => m.time != null)
         .sort((a, b) => (a.time > b.time ? 1 : a.time < b.time ? -1 : 0));
       if (markers.length) LightweightCharts.createSeriesMarkers(candles, markers);
@@ -660,7 +689,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       };
       show(r.rows.at(-1));
       chart.subscribeCrosshairMove((param) =>
-        show(r.rows.find((row) => timeOf(row) === param.time) || r.rows.at(-1)),
+        {show(r.rows.find((row) => timeOf(row) === param.time) || r.rows.at(-1)); requestAnimationFrame(drawCloud);},
       );
       const facts = [
         ["Last close", money(bars.at(-1).close, 2)],
@@ -707,8 +736,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         const bounds = chart.timeScale().getVisibleLogicalRange();
         chart.applyOptions({ width: mount.clientWidth });
         if (bounds) chart.timeScale().setVisibleLogicalRange(bounds);
+        requestAnimationFrame(drawCloud);
       });
       state.chartObserver.observe(mount);
+      requestAnimationFrame(drawCloud);
     }
     $$("[data-chart-range]").forEach(
       (button) =>
@@ -722,7 +753,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           redraw();
         }),
     );
-    for (const id of ["sma50", "sma200", "bb", "high"])
+    for (const id of ["sma50", "sma200", "bb", "high", ...extraOverlays])
       $("#" + id).onchange = () => {
         state.chartOverlays = {
           ...state.chartOverlays,

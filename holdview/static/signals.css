@@ -41,3 +41,8 @@
 .review-signal-checks p { margin:8px 0; }
 
 .action-context { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 16px; }
+.study-toggle { display:inline-flex; align-items:center; gap:3px; }
+.signal-modules { margin:10px 0; }
+.signal-modules .filter-pill { margin:3px 2px; font-size:11px; }
+.chart-mount { position:relative; }
+.ichimoku-cloud { position:absolute; top:0; left:0; pointer-events:none; z-index:2; }
