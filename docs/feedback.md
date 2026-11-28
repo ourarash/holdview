@@ -119,6 +119,30 @@ Turn passive `"Missing evidence"` prose and deterministic code gaps into concret
 
 ---
 
+## Completion audit (Nov 28, follow-up)
+
+The earlier statement that every detail was complete was too broad. The implemented
+weekly workflow and test results stand, but these details remain open:
+
+- [ ] **Item 4 — Brief defaults:** Review preferences persist, but New Brief does
+  not remember its own agent/model/effort/web choices.
+- [ ] **Item 7 — Overview presentation:** Labels are shortened and the overview is
+  collapsible, but its facts remain joined plain text; repeated sector warnings
+  have not become the requested compact pills/columns with a direct action.
+- [ ] **Item 8 — Evidence ranking:** Ranking uses position size, losses, cap
+  proximity and lot timing. It does not yet incorporate reviewer disagreement or
+  an explicitly assessed close call.
+- [ ] **Item 8 — Request-specific matching:** Analyst-report completion generally
+  matches ticker/date (plus URL when supplied), which can satisfy a request with
+  a different same-ticker document. Specific document/provider requirements need
+  explicit matching or confirmation. Realized gain/loss requests also lack an
+  automatic completion branch.
+
+Files currently become review evidence after confirmed import, rather than on
+arrival alone; arrival updates the download checklist. PDF confirmation remains
+required. The later genuine-snapshot comparison and deliberately deferred unknown
+CSV recipes are separate from the implementation gaps above.
+
 ## Active Verification Checklist
 - [x] Price refreshes write only to `data/prices/cache/` and never duplicate files into `data/exports/`.
 - [x] `ORCL → Review`: `Stock Story charts` starts collapsed when captured post-review; `Where the reviewers disagree` is open by default (or badged) with a Group debate link; inline decision logging pre-fills invalidation/re-check and keeps user in the session queue; missing-goals banners link to `Investment policy`.
@@ -127,7 +151,7 @@ Turn passive `"Missing evidence"` prose and deterministic code gaps into concret
 - [x] `+ Start` includes `Holding review`; `Agents` dock ticker context is dismissible or route-synced (no duplicate `ORCL` label).
 - [x] `POST /api/refresh-all` updates prices (`+ SPY`) and SEC filings/sectors in one click; `Review all flagged` batches weekly reviews.
 - [x] `Home` activity rows are distinguishable; `Portfolio` Watchlist dates formatted, redundant `Taxable`/`IRA` pills removed, `Balance by category` safe at 1000–1200px with dock open; `favicon.ico` returns 200.
-- [x] **Evidence requests:** Synthesis/overview/brief emit validated structured `evidence_requests` + code generates gap requests; capped at 3 ranked cards per session; fetched files auto-resolve requests and offer targeted re-run; skips remembered.
+- [ ] **Evidence requests (partial; see completion audit below):** Synthesis/overview/brief emit validated structured `evidence_requests` + code generates gap requests; capped at 3 ranked cards per session; fetched files auto-resolve requests and offer targeted re-run; skips remembered.
 - [x] **Downloads Inbox (Phase 1):** Opening Holdview with new Merrill CSVs in watched folder shows banner + reconciliation preview; `(n)` duplicates skipped; 1-account file flagged as superseded; files copied without touching Downloads; unrecognized CSVs ignored and PDFs require confirmation; synthetic fixtures cover all cases.
 - [x] **Guided browsing (Phase 2):** Live checklist ticks off as files arrive; copied prompt strictly enforces allowlisted read-only URLs and never logs in or clicks Download; playbooks live in `data/sources/` with `inbox_only` default.
 - [x] All unit/HTTP (`pytest -q`) and Chromium browser E2E tests (`pytest -m e2e_browser`) pass.
