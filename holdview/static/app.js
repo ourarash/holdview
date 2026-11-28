@@ -220,7 +220,7 @@ function renderFiles() {
 function navigate(view, ticker = "", tab = "review", reviewPath = "") {
   if (state.view === "pdf" && view !== "pdf") state.selection = null;
   state.view = view;
-  if (ticker) state.ticker = ticker;
+  state.ticker = view === "ticker" ? ticker : "";
   state.tab = tab;
   state.reviewPath = reviewPath;
   router.write({ view, ticker, tab, review: reviewPath || undefined });
@@ -377,6 +377,7 @@ async function loadTickerTab() {
     target.innerHTML = reviewView({
       review,
       sources: state.data.web_sources,
+      decisionSaved: state.lastDecisionTicker === state.ticker,
       ticker: state.ticker,
       markdown,
       esc,
@@ -732,7 +733,7 @@ function uploadDialog() {
     });
   };
 }
-async function journalDialog(ticker = "", proposal = null) {
+async function journalDialog(ticker = "", proposal = null, suggestions = {}) {
   const options = [
     ...new Set(
       [
@@ -747,13 +748,25 @@ async function journalDialog(ticker = "", proposal = null) {
     decisionForm({
       ticker,
       tickers: options,
-      recheck: dateInput(28),
+      recheck: suggestions.recheck || dateInput(28),
       proposal,
       esc,
       money,
     }),
   ).querySelector("#journalForm");
   bindDecisionControls(form);
+  if (suggestions.invalidation) {
+    form.elements.invalidation.value = suggestions.invalidation;
+    form.elements.invalidation.insertAdjacentHTML(
+      "afterend",
+      '<small class="help">Suggested from the review. Edit this to reflect your own view.</small>',
+    );
+  }
+  const origin = {
+    view: state.view,
+    ticker: state.ticker,
+    review: state.reviewPath,
+  };
   let baselineVersion = 0;
   async function baselines() {
     const symbol = form.elements.ticker.value.trim().toUpperCase();
@@ -823,7 +836,10 @@ async function journalDialog(ticker = "", proposal = null) {
       await api("/api/journal", data);
       $("#modal").close();
       await refresh(false);
-      navigate("journal");
+      state.lastDecisionTicker = data.ticker.toUpperCase();
+      if (origin.view === "ticker")
+        navigate("ticker", origin.ticker, "review", origin.review);
+      else navigate("journal");
       toast("Decision saved to your journal");
     });
   };
@@ -1273,6 +1289,7 @@ function startDialog() {
     "Start a workflow",
     `<div class="file-list">${[
       ["Weekly check-in", "weekly"],
+      ["Holding review", "review"],
       ["New / update brief", "brief"],
       ["Pre-trade sanity check", "pretrade"],
       ["Import CSVs / PDFs", "import"],
@@ -1440,7 +1457,41 @@ document.addEventListener("click", async (e) => {
     } else if (a === "journal-proposal")
       journalDialog(symbol, state.pretradeProposal);
     else if (a === "journal") journalDialog(symbol);
-    else if (a === "fill") fillDialog(t.dataset.id);
+    else if (a === "review-decision") {
+      const upcoming = state.data.calendar
+        .filter(
+          (row) =>
+            row.ticker === symbol &&
+            row.status === "confirmed" &&
+            row.date >= dateInput(),
+        )
+        .sort((a, b) => a.date.localeCompare(b.date))[0];
+      journalDialog(symbol, null, {
+        invalidation: t.dataset.invalidation,
+        recheck: upcoming?.date,
+      });
+    } else if (a === "next-session") {
+      const next = state.data.portfolio.queue.find(
+        (row) =>
+          row.needs_attention &&
+          row.status !== "decided" &&
+          row.ticker !== state.ticker,
+      );
+      navigate(next ? "ticker" : "home", next?.ticker || "");
+    } else if (a === "review-debate") {
+      const text = t
+        .closest(".review-disagreement")
+        .querySelector(".markdown").innerText;
+      const review = state.data.reviews.find(
+        (r) =>
+          r.ticker === symbol &&
+          (!state.reviewPath || r.path === state.reviewPath),
+      );
+      if (review?.evidence) attach({ path: review.evidence });
+      agentUI.debate(
+        `Resolve this disagreement about ${symbol}, using the attached saved review facts. Identify which source and date supports each disputed claim.\n\n${text}`,
+      );
+    } else if (a === "fill") fillDialog(t.dataset.id);
     else if (a === "pretrade") pretradeDialog(symbol);
     else if (a === "review-proposal") {
       const review = state.data.reviews.find(

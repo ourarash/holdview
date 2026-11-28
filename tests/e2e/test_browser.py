@@ -7,6 +7,28 @@ from playwright.sync_api import expect
 pytestmark=pytest.mark.e2e_browser
 
 
+def test_review_decision_loop_prefills_criteria_and_stays_in_session(browser_page, app):
+    from holdview.store import markdown_record, now
+    page = browser_page
+    app['store'].write('reviews/review-NVDA-loop.md', markdown_record({'kind':'review','ticker':'NVDA','created':now()}, '## Decision summary\n\n[Inference] Keep watching delivery.\n\n### Disagreements\n\nThe filing and analyst report describe different funding dates.\n\n### What would change this view\n\nPersistent delivery delays would weaken the thesis.'))
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=review'); page.reload()
+    expect(page.locator('.review-disagreement')).to_have_attribute('open','')
+    page.get_by_role('button', name='Debate in Group', exact=True).click()
+    expect(page.locator('#groupInput')).to_contain_text('')
+    expect(page.locator('#groupInput')).to_have_value(re.compile('funding dates'))
+    assert app['api']('/api/conversations?kind=group')['conversations'] == []
+    page.get_by_role('button', name='Close agents', exact=True).click()
+    page.get_by_role('button', name='Log decision from this review', exact=True).click()
+    expect(page.locator('[name=invalidation]')).to_have_value(re.compile('delivery delays'))
+    page.get_by_role('radio', name='Hold', exact=True).check()
+    page.get_by_label('Why this decision?', exact=True).fill('Synthetic owner decision')
+    page.get_by_role('button', name='Save decision', exact=True).click()
+    expect(page).to_have_url(re.compile('view=ticker&ticker=NVDA'))
+    expect(page.get_by_role('button', name='Next in session →', exact=True)).to_be_visible()
+    page.get_by_role('button', name='Next in session →', exact=True).click()
+    assert 'ticker=NVDA' not in page.url
+
+
 def test_saved_stock_story_is_readable_and_selected_before_the_review(browser_page, app):
     from test_web_sources import save_source
     page = browser_page
@@ -60,6 +82,8 @@ def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures
     expect(visual).to_contain_text('Additional saved research — not used by this review’s agents')
     expect(visual).to_contain_text('Synthetic uncertainty definition.')
     expect(visual.get_by_role('heading', name='Risk in the sources')).to_be_visible()
+    expect(visual.get_by_role('heading', name='Where revenue comes from')).not_to_be_visible()
+    page.get_by_text('Stock Story charts', exact=True).click()
     expect(visual.get_by_role('heading', name='Where revenue comes from')).to_be_visible()
     assert visual.locator('.review-figure').first.bounding_box()['y'] < visual.locator('.review-stock-story').bounding_box()['y']
     page.get_by_role('button', name='Run new review', exact=True).click()
@@ -75,7 +99,6 @@ def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures
     expect(visual).to_contain_text('1.20 beta')
     expect(visual).not_to_contain_text('1.75 beta')
     page.set_viewport_size({'width':390,'height':844})
-    page.get_by_text('Stock Story charts', exact=True).click()
     expect(visual.get_by_role('heading', name='Where revenue comes from')).not_to_be_visible()
     page.get_by_text('Stock Story charts', exact=True).click()
     expect(visual.get_by_role('heading', name='Where revenue comes from')).to_be_visible()
@@ -1032,7 +1055,7 @@ def test_review_is_scannable_without_losing_evidence_or_reviewer_detail(browser_
     review=page.locator('.review-view')
     expect(review.get_by_role('heading',name='NVDA review',exact=True)).to_be_visible()
     expect(review.get_by_role('heading',name='Decision summary',exact=True)).to_have_count(0)
-    expect(review.locator('.review-policy-note')).to_contain_text('Your investing goals aren’t set yet')
+    expect(review.locator('.review-policy-note')).to_contain_text('Goals unset')
     expect(review.locator('.review-takeaway')).to_contain_text('Wait for the next results')
     expect(review.locator('.review-takeaway .claim-inference')).to_have_text('Inference')
     expect(review.locator('.review-perspective')).to_have_count(3)

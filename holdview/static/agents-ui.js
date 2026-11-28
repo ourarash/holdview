@@ -83,7 +83,9 @@ export function setupAgentUI(host) {
     updateContextLabel();
   }
   function updateContextLabel() {
-    $("#discussSees").textContent = state.ticker || "Portfolio";
+    $("#discussSees").textContent = state.ticker
+      ? "Holding context"
+      : "Portfolio";
     $("#discussSees").title =
       "Prompt context: policy, snapshot" +
       (state.ticker ? ", " + state.ticker : "") +
@@ -818,6 +820,16 @@ export function setupAgentUI(host) {
   switchTab("codex");
   return {
     openGroup,
+    debate(question) {
+      if (group.busy) {
+        toast("Finish the current Group turn first");
+        return;
+      }
+      group = { ...fresh(), participants: group.participants, source: null };
+      openGroup();
+      group.draft = question;
+      $("#groupInput").value = question;
+    },
     switchTab,
     compose(text) {
       const input = active === "group" ? $("#groupInput") : $("#chatInput");

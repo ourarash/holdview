@@ -145,7 +145,10 @@ export function reviewVisuals({
       </li>
       <li>
         <strong>Fit with your plans</strong>
-        <p>${esc(policy)}</p>
+        <p>
+          ${esc(policy)}
+          <button class="pill-btn" data-action="setup">Set goals →</button>
+        </p>
       </li>
     </ul>
     ${
@@ -286,7 +289,7 @@ export function reviewVisuals({
       </article>
       ${evidence}
     </div>
-    <details class="review-stock-story" open>
+    <details class="review-stock-story">
       <summary>Stock Story charts</summary>
       <div class="review-visual-grid">
         ${targets}${eps}${exposure}${horizons}

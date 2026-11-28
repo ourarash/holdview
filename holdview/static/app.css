@@ -2273,6 +2273,19 @@ th {
   background: var(--surface-muted);
   margin-bottom: 22px;
 }
+.review-decision-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0;
+  padding: 14px 0;
+  border-block: 1px solid var(--border);
+}
+.review-decision-strip > span {
+  margin-right: auto;
+  font-weight: 600;
+}
 .review-basis {
   margin: 0 0 20px;
   padding: 12px 0 16px;

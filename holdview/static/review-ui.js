@@ -11,6 +11,7 @@ export function reviewView({
   esc,
   button,
   sources = [],
+  decisionSaved = false,
 }) {
   const heading = `<header class="card-header"><div><h2>${esc(ticker)} review</h2><p class="card-subtitle">${review ? `Saved ${esc(review.created?.slice(0, 10) || "date unavailable")} · Based on the facts saved with this run` : "Independent views from the same saved facts."}</p></div>${button(review ? "Run new review" : "Run review", "review", `data-symbol="${esc(ticker)}"`)}</header>`;
   if (!review)
@@ -126,7 +127,7 @@ export function reviewView({
       const role = section.title.toLowerCase();
       const lead = section.nodes.find((node) => node.tagName === "P");
       const identity = reviewerIdentity(review, role);
-      return `<article class="review-perspective"><h3>${esc(section.title || "Reviewer")}</h3><p class="review-role-label">${esc(roleLabels[role] || "Additional analysis")}</p><p class="reviewer-model">${esc(identity.agent)} · ${esc(identity.model)}</p>${lead ? `<div class="markdown review-perspective-lead">${lead.outerHTML}</div>` : ""}${reviewerInfo({ record: review, role, esc, button })}<details><summary>Read full ${esc(role || "reviewer")} analysis</summary><div class="markdown">${html(section.nodes)}</div></details></article>`;
+      return `<article class="review-perspective"><h3>${esc(section.title || "Reviewer")}</h3><p class="review-role-label">${esc(roleLabels[role] || "Additional analysis")}</p><p class="reviewer-model">${esc(identity.agent)} · ${esc(identity.model)}</p>${lead ? `<div class="markdown review-perspective-lead">${lead.outerHTML}</div>` : ""}${reviewerInfo({ record: review, role, esc, button })}<details><summary>Read full ${esc(role || "reviewer")} analysis</summary><div class="markdown">${html(section.nodes.filter((node) => node !== lead))}</div></details></article>`;
     })
     .join("");
   const labels = {
@@ -135,7 +136,25 @@ export function reviewView({
     "missing evidence": "What is still unknown",
     "decisions for you": "Your decision",
   };
+  const disagreement = sections.find((section) =>
+    /disagree/i.test(section.title),
+  );
+  const decisionCriteria = sections.find((section) =>
+    /what would change/i.test(section.title),
+  );
+  const decisionStrip = `<div class="review-decision-strip"><span>${decisionSaved ? "Saved ✓" : "Your decision"}</span>${button(
+    "Log decision from this review",
+    "review-decision",
+    `data-symbol="${esc(ticker)}" data-invalidation="${esc(
+      (decisionCriteria?.nodes || [])
+        .map((node) => node.textContent)
+        .join("\n")
+        .slice(0, 1600),
+    )}"`,
+    true,
+  )}${decisionSaved ? button("Next in session →", "next-session") : ""}</div>`;
   const sectionCards = sections
+    .filter((section) => section !== disagreement)
     .map((section) => {
       const title =
         labels[section.title.toLowerCase()] || section.title || "More evidence";
@@ -160,11 +179,13 @@ export function reviewView({
   });
   return `<section class="card review-view">${heading}
     ${basis}
-    ${policyNote ? '<aside class="review-policy-note">Your investing goals aren’t set yet. This review can assess the investment, but can’t judge how it fits your plans.</aside>' : ""}
+    ${policyNote ? '<aside class="review-policy-note">Goals unset · Portfolio fit unavailable. <button class="pill-btn" data-action="setup">Set goals →</button></aside>' : ""}
     <section class="review-takeaway" aria-label="Review takeaway"><h3>Takeaway</h3><div class="markdown">${takeaway?.outerHTML || "<p>No takeaway was provided. Read the full report below.</p>"}</div></section>
-    ${visuals}
+    ${disagreement ? `<details open class="review-section review-disagreement"><summary>Where the reviewers disagree</summary><div class="markdown">${html(disagreement.nodes)}</div>${button("Debate in Group", "review-debate")}</details>` : ""}
+    ${decisionStrip}
     ${roleCards ? `<section aria-label="Three perspectives"><h3 class="review-section-label">Three perspectives</h3><div class="review-perspectives">${roleCards}</div></section>` : ""}
     <div class="review-sections">${sectionCards}</div>
+    ${visuals}
     ${review.proposal ? `<div class="review-proposal">${button("Check proposed trade", "review-proposal", `data-symbol="${esc(ticker)}"`)}</div>` : ""}
     <footer class="review-sources"><p>Fact = a source claim · Analyst opinion = the report author’s view · Inference = the reviewer’s judgment. Source checking is not a guarantee.</p>
       <div class="button-row">${button("Full report", "file", `data-path="${esc(review.path)}"`)}${review.evidence ? button("Saved facts", "file", `data-path="${esc(review.evidence)}"`) : ""}</div>

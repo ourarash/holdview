@@ -121,10 +121,10 @@ Turn passive `"Missing evidence"` prose and deterministic code gaps into concret
 
 ## Active Verification Checklist
 - [x] Price refreshes write only to `data/prices/cache/` and never duplicate files into `data/exports/`.
-- [ ] `ORCL → Review`: `Stock Story charts` starts collapsed when captured post-review; `Where the reviewers disagree` is open by default (or badged) with a Group debate link; inline decision logging pre-fills invalidation/re-check and keeps user in the session queue; missing-goals banners link to `Investment policy`.
+- [x] `ORCL → Review`: `Stock Story charts` starts collapsed when captured post-review; `Where the reviewers disagree` is open by default (or badged) with a Group debate link; inline decision logging pre-fills invalidation/re-check and keeps user in the session queue; missing-goals banners link to `Investment policy`.
 - [ ] `ORCL → Review`: no raw `**` or `[^snapshot]` tokens; bottom sources deduplicated; `Agent details` web status matches `Review basis`; no repeated lead paragraph on expand.
 - [ ] `Lots & tax`: lot hash truncated with tooltip; short-to-long-term lots within 30 days highlighted; `Wash-sale checks` scoped to current ticker.
-- [ ] `+ Start` includes `Holding review`; `Agents` dock ticker context is dismissible or route-synced (no duplicate `ORCL` label).
+- [x] `+ Start` includes `Holding review`; `Agents` dock ticker context is dismissible or route-synced (no duplicate `ORCL` label).
 - [ ] `POST /api/refresh-all` updates prices (`+ SPY`) and SEC filings/sectors in one click; `Review all flagged` batches weekly reviews.
 - [ ] `Home` activity rows are distinguishable; `Portfolio` Watchlist dates formatted, redundant `Taxable`/`IRA` pills removed, `Balance by category` safe at 1000–1200px with dock open; `favicon.ico` returns 200.
 - [ ] **Evidence requests:** Synthesis/overview/brief emit validated structured `evidence_requests` + code generates gap requests; capped at 3 ranked cards per session; fetched files auto-resolve requests and offer targeted re-run; skips remembered.
@@ -145,3 +145,4 @@ Turn passive `"Missing evidence"` prose and deterministic code gaps into concret
 
 ### Implementation log
 - Provider refreshes now write only under `prices/cache/`, with an explicit active-history pointer. User CSV imports retain original-export provenance. Existing files are preserved. Validated by 103 backend/HTTP tests, including unchanged failure caches and no new provider exports.
+- Review/decision loop: disagreements open before perspectives, source charts collapsed below, suggested criteria copied explicitly, goals link to setup, and saved decisions stay in the session with Next. Group debate is a draft until Send. Dock ticker follows the route. Validated by 103 backend/HTTP and 40 Chromium tests.
