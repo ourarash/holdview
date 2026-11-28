@@ -12,6 +12,32 @@ from .research import attach_context
 from .store import digest, markdown_record, now, uid
 from .onboarding import setup_state, overview_pack, verify_overview, overview_markdown
 
+REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
+Write in plain English and address the reader as 'you'. Explain necessary financial jargon.
+Avoid phrases such as 'preserve hold/wait as an explicit option', 'the owner', and 'retain exposure'.
+Keep the synthesis concise while preserving the context needed for the decision. Detailed research is saved separately below it.
+Lead with ## Decision summary: one short paragraph stating the view, its main reason,
+and its main condition. Be clear when evidence does not support a recommendation. Preserve a hold/wait option.
+Then use these headings:
+### Reasons to hold — at most three short bullets, with supporting evidence.
+### Main risks — at most three short bullets, including reasons to reduce if supported.
+### What would change this view — concrete, observable developments; distinguish targets from results.
+### Shared conclusions — briefly identify what the reviewers agree on; avoid repeating earlier evidence.
+### Disagreements — separate factual discrepancies from differences in judgment. Do not invent consensus.
+### Missing evidence — only gaps that could change the decision. Mention unknown personal goals once.
+### Your decision — the next concrete choice or question, without pretending you have already decided.
+Use the exact heading text before each dash; the instructions after the dash are not part of the heading.
+Keep each bullet to one or two short sentences. Preserve fact / analyst opinion / inference labels and dated citations.
+Check citations against the provided evidence. Mark unsupported claims; don't say all claims are verified.
+Do not repeat a holdings ledger in the opening paragraph. Do not invent personal goals or tax assumptions.
+Identify concrete proposed trades as proposals. Do not claim before/after math is verified unless supplied
+by the application's pre-trade check. If proposing a concrete buy/sell, append one fenced block tagged
+holdview-proposal containing only JSON with ticker, action (buy/sell), broker, account, shares, price,
+and optional lots (lot_id/shares). Use exact supplied account names and an explicitly sourced price.
+Otherwise omit the block. This proposal will be checked by code, never executed.
+Independent reviews:
+"""
+
 
 class Jobs:
     def __init__(self, store, runner=None):
@@ -182,7 +208,7 @@ class Jobs:
                 }
                 passes = {}
                 with ThreadPoolExecutor(max_workers=3) as pool:
-                    futures = {pool.submit(self._call, job, data, prefix + f"Review {ticker} from the {role} perspective. " + prompt + " Use headings: Position, Evidence, Risks, Missing evidence, Proposed action. You do not see other reviewers.", role, roles[role], (data.get("role_models") or {}).get(role, ""), (data.get("role_efforts") or {}).get(role, "")): role for role, prompt in prompts.items()}
+                    futures = {pool.submit(self._call, job, data, prefix + f"Review {ticker} from the {role} perspective. " + prompt + " Use headings: Position, Evidence, Risks, Missing evidence, Proposed action. Start Position with a short plain-English paragraph giving your view and the main reason. Address the reader as you; explain jargon. Put supporting detail below it. You do not see other reviewers.", role, roles[role], (data.get("role_models") or {}).get(role, ""), (data.get("role_efforts") or {}).get(role, "")): role for role, prompt in prompts.items()}
                     try:
                         for future in as_completed(futures):
                             passes[futures[future]] = future.result()
@@ -193,7 +219,7 @@ class Jobs:
                         raise
                 if self.cancels[ident].is_set():
                     raise InterruptedError("Stopped by you")
-                synthesis = self._call(job, data, prefix + "Synthesize these independent reviews. Lead with ## Decision summary, then ### Shared conclusions, ### Disagreements (separate factual discrepancies from judgment), ### Missing evidence, ### Decisions for you. Check citations against the provided evidence. Mark unsupported claims; don't say all claims are verified. Identify concrete proposed trades as proposals; do not claim before/after math is verified unless supplied by the application's pre-trade check. Preserve a hold/wait option. If proposing a concrete buy/sell, append one fenced block tagged holdview-proposal containing only JSON with ticker, action (buy/sell), broker, account, shares, price, and optional lots (lot_id/shares). Use exact supplied account names and an explicitly sourced price. Otherwise omit the block. This proposal will be checked by code, never executed.\n" + json.dumps(passes), "synthesis")
+                synthesis = self._call(job, data, prefix + REVIEW_SYNTHESIS_TASK + json.dumps(passes), "synthesis")
                 calculated = ""
                 marker = "```holdview-proposal\n"
                 if marker in synthesis:

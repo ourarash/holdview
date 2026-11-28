@@ -20,7 +20,7 @@ holdview = "holdview.cli:main"
 include = ["holdview*"]
 
 [tool.setuptools.package-data]
-holdview = ["static/*", "static/vendor/*", "static/vendor/pdfjs/*", "static/vendor/pm/*"]
+holdview = ["*.md", "static/*", "static/vendor/*", "static/vendor/pdfjs/*", "static/vendor/pm/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

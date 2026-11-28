@@ -24,7 +24,7 @@ unknowns and incomplete data. A source being attached does not establish that
 it has been checked. Arithmetic must agree with the supplied code calculations.
 Respect the investment policy included in the fact pack. Do not assume tax rates,
 missing prices, lots, account coverage, risk tolerance or executed transactions.
-"""
+""" + "\n" + Path(__file__).with_name('writing-guide.md').read_text(encoding='utf-8')
 
 
 def capabilities():

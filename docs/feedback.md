@@ -315,3 +315,14 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   evidence instead of pointing at a nonexistent heading in the review.
 - The existing calculated trade check is still available when a review proposes
   a trade. A richer before/after presentation and inline decisions remain open.
+
+### Shared agent writing guidelines
+- [x] All providers receive a self-contained writing guide adapted from
+  plain-english-with-context, then humanize-and-tighten. Agents draft with enough
+  context and edit before returning the answer, within the same turn.
+- [x] Reviews lead with a short explanation of the view, its reason and what
+  could change it. Detailed research stays in the reviewer sections. Preserve
+  citations, financial figures, unknowns and the strength of each conclusion.
+- Validation: 93 backend/HTTP and 29 Chromium tests passed. All three provider
+  adapters receive the guide; the built wheel includes it without depending on
+  locally installed skills.
