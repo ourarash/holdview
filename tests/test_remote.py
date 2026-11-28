@@ -10,6 +10,12 @@ from holdview.remote import Identity,RemoteGate
 from holdview.server import App,make_server
 
 
+def test_existing_foreground_tailnet_service_is_never_replaced():
+    from holdview.remote import serve_config_in_use
+    assert serve_config_in_use({'Foreground': {'session': {'TCP': {'443': {'HTTPS': True}}}}})
+    assert not serve_config_in_use({'Foreground': {}})
+
+
 def test_phone_listener_requires_identity_for_every_request_and_blocks_imports(store):
     remote=SimpleNamespace(gate=RemoteGate(Identity('laptop.example.ts.net','owner@example.com')),status=lambda:{'enabled':True},seen=lambda:None)
     app=App(store,remote=remote)

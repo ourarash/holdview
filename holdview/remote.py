@@ -1,12 +1,12 @@
-"""``proseview --remote``: open this Proseview on your phone over Tailscale.
+"""``holdview serve --remote``: open this Holdview on your phone over Tailscale.
 
-Proseview opens a second loopback listener just for the phone and runs
+Holdview opens a second loopback listener just for the phone and runs
 ``tailscale serve`` in the foreground, pointed at it. Serve gives the phone
 an ``https://<laptop>.<tailnet>.ts.net`` address and adds the caller's
 Tailscale login to every request (replacing any the caller sent), so the
 phone listener only has to check that the login is the laptop's own.
 
-Proseview owns only its own serve mapping: it refuses to start if port 443 is
+Holdview owns only its own serve mapping: it refuses to start if port 443 is
 already served, and stops serve with SIGINT on exit so serve removes its own
 mapping. It never runs ``tailscale serve reset`` or ``--bg``.
 """
@@ -55,7 +55,7 @@ def find_tailscale(which: Callable[[str], str | None] = shutil.which) -> str:
         return MAC_APP_CLI
     raise RemoteError(
         "Tailscale is not installed: install it from tailscale.com/download, "
-        "sign in, then run proseview --remote again."
+        "sign in, then run holdview serve --remote again."
     )
 
 
@@ -73,7 +73,7 @@ def _run_json(cli: str, *args: str) -> Any:
     try:
         return json.loads(done.stdout or "{}")
     except json.JSONDecodeError as exc:
-        raise RemoteError(f"tailscale {' '.join(args)} gave output Proseview could not read.") from exc
+        raise RemoteError(f"tailscale {' '.join(args)} gave output Holdview could not read.") from exc
 
 
 @dataclass(frozen=True)
@@ -121,8 +121,9 @@ def serve_config_in_use(config: Mapping[str, Any]) -> bool:
     if any(str(host).endswith(":443") for host in (config.get("Web") or {})):
         return True
     # Funnel or serve for another node name (a Services setup) still holds 443.
-    return any(serve_config_in_use(sub) for sub in (config.get("Services") or {}).values()
-               if isinstance(sub, Mapping))
+    return any(serve_config_in_use(sub)
+               for group in ("Services", "Foreground")
+               for sub in (config.get(group) or {}).values() if isinstance(sub, Mapping))
 
 
 def _authority_host(value: str) -> tuple[str, int | None] | None:
@@ -187,10 +188,10 @@ def _port_open(port: int) -> bool:
 
 
 def orphaned_serves(ps_output: str, port_open: Callable[[int], bool] = _port_open) -> list[int]:
-    """Process ids of serves a dead proseview --remote left behind.
+    """Process ids of serves a dead holdview serve --remote left behind.
 
-    Only the exact command Proseview runs counts, adopted by init (its
-    proseview is gone) and pointing at a port nothing listens on any more.
+    Only the exact command Holdview runs counts, adopted by init (its
+    holdview is gone) and pointing at a port nothing listens on any more.
     """
     found = []
     for line in ps_output.splitlines():
@@ -205,7 +206,7 @@ def orphaned_serves(ps_output: str, port_open: Callable[[int], bool] = _port_ope
 
 
 def stop_orphaned_serves(cli: str) -> bool:
-    """Stop serves left behind by a dead proseview --remote; whether any were."""
+    """Stop serves left behind by a dead holdview serve --remote; whether any were."""
     try:
         ps = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.TimeoutExpired):
@@ -222,7 +223,7 @@ def stop_orphaned_serves(cli: str) -> bool:
 
 
 class RemoteSession:
-    """Runs ``tailscale serve`` (and ``caffeinate`` on a Mac) for one Proseview."""
+    """Runs ``tailscale serve`` (and ``caffeinate`` on a Mac) for one Holdview."""
 
     def __init__(self, cli: str, identity: Identity):
         self.cli = cli
@@ -231,7 +232,7 @@ class RemoteSession:
         self._serve: subprocess.Popen[bytes] | None = None
         self._awake: subprocess.Popen[bytes] | None = None
         self.phones = 0
-        #: When a phone last reached Proseview (epoch seconds), kept in memory.
+        #: When a phone last reached Holdview (epoch seconds), kept in memory.
         self.last_seen: float | None = None
         self.last_log = ""
         self._lock = threading.Lock()
@@ -244,7 +245,7 @@ class RemoteSession:
         if serve_config_in_use(_run_json(cli, "serve", "status")):
             raise RemoteError(
                 "Tailscale is already serving something on this Mac (maybe another "
-                "proseview --remote): stop it, or see `tailscale serve status`."
+                "holdview serve --remote): stop it, or see `tailscale serve status`."
             )
         return cls(cli, identity)
 
@@ -252,7 +253,7 @@ class RemoteSession:
         try:
             self._start(backend_port)
         except RemoteError as exc:
-            # A proseview --remote that crashed leaves its serve running and
+            # A holdview serve --remote that crashed leaves its serve running and
             # holding 443. Stop such an orphan, and only that, then try once more.
             if "already serving port 443" not in str(exc) or not stop_orphaned_serves(self.cli):
                 raise
@@ -275,10 +276,10 @@ class RemoteSession:
             self._serve = None
             if "already exists" in err:
                 # Foreground serves do not show in `serve status`, so this is
-                # where another proseview --remote is usually caught.
+                # where another holdview serve --remote is usually caught.
                 raise RemoteError(
                     "Tailscale is already serving port 443 on this Mac (maybe another "
-                    "proseview --remote): stop that one first."
+                    "holdview serve --remote): stop that one first."
                 )
             raise RemoteError(f"tailscale serve stopped at once: {err.splitlines()[-1] if err else code}.")
         caffeinate = shutil.which("caffeinate") if sys.platform == "darwin" else None

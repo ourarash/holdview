@@ -30,6 +30,30 @@ uv run holdview --data /tmp/holdview-demo demo
 uv run --extra claude holdview --data /tmp/holdview-demo serve --port 8789
 ```
 
+## Phone access
+
+Install Tailscale on your Mac and phone, sign both into the same account,
+and connect both devices. Enable MagicDNS and HTTPS certificates in Tailscale.
+On the Mac, run:
+
+```bash
+uv run --extra claude holdview --data data serve --remote
+```
+
+Open the printed private HTTPS address on your phone. Only your Tailscale login
+can access that listener; another tailnet user's login is refused. Keep the Mac
+awake and this command running. This does not publish the app to the internet.
+
+Reading, reviews, chat, decisions, fills and journal voids are available from
+the phone. Voids require a reason and preserve the original record. Broker
+imports, the Downloads Inbox, PDF uploads and Finder actions stay desktop-only.
+Decisions only record your choice; Holdview never places trades.
+
+Press **Ctrl-C** on the Mac to stop Holdview and its temporary Tailscale Serve
+mapping. An existing service on HTTPS port 443 is left alone; stop that service
+yourself before starting Holdview remote access. For testing, substitute
+`--data /tmp/holdview-demo` after creating that demo workspace above.
+
 ## First session
 
 Use **Search (⌘K) → type NVDA → Enter** for a real chart. Yahoo Finance

@@ -24,7 +24,11 @@ All development, manual QA and E2E runs use a demo or temporary workspace (`hold
 
 ## Priority 1: finish what exists
 
-### 1.1 Phone access (FR32) is implemented but untested
+### 1.1 Phone access (FR32)
+
+- [x] Holdview branding, phone instructions and allowed journal/void writes documented.
+- [x] Live startup check: Tailscale connected; existing foreground HTTPS service detected and preserved. Added coverage for the current Tailscale Foreground configuration.
+- [ ] End-to-end phone connection: blocked by the existing service on port 443; it was not stopped or replaced.
 - `holdview/remote.py` was copied from Proseview and still says `proseview` in 9 places (docstring and error messages such as "run proseview --remote again"). Rename them to `holdview`.
 - README: add a short **Phone access** section covering prerequisites (Tailscale on the Mac and phone, same account), `uv run --extra claude holdview --data data serve --remote`, what's blocked from the phone (imports, Inbox, PDF upload, Finder actions — and explicitly state whether journal writes/voids are read-only or allowed), and how to stop.
 - Run it once for real and record the result. `implementation-status.md` still says a real Tailscale connection was never validated.
