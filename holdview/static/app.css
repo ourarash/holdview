@@ -3345,3 +3345,29 @@ dialog:has(#secContactForm) {
 .pdf-card-content small { display:block; margin-top:5px; color:var(--text-muted); }
 .scorecard-methodology { margin:4px 0 20px; }
 .scorecard-methodology summary { color:var(--text-muted); cursor:pointer; }
+
+/* Keep decisions first; quieter supporting detail lives within four Home anchors. */
+.session-queue > .card-header { align-items:center; }
+.session-queue > .inbox-banner { border:0; box-shadow:none; border-radius:0; padding:10px 0; margin:0 0 14px; background:none; }
+.session-queue > .inbox-banner small { display:inline; margin-left:8px; }
+.session-queue .session-overview { margin:12px 0; border-block:1px solid var(--border); }
+.session-queue .session-card { border:0; box-shadow:none; padding:12px 0; margin:0; }
+.evidence-panel.is-compact { padding-block:14px; }
+.is-compact .evidence-request { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px; padding:10px 0; }
+.is-compact .evidence-request > .card-header { margin:0; gap:10px; align-self:center; }
+.is-compact .evidence-request > .button-row { grid-column:2; grid-row:1 / span 2; align-self:center; }
+.is-compact .evidence-explanation { grid-column:1; font-size:12px; color:var(--text-muted); }
+.is-compact .evidence-explanation summary { cursor:pointer; }
+.is-compact .evidence-request .pill-btn { padding:5px 9px; font-size:12px; }
+.snapshot-details { margin-top:16px; padding-top:12px; border-top:1px solid var(--border); }
+.snapshot-details summary,.recent-runs > summary,.caught-up summary { cursor:pointer; color:var(--text-muted); }
+.snapshot-details .card,.recent-runs > .card { padding:14px 0 0; margin:0; border:0; box-shadow:none; }
+.holding-stepper { display:flex; gap:6px; align-items:center; }
+.holding-stepper .circle-button { border:1px solid var(--border); border-radius:50%; width:29px; height:29px; font-size:20px; background:transparent; }
+.reading-sheet { max-width:65ch; margin:28px auto; line-height:1.8; }
+.document-reading .card-header h2 { font-size:15px; overflow-wrap:anywhere; }
+.claim-pill,.placement-pill,.tree-tag { background:transparent; border:1px solid var(--border); color:var(--text-muted); }
+.claim-fact,.claim-opinion,.claim-inference,.placement-pill.is-ira { background:transparent; color:var(--text-muted); }
+.caught-up { padding:18px 0; }
+.caught-up h3 { margin:0 0 8px; }
+@media(max-width:850px) { .is-compact .evidence-request { display:block; } .is-compact .evidence-request > .button-row { margin-top:8px; } }

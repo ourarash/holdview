@@ -1,3 +1,4 @@
+import { setupReadingControls } from "./reading-controls.js";
 import { setupEvidenceSources } from "./evidence-source-ui.js";
 import { setupImportUI } from "./import-ui.js";
 import { setupSessionUI } from "./session-ui.js";
@@ -233,6 +234,7 @@ function renderFiles() {
   filesUI.render();
 }
 function navigate(view, ticker = "", tab, reviewPath = "") {
+  if (view === 'ticker' && state.data) reading.prepare(ticker);
   if (view === 'research') tab = state.researchMode = ['sources','reviews','briefs','digests','investigations'].includes(tab) ? tab : state.researchMode || 'sources';
   else if (view === 'journal') tab = state.journalMode = ['entries','scorecard'].includes(tab) ? tab : state.journalMode || 'entries';
   else tab = view === 'ticker' ? tab || 'review' : '';
@@ -256,12 +258,12 @@ function renderView() {
   const content = $("#mainContent");
   if (state.view === "home") {
     content.innerHTML =
-      inboxBanner({data:state.data, esc, button}) +
-      evidencePanel({data:state.data, esc, button, money}) +
-      `<div id="weeklyPanel">${weeklyPanel({ data: state.data, esc, button })}</div>` +
-      sessionUI.card() +
-      home() +
-      jobActivity();
+      views.home({
+        inbox: inboxBanner({data:state.data, esc, button}),
+        evidence: evidencePanel({data:state.data, esc, button, money, compact:true}),
+        weekly: weeklyPanel({data:state.data, esc, button, embedded:true}),
+        overview: sessionUI.card(true), recent:jobActivity(),
+      });
     sessionUI.mount();
   } else if (state.view === "portfolio")
     content.innerHTML =
@@ -418,7 +420,7 @@ async function loadTickerTab() {
     if (f) {
       const data = await api("/api/file?path=" + encodeURIComponent(f.path));
       if (state.tab !== "brief") return;
-      target.innerHTML = `<div class="card"><div class="button-row">${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}</div><div class="markdown">${markdown(data.content)}</div></div>`;
+      target.innerHTML = `<div class="card"><div class="button-row">${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}</div><div class="markdown reading-sheet">${markdown(data.content)}</div></div>`;
     } else
       target.innerHTML = `<div class="card"><h2>Your ${esc(state.ticker)} research note</h2><p>A brief is a saved explanation of the business: what it does, recent results, reasons you might own it, the main risks, and what would make you reconsider.</p><p><strong>What happens next:</strong> choose sources and an AI agent in the next window. Click <b>Start brief</b> there to have the agent research ${esc(state.ticker)} and save a source-linked note in this tab. You can edit the note and update it as new information arrives.</p><p class="help">A holding review uses Bull, Bear and Risk agents to help with a decision today. A brief uses one agent to keep the research in one place.</p>${button("Choose sources & create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>`;
   } else if (state.tab === "lots") {
@@ -949,7 +951,7 @@ async function openFile(path) {
   router.write({ view: "file", path });
   $(".main-area").scrollTop = 0;
   $("#mainContent").innerHTML =
-    `<div class="card"><div class="card-header"><h2>${esc(path)}</h2>${data.editable ? button("Edit", "edit", `data-path="${esc(path)}"`) : ""}</div>${path.endsWith(".md") ? `<div class="markdown">${markdown(data.content)}</div>` : `<pre style="overflow:auto">${esc(data.content)}</pre>`}<details class="metadata"><summary>Content fingerprint</summary>${data.hash}</details></div>`;
+    `<div class="card document-reading"><div class="card-header"><h2>${esc(path)}</h2>${button("Focus view", "focus")}${data.editable ? button("Edit", "edit", `data-path="${esc(path)}"`) : ""}</div>${path.endsWith(".md") ? `<div class="markdown reading-sheet">${markdown(data.content)}</div>` : `<pre style="overflow:auto">${esc(data.content)}</pre>`}<details class="metadata"><summary>Content fingerprint</summary>${data.hash}</details></div>`;
 }
 async function editFile(path) {
   const data = await api("/api/file?path=" + encodeURIComponent(path));
@@ -1346,6 +1348,7 @@ document.addEventListener("click", async (e) => {
       $("#modal").open
     )
       $("#modal").close();
+    if (a === 'holding-prev' || a === 'holding-next') return reading.step(a === 'holding-next'?1:-1);
     if (a === "refresh-all")
       return await runRefresh({ api, modal, esc, refresh });
     if (a === "review-all") {
@@ -1543,16 +1546,7 @@ document.addEventListener("click", async (e) => {
         true,
       );
     } else if (a === "focus") {
-      const shell = $("#appShell");
-      if (!state.focusBefore) {
-        state.focusBefore = shell.className;
-        shell.classList.add("sidebar-closed", "dock-closed");
-        t.textContent = "Exit focus";
-      } else {
-        shell.className = state.focusBefore;
-        state.focusBefore = null;
-        t.textContent = "Focus view";
-      }
+      reading.toggleFocus();
     } else if (a === "pdf-attach-page")
       attach({
         path: state.pdfInfo.path,
@@ -1669,8 +1663,10 @@ const charts = setupCharts({
   renderContexts,
 });
 const balances = balanceViews({ state, esc, money, percent, button });
+const reading = setupReadingControls({state,balances,navigate,editFile,showError});
 const views = workspaceViews({
   balances,
+  holdingStepper: esc => reading.stepper(esc),
   state,
   esc,
   money,
@@ -1780,7 +1776,7 @@ setInterval(async () => {
   try {
     await refresh(false);
     const slot = document.querySelector("#weeklyPanel");
-    if (slot) slot.innerHTML = weeklyPanel({ data: state.data, esc, button });
+    if (slot) slot.innerHTML = weeklyPanel({ data: state.data, esc, button, embedded:true });
   } catch {
     /* A later poll can recover while the local server restarts. */
   }

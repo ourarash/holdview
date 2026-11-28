@@ -38,3 +38,59 @@ def test_review_labels_citation_spacing_and_library_routes(browser_page, app):
     row=page.locator('.research-pdf-row').first
     expect(row.get_by_role('checkbox')).to_be_visible()
     assert row.get_by_role('checkbox').evaluate('(el)=>el.closest(".file-card") !== null')
+
+
+def test_home_actions_stay_visible_and_stepper_keeps_portfolio_filter(browser_page, app):
+    page=browser_page
+    page.set_viewport_size({'width':1440,'height':900})
+    expect(page.get_by_role('region',name='Weekly session')).to_be_visible()
+    refresh=page.get_by_role('button',name='Refresh all',exact=True)
+    assert refresh.bounding_box()['y']<600
+    snapshot=page.get_by_role('heading',name='Portfolio snapshot',exact=True)
+    assert refresh.bounding_box()['y']<snapshot.bounding_box()['y']
+    expect(page.locator('.wf-strip')).to_have_count(0)
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='Single stocks',exact=True).click()
+    rows=page.locator('.holdings-table .ticker-link')
+    symbols=rows.all_text_contents()
+    assert len(symbols)>1
+    rows.first.click()
+    expect(page.get_by_role('button',name='Previous holding',exact=True)).to_be_disabled()
+    page.get_by_role('button',name='Brief',exact=True).click()
+    page.get_by_role('button',name='Next holding',exact=True).click()
+    expect(page.get_by_role('heading',name=symbols[1],exact=True)).to_be_visible()
+    expect(page).to_have_url(re.compile('tab=brief'))
+    page.reload()
+    page.get_by_role('button',name='Previous holding',exact=True).click()
+    expect(page.get_by_role('heading',name=symbols[0],exact=True)).to_be_visible()
+    before=page.locator('#appShell').get_attribute('class')
+    page.locator('body').press('f')
+    expect(page.locator('#appShell')).to_have_class(re.compile('sidebar-closed'))
+    expect(page.locator('#appShell')).to_have_class(re.compile('dock-closed'))
+    page.locator('body').press('f')
+    assert page.locator('#appShell').get_attribute('class')==before
+    page.goto(app['url']+'/#view=file&path=AGENTS.md')
+    page.locator('body').press('e')
+    expect(page.locator('.ProseMirror')).to_be_visible()
+    page.locator('.ProseMirror').press('f')
+    assert page.locator('#appShell').get_attribute('class')==before
+    page.locator('.ProseMirror').press('ControlOrMeta+s')
+    expect(page.locator('#modal')).not_to_be_visible()
+
+
+def test_caught_up_is_session_scoped_and_does_not_hide_pending_evidence(browser_page, app):
+    page=browser_page
+    payload=app['api']('/api/state')
+    for row in payload['portfolio']['queue']:
+        row.update(status='decided',needs_attention=True)
+    payload['portfolio']['session']['selected']=[r['ticker'] for r in payload['portfolio']['queue']][:1]
+    page.route('**/api/state',lambda route:route.fulfill(json=payload))
+    page.reload()
+    expect(page.get_by_role('heading',name='Caught up for this session',exact=True)).to_be_visible()
+    expect(page.get_by_role('region',name='Evidence requests',exact=True)).to_be_visible()
+    # A trigger outside the finished selection must remain visible and reopen the queue.
+    other=next(r for r in payload['portfolio']['queue'] if r['ticker'] not in payload['portfolio']['session']['selected'])
+    other.update(status='needs_review',triggers=['New filing'])
+    page.reload()
+    expect(page.get_by_role('heading',name='Caught up for this session',exact=True)).to_have_count(0)
+    expect(page.locator('.session-queue')).to_contain_text('New filing')

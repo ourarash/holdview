@@ -1,3 +1,5 @@
+import { homeDashboard } from "./home-dashboard.js";
+
 // Holdview data in the visual components of the supplied mock.
 export function workspaceViews({
   state,
@@ -9,6 +11,7 @@ export function workspaceViews({
   accountCards,
   washView,
   balances,
+  holdingStepper,
 }) {
   const colors = [
     "#cf7772",
@@ -38,40 +41,8 @@ export function workspaceViews({
         .join("") || '<p class="muted">None this session.</p>'
     );
   }
-  function home() {
-    const p = state.data.portfolio,
-      queue = p.queue.filter((q) => q.needs_attention),
-      done = queue.filter((q) => q.status === "decided").length;
-    if (!p.holdings.length && !state.data.research.length)
-      return `<div class="card empty-state"><h2>Your investment workspace</h2><p>Search for a ticker to see a real chart, import your positions, or bring in a research PDF.</p><div class="button-row" style="justify-content:center">${button("Import positions or PDFs", "import", "", true)}${button("Research a ticker", "brief")}${button("Edit investment policy", "policy")}</div><p class="help">No agent runs until you ask.</p></div>`;
-    return `<div class="wf-strip">${[
-      ["Weekly review", "See the decisions waiting for you", "weekly"],
-      ["New / update brief", "Research any holding or ticker", "brief"],
-      ["Pre-trade check", "Calculate account and lot impact", "pretrade"],
-      [
-        "Research PDFs",
-        `${state.data.research.length} original report${state.data.research.length === 1 ? "" : "s"}`,
-        "research",
-      ],
-    ]
-      .map(
-        ([a, b, c]) =>
-          `<button class="wf-card" data-action="${c}"><span class="wf-card-title">${a}</span><span class="wf-card-sub">${b}</span></button>`,
-      )
-      .join(
-        "",
-      )}</div>${freshness(p)}${p.warnings.map((w) => `<div class="callout">${esc(w)}</div>`).join("")}<div class="card"><div class="card-header"><div><h2>Needs a look <span class="section-secondary">· Session queue</span></h2><p class="card-subtitle">Triggers remain visible as you review and decide.</p></div>${button("Review next", "weekly")}</div><div class="queue-progress"><span>${done} of ${queue.length} decided</span><div class="queue-track" role="progressbar" aria-label="Decisions completed" aria-valuenow="${done}" aria-valuemin="0" aria-valuemax="${queue.length || 1}"><span style="width:${queue.length ? (done / queue.length) * 100 : 0}%"></span></div></div><h3>Triggered holdings</h3>${queueRows(queue.filter((q) => q.triggers.length))}<h3>Not yet reviewed (${p.session.remaining} left)</h3><p class="help">This session's selection · up to ${p.session.limit} new holdings per session, largest first. Reviewing or logging a decision removes a holding from this backlog.</p>${queueRows(queue.filter((q) => !q.triggers.length && q.never_reviewed))}<h3>Reviewed this session</h3>${queueRows(queue.filter((q) => !q.triggers.length && !q.never_reviewed))}<details class="quiet-holdings"><summary>Quiet holdings</summary>${
-      p.queue
-        .filter((q) => !q.needs_attention)
-        .map((q) =>
-          button(
-            q.ticker + " · Review anyway",
-            "ticker",
-            `data-symbol="${esc(q.ticker)}"`,
-          ),
-        )
-        .join("") || "<p>None</p>"
-    }</details></div>${balances.snapshot()}${accountCards(p)}<div class="card"><h2>What changed</h2><p class="card-subtitle">Compared with the previous distinct positions for each account; share changes aren’t assumed to be trades.</p>${p.changes.length ? `<div class="table-wrap"><table><thead><tr><th>Ticker</th><th>Change</th><th>Account</th></tr></thead><tbody>${p.changes.map((c) => `<tr><td><span class="ticker-pill small">${esc(c.ticker)}</span></td><td>${esc(c.detail)}</td><td>${esc(c.account)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">${p.baseline ? "Baseline, nothing to compare yet." : "No changes since the previous distinct positions."}</p>`}</div>`;
+  function home(parts) {
+    return homeDashboard({state,esc,button,queueRows,snapshot:balances.snapshot,accountCards,...parts});
   }
   function portfolio() {
     const p = state.data.portfolio,
@@ -142,7 +113,7 @@ export function workspaceViews({
       h = p.holdings.find((h) => h.ticker === state.ticker),
       q = p.queue.find((q) => q.ticker === state.ticker),
       journal = state.data.journal.find((j) => j.ticker === state.ticker);
-    return `<div class="ticker-workspace-header"><div class="ticker-title-line"><button class="back-button" data-view="home" aria-label="Back to Home">←</button><h1>${esc(state.ticker)}</h1>${q ? statusBadge(q.status) : ""}<span class="ticker-quote num">${h || q?.price != null ? money(h?.price ?? q.price, 2) : "Research ticker"}</span>${h ? `<span class="muted ticker-weight">${percent(h.weight_total)} of total</span>` : ""}</div><div class="ticker-actions">${button(state.data.files.some((f) => f.path === `briefs/${state.ticker}.md`) ? "Update brief" : "Create brief", "brief", `data-symbol="${esc(state.ticker)}"`)}${button("Pre-trade check", "pretrade", `data-symbol="${esc(state.ticker)}"`)}${button("Log decision", "journal", `data-symbol="${esc(state.ticker)}"`, true)}${button("Refresh SEC filings", "filings", `data-symbol="${esc(state.ticker)}"`)}</div></div><div class="invalidation-bar"><span class="eyebrow">What would change my mind</span><span>${esc(journal?.invalidation || "Add thesis invalidation criteria when you log a decision.")}</span></div><nav class="ws-subtabs" aria-label="Holding views">${[
+    return `<div class="ticker-workspace-header"><div class="ticker-title-line"><button class="back-button" data-view="home" aria-label="Back to Home">←</button><h1>${esc(state.ticker)}</h1>${holdingStepper(esc)}${q ? statusBadge(q.status) : ""}<span class="ticker-quote num">${h || q?.price != null ? money(h?.price ?? q.price, 2) : "Research ticker"}</span>${h ? `<span class="muted ticker-weight">${percent(h.weight_total)} of total</span>` : ""}</div><div class="ticker-actions">${button(state.data.files.some((f) => f.path === `briefs/${state.ticker}.md`) ? "Update brief" : "Create brief", "brief", `data-symbol="${esc(state.ticker)}"`)}${button("Pre-trade check", "pretrade", `data-symbol="${esc(state.ticker)}"`)}${button("Log decision", "journal", `data-symbol="${esc(state.ticker)}"`, true)}${button("Refresh SEC filings", "filings", `data-symbol="${esc(state.ticker)}"`)}</div></div><div class="invalidation-bar"><span class="eyebrow">What would change my mind</span><span>${esc(journal?.invalidation || "Add thesis invalidation criteria when you log a decision.")}</span></div><nav class="ws-subtabs" aria-label="Holding views">${[
       ["review", "Review"],
       ["brief", "Brief"],
       ["chart", "Chart & indicators"],

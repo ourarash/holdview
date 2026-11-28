@@ -14,7 +14,7 @@ export function setupSessionUI({
   toast,
 }) {
   const $ = (s) => document.querySelector(s);
-  function card() {
+  function card(forceCompact = false) {
     const s = state.data.setup,
       p = state.data.portfolio;
     if (!s.ready)
@@ -22,15 +22,16 @@ export function setupSessionUI({
     const overview = state.data.reviews
       .filter((r) => r.kind === "overview")
       .sort((a, b) => b.created.localeCompare(a.created))[0];
-    const compact = state.data.reviews.some((r) => r.kind === "review") || p.session.picked;
-    const card = `<div class="card session-card"><div class="card-header"><div><h2>${overview ? "Portfolio overview" : "Start with one portfolio overview"}</h2><p class="card-subtitle">One agent turn over your holdings, lots, realized history and policy. Choose a few for full reviews.</p></div><div class="button-row">${button(overview ? "Update overview" : "Run portfolio overview", "overview", "", true)}${button("Setup", "setup")}</div></div>${!s.policy_known ? `<p class="help policy-unknown"><button class="badge badge-neutral" data-action="status-help" data-label="Goals unset" data-help="Reviews can cover sourced facts; fit with your goals is unavailable until you add your preferences. You can set a horizon and cash needs later, or leave either unknown.">Goals unset ⓘ</button> <button class="pill-btn" data-action="setup">Set goals →</button></p>` : ""}${overview ? `<p class="help">${esc(overview.created.slice(0, 10))} · ${overview.snapshot === p.snapshot.id ? "Current snapshot" : "Earlier snapshot — refresh the overview before choosing"} · Figures verified against frozen data; ranking is agent judgment.</p><form id="overviewSelection">${overviewRows({overview, session:p.session, esc, button})}<button type="submit" class="primary-pill" ${overview.snapshot === p.snapshot.id ? "" : "disabled"}>Use selected holdings this session</button><p class="help">Choose 1–5; 3–5 is a useful starting point. Full reviews run only when you ask.</p></form>` : '<p class="muted">Your first import is a baseline. No need to run a full review for every holding.</p>'}<div class="button-row">${button("New session", "new-session")}<span class="help">${p.session.limit} first reviews per session · ${p.session.remaining} not yet reviewed</span></div></div>`;
-    return compact ? `<details class="session-overview"><summary>Portfolio overview & session selection</summary>${card}</details>` : card;
+    const compact = (forceCompact && !!overview) || state.data.reviews.some((r) => r.kind === "review") || p.session.picked;
+    const card = `<div class="card session-card"><div class="card-header"><div><h2>${overview ? "Portfolio overview" : "Start with one portfolio overview"}</h2><p class="card-subtitle">One agent turn over your holdings, lots, realized history and policy. Choose a few for full reviews.</p></div><div class="button-row">${button(overview ? "Update overview" : "Run portfolio overview", "overview", "", true)}${button("Setup", "setup")}</div></div>${!s.policy_known ? `<p class="help policy-unknown-details"><button class="badge badge-neutral" data-action="status-help" data-label="Goals unset" data-help="Reviews can cover sourced facts; fit with your goals is unavailable until you add your preferences. You can set a horizon and cash needs later, or leave either unknown.">Goals unset ⓘ</button> <button class="pill-btn" data-action="setup">Set goals →</button></p>` : ""}${overview ? `<p class="help">${esc(overview.created.slice(0, 10))} · ${overview.snapshot === p.snapshot.id ? "Current snapshot" : "Earlier snapshot — refresh the overview before choosing"} · Figures verified against frozen data; ranking is agent judgment.</p><form id="overviewSelection">${overviewRows({overview, session:p.session, esc, button})}<button type="submit" class="primary-pill" ${overview.snapshot === p.snapshot.id ? "" : "disabled"}>Use selected holdings this session</button><p class="help">Choose 1–5; 3–5 is a useful starting point. Full reviews run only when you ask.</p></form>` : '<p class="muted">Your first import is a baseline. No need to run a full review for every holding.</p>'}<div class="button-row">${button("New session", "new-session")}<span class="help">${p.session.limit} first reviews per session · ${p.session.remaining} not yet reviewed</span></div></div>`;
+    return compact ? `<details class="session-overview" ${state.sessionPickerOpen ? "open" : ""}><summary>Portfolio overview & session selection</summary>${card}</details>` : card;
   }
   function mount() {
     const form = $("#overviewSelection");
     if (form)
       form.onsubmit = (e) => {
         e.preventDefault();
+        state.sessionPickerOpen = true;
         formTask(form, async () => {
           await api("/api/session", {
             selection: [...form.querySelectorAll("input:checked")].map(
@@ -147,6 +148,7 @@ export function setupSessionUI({
         setup();
         return true;
       }
+      state.sessionPickerOpen = true;
       const job = await api("/api/jobs", {
         kind: "overview",
         agent: state.agent,

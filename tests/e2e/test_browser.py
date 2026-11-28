@@ -403,6 +403,7 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
     # A live run must not keep route restoration locked while its poll is active.
     page.locator('#mainContent').get_by_role('button',name='Home',exact=True).click()
     expect(page).to_have_url(re.compile('#view=home'))
+    page.get_by_text('Recent runs',exact=True).click()
     activity=page.get_by_role('region',name='Research activity')
     expect(activity).to_contain_text('NVDA · review')
     page.unroute(endpoint)
@@ -1253,8 +1254,8 @@ def test_evidence_cards_cap_visible_requests_and_explain_how_to_fetch(browser_pa
     page=browser_page
     page.reload()
     panel=page.get_by_role('region',name='Evidence requests',exact=True)
-    expect(panel.locator('.evidence-request:visible')).to_have_count(3)
-    expect(panel.get_by_role('heading')).to_contain_text('3 things would help')
+    expect(panel.locator('.evidence-request:visible')).to_have_count(2)
+    expect(panel.get_by_role('heading')).to_contain_text('2 things would help')
     panel.get_by_role('button',name='How to get it',exact=True).first.click()
     expect(page.locator('#modal')).to_contain_text('Merrill →')
     page.locator('#modal').evaluate('(d)=>d.close()')
@@ -1302,7 +1303,7 @@ def test_guided_checklist_updates_when_download_arrives_and_copies_scoped_instru
     app['api']('/api/inbox/settings',{'folder':str(folder)})
     page=browser_page;page.reload()
     page.clock.install()
-    page.get_by_role('region',name='Evidence requests',exact=True).get_by_role('button',name='Get fresh data',exact=True).click()
+    page.get_by_role('button',name='Get fresh data',exact=True).first.click()
     modal=page.locator('#modal')
     expect(modal.locator('[data-checklist-id="positions"]')).to_contain_text('To get')
     expect(page.get_by_role('button',name='Copy instructions for Claude · Merrill research',exact=True)).to_be_visible()
@@ -1366,6 +1367,7 @@ def test_overview_uses_saved_fact_columns_and_one_actionable_sector_notice(brows
     source_state['setup']['sec_ready']=False
     page.route('**/api/state',lambda route:route.fulfill(json=source_state))
     page.reload()
+    page.get_by_text('Portfolio overview & session selection',exact=True).click()
     table=page.locator('.overview-table')
     expect(table).to_be_visible()
     expect(table.locator('th')).to_contain_text(['Holding','% of portfolio','Unrealized gain / loss','Why review'])
