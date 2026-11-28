@@ -4,6 +4,8 @@ import { setupCharts } from "./charts.js";
 import { mountModelPicker } from "./workflow-models.js";
 import { setupRouting } from "./routing.js";
 import { setupResearchTools } from "./research-ui.js";
+import { renderScorecard } from "./journal-scorecard.js";
+import { setupWorkflowUI } from "./workflow-ui.js";
 import { setupAgentUI } from "./agents-ui.js";
 import { balanceViews } from "./balances-ui.js";
 import { workspaceViews } from "./workspace-views.js";
@@ -12,7 +14,7 @@ import { reviewView } from "./review-ui.js";
 import { renderJobReviewers } from "./job-review.js";
 import { weeklyPanel, runRefresh } from "./weekly-ui.js";
 import { claimHelp } from "./claim-help.js";
-import { sourceLibrary, sourcePreparation } from "./source-prep.js";
+import { sourceLibrary } from "./source-prep.js";
 import {
   decisionForm,
   bindDecisionControls,
@@ -250,8 +252,11 @@ function renderView() {
       portfolioView();
   else if (state.view === "research") {
     content.innerHTML = researchView();
-  } else if (state.view === "journal") content.innerHTML = journalView();
-  else if (state.view === "ticker") {
+  } else if (state.view === "journal") {
+    content.innerHTML = journalView();
+    const target = $("#scorecardPanel");
+    if (target) renderScorecard(target, { api, esc, percent }).catch(showError);
+  } else if (state.view === "ticker") {
     content.innerHTML = tickerView();
     loadTickerTab().catch(showError);
   } else if (state.view === "pdf") return;
@@ -347,6 +352,13 @@ function researchLibraryView() {
     .join("")}`;
 }
 function journalView() {
+  const nav = `<nav class="ws-subtabs" aria-label="Journal views">${["entries", "scorecard"].map((mode) => `<button data-action="journal-mode" data-mode="${mode}" class="${(state.journalMode || "entries") === mode ? "active" : ""}">${mode === "entries" ? "Entries" : "Scorecard"}</button>`).join("")}</nav>`;
+  if (state.journalMode === "scorecard")
+    return (
+      nav +
+      '<div class="card"><h2>Decision scorecard</h2><div id="scorecardPanel" role="status">Loading outcomes…</div></div>'
+    );
+
   const f = state.journalFilter || {},
     entries = state.data.journal.filter(
       (j) =>
@@ -358,16 +370,19 @@ function journalView() {
   if (f.sort === "oldest") entries.reverse();
   else if (f.sort === "ticker")
     entries.sort((a, b) => a.ticker.localeCompare(b.ticker));
-  return `<div class="card"><div class="card-header"><div><h2>Decision journal</h2><p class="card-subtitle">Confirmed decisions stay unchanged. Fills are appended later.</p></div><div class="button-row">${button("Decision scorecard", "scorecard")}${button("+ Log decision", "journal", "", true)}</div></div><div class="list-controls">${select("Ticker", "journalTicker", [["", "All tickers"], ...[...new Set(state.data.journal.map((j) => j.ticker))].sort()], f.ticker)}${select("Action", "journalAction", [["", "All actions"], "hold", "trim", "add", "sell", "watch"], f.action)}${field("From", "journalFrom", "date", f.from || "")}${field("Through", "journalTo", "date", f.to || "")}${select(
-    "Sort",
-    "journalSort",
-    [
-      ["newest", "Newest first"],
-      ["oldest", "Oldest first"],
-      ["ticker", "Ticker"],
-    ],
-    f.sort || "newest",
-  )}</div><p class="help">${entries.length} of ${state.data.journal.length} decisions</p>${entries.map(journalCard).join("") || '<p class="muted">No matching decisions.</p>'}</div>`;
+  return (
+    nav +
+    `<div class="card"><div class="card-header"><div><h2>Decision journal</h2><p class="card-subtitle">Confirmed decisions stay unchanged. Fills are appended later.</p></div><div class="button-row">${button("Decision scorecard", "scorecard")}${button("+ Log decision", "journal", "", true)}</div></div><div class="list-controls">${select("Ticker", "journalTicker", [["", "All tickers"], ...[...new Set(state.data.journal.map((j) => j.ticker))].sort()], f.ticker)}${select("Action", "journalAction", [["", "All actions"], "hold", "trim", "add", "sell", "watch"], f.action)}${field("From", "journalFrom", "date", f.from || "")}${field("Through", "journalTo", "date", f.to || "")}${select(
+      "Sort",
+      "journalSort",
+      [
+        ["newest", "Newest first"],
+        ["oldest", "Oldest first"],
+        ["ticker", "Ticker"],
+      ],
+      f.sort || "newest",
+    )}</div><p class="help">${entries.length} of ${state.data.journal.length} decisions</p>${entries.map(journalCard).join("") || '<p class="muted">No matching decisions.</p>'}</div>`
+  );
 }
 function journalCard(j) {
   const h = state.data.portfolio.holdings.find((h) => h.ticker === j.ticker);
@@ -428,97 +443,7 @@ async function loadTickerTab() {
   else await charts.render(target);
 }
 function workflowForm(kind, ticker = "") {
-  if (kind === "group") return agentUI.openGroup();
-  const review = kind === "review",
-    group = kind === "group";
-  const names = {
-    review: "Independent holding review",
-    brief: "New / update brief",
-    chat: "Ask agent",
-    digest: "Digest research PDFs",
-    group: "Discuss one disagreement",
-    investigation: "Research investigation",
-    signal: "Record a signal hypothesis",
-    transcript: "Research an earnings transcript",
-  };
-  const prefs = review ? state.data.review_defaults || {} : {};
-  const defaultAgent =
-    prefs.agent ||
-    (["codex", "claude", "agy"].includes(state.agent) ? state.agent : "codex");
-  const docs = state.data.research;
-  const body = modal(
-    names[kind] || kind,
-    `<form id="workflowForm"><div class="form-grid">${["review", "brief", "signal", "transcript"].includes(kind) ? field("Ticker", "ticker", "text", ticker, "required") : field("Ticker (optional)", "ticker", "text", ticker)}${select("Agent / synthesis agent", "agent", agentOptions(), defaultAgent)}<div id="workflowModel"></div><label class="form-field wide">${kind === "transcript" ? "Quarter or focus (optional; defaults to the latest original IR transcript)" : "Question or research focus"}<textarea name="question" rows="3" ${group ? "required" : ""}></textarea></label>${review ? ["bull", "bear", "risk"].map((r) => `<div>${select(r[0].toUpperCase() + r.slice(1) + " agent", r, agentOptions(), prefs.roles?.[r] || defaultAgent)}<div id="workflowModel-${r}"></div></div>`).join("") : ""}<label class="form-field"><span><input name="web" type="checkbox" ${(review ? prefs.web : ["brief", "transcript", "investigation"].includes(kind)) ? "checked" : ""}> Allow web research</span></label></div>${docs.length ? `<details ${kind === "digest" ? "open" : ""}><summary>Attach original research</summary>${docs.map((d) => `<label class="form-field"><span><input type="checkbox" name="pdf" value="${esc(d.path)}" ${kind === "digest" ? "checked" : ""}> ${esc(d.name)} (${d.pages} pages)</span></label>`).join("")}</details>` : ""}<p class="help">Your policy, holdings, brief, digests, journal${charts.context() ? " and current chart" : ""} are frozen with this run.</p><button class="primary-pill" type="submit">Start ${kind}</button></form>`,
-  );
-  const picker = mountModelPicker($("#workflowModel"), {
-    api,
-    agent: defaultAgent,
-    model: prefs.model || "",
-    effort: prefs.effort || "",
-    label: review ? "synthesis" : kind,
-  });
-  if (review || kind === "brief") {
-    const form = $("#workflowForm");
-    const sourceSlot = document.createElement("section");
-    sourceSlot.className = "source-preparation";
-    form.querySelector("button[type=submit]").before(sourceSlot);
-    const renderSources = () =>
-      (sourceSlot.innerHTML = sourcePreparation({
-        sources: state.data.web_sources,
-        ticker: form.elements.ticker.value,
-        esc,
-      }));
-    renderSources();
-    form.elements.ticker.addEventListener("change", renderSources);
-  }
-  $("#workflowForm").elements.agent.onchange = (e) =>
-    picker.setAgent(e.target.value);
-  const rolePickers = {};
-  if (review)
-    for (const role of ["bull", "bear", "risk"]) {
-      rolePickers[role] = mountModelPicker($("#workflowModel-" + role), {
-        api,
-        agent: prefs.roles?.[role] || defaultAgent,
-        model: prefs.role_models?.[role] || "",
-        effort: prefs.role_efforts?.[role] || "",
-        label: role,
-      });
-      $("#workflowForm").elements[role].onchange = (e) =>
-        rolePickers[role].setAgent(e.target.value);
-    }
-  $("#workflowForm").onsubmit = (e) => {
-    e.preventDefault();
-    const form = e.target;
-    formTask(form, async () => {
-      const f = new FormData(form);
-      const data = Object.fromEntries(f);
-      data.kind = kind;
-      data.web = f.has("web");
-      Object.assign(data, picker.get());
-      if (charts.context() && data.ticker?.toUpperCase() === state.ticker)
-        data.chart = charts.context();
-      data.attachments = f.getAll("pdf").map((path) => ({ path }));
-      if (review)
-        data.roles = Object.fromEntries(
-          ["bull", "bear", "risk"].map((r) => [r, data[r]]),
-        );
-      if (review) {
-        data.role_models = Object.fromEntries(
-          Object.entries(rolePickers).map(([r, p]) => [r, p.get().model]),
-        );
-        data.role_efforts = Object.fromEntries(
-          Object.entries(rolePickers).map(([r, p]) => [r, p.get().effort]),
-        );
-      }
-      if (group)
-        data.participants = String(data.participants)
-          .split(",")
-          .map((x) => x.trim());
-      const job = await api("/api/jobs", data);
-      $("#modal").close();
-      showJob(job);
-    });
-  };
+  return workflows.open(kind, ticker);
 }
 function jobActivity() {
   const byId = new Map(state.data.jobs.map((job) => [job.id, job]));
@@ -1632,8 +1557,10 @@ document.addEventListener("click", async (e) => {
         t.disabled = false;
       }
     } else if (a === "events") eventsDialog();
-    else if (a === "scorecard") await scorecardDialog();
-    else if (a === "what-if") whatIfDialog();
+    else if (a === "scorecard" || a === "journal-mode") {
+      state.journalMode = t.dataset.mode || "scorecard";
+      navigate("journal");
+    } else if (a === "what-if") whatIfDialog();
     else if (a === "calendar") calendarDialog();
   } catch (err) {
     if ($("#modal").open) errorAt($("#modalBody"), err);
@@ -1751,6 +1678,20 @@ const agentUI = setupAgentUI({
   pollJob,
   renderContexts,
 });
+const workflows = setupWorkflowUI({
+  state,
+  api,
+  esc,
+  modal,
+  field,
+  select,
+  agentOptions,
+  agentUI,
+  charts,
+  formTask,
+  showJob,
+});
+
 refresh()
   .then(async () => {
     await agentUI.restore();
@@ -1758,13 +1699,6 @@ refresh()
   })
   .catch(showError);
 
-async function scorecardDialog() {
-  const r = await api("/api/scorecard");
-  modal(
-    "Decision scorecard",
-    `<p class="help">${r.assumptions.map(esc).join("<br>")}</p>${r.records.map((row) => `<h3>${esc(row.ticker)} · ${esc(row.action || "")} · ${esc(row.date || "")}</h3><p class="help">${esc(row.status)}</p><div class="table-wrap"><table><thead><tr><th>Horizon</th><th>Security total return</th><th>SPY total return</th><th>vs doing nothing</th><th>${["sell", "trim"].includes(row.action) ? "Cash proceeds vs SPY" : "Investment vs SPY"}</th><th>Reinvest in SPY vs keep shares</th><th>Status / units</th></tr></thead><tbody>${row.horizons.map((h) => `<tr><td>${h.months} months</td><td>${percent(h.ticker_return_pct)}</td><td>${percent(h.spy_return_pct)}</td><td>${h.vs_doing_nothing == null ? "Unavailable" : Number(h.vs_doing_nothing).toFixed(2)}</td><td>${h.vs_spy == null ? "Unavailable" : Number(h.vs_spy).toFixed(2)}</td><td>${h.reinvest_spy_vs_holding == null ? "—" : Number(h.reinvest_spy_vs_holding).toFixed(2)}</td><td>${esc(h.status)}</td></tr>`).join("")}</tbody></table></div>`).join("") || "<p>No eligible decisions yet.</p>"}`,
-  );
-}
 function whatIfDialog() {
   modal(
     "Portfolio what-if",

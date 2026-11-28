@@ -7,6 +7,24 @@ from playwright.sync_api import expect
 pytestmark=pytest.mark.e2e_browser
 
 
+def test_workflow_defaults_are_compact_and_scorecard_is_a_journal_tab(browser_page):
+    page = browser_page
+    page.get_by_role('button', name='Portfolio', exact=True).click()
+    page.get_by_role('button', name='NVDA', exact=True).click()
+    page.get_by_role('button', name='Run review', exact=True).click()
+    expect(page.locator('#workflowForm [name=question]')).not_to_be_visible()
+    expect(page.locator('#workflowForm [name=web]')).to_be_visible()
+    page.get_by_text('Customize', exact=True).click()
+    expect(page.locator('#workflowForm [name=question]')).to_be_visible()
+    page.get_by_role('button', name='Close dialog', exact=True).click()
+    page.get_by_role('button', name='Journal', exact=True).first.click()
+    page.get_by_role('button', name='Scorecard', exact=True).click()
+    expect(page.locator('#scorecardPanel')).to_contain_text('No eligible decisions')
+    expect(page.locator('#modal')).not_to_be_visible()
+    page.get_by_role('button', name='Entries', exact=True).click()
+    expect(page.get_by_role('button', name='+ Log decision', exact=True)).to_be_visible()
+
+
 def test_weekly_batch_reviews_show_individual_results_and_refresh_status(browser_page, app):
     page = browser_page
     page.route('**/api/refresh-all', lambda route: route.fulfill(json={'tickers':{'NVDA':{'prices':'updated','filings':'skipped: set SEC contact'}},'results':{},'errors':{},'quotes':{}}))
@@ -793,6 +811,7 @@ def test_event_discovery_confirmation_and_per_role_model_picker(browser_page,app
     page.get_by_role('button',name='Portfolio',exact=True).click()
     page.get_by_role('button',name='NVDA',exact=True).click()
     page.get_by_role('button',name='Run review',exact=True).click()
+    page.get_by_text('Customize',exact=True).click()
     page.get_by_role('button',name='Choose bull model',exact=True).click()
     panel=page.locator('#workflowModel-bull')
     panel.get_by_role('radio').filter(has_text='Test quick').click()
