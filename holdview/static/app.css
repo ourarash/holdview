@@ -2690,6 +2690,104 @@ dialog::backdrop {
 .form-field.wide {
   grid-column: 1/-1;
 }
+dialog:has(.decision-form) {
+  width: min(600px, 94vw);
+}
+.decision-form .form-field {
+  margin-bottom: 19px;
+}
+.decision-form .form-field[hidden] {
+  display: none;
+}
+.decision-form textarea {
+  line-height: 1.55;
+}
+.decision-optional {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: normal;
+  margin-left: 5px;
+}
+.decision-action-group {
+  border: 0;
+  padding: 0;
+  margin: 0 0 19px;
+  min-width: 0;
+}
+.decision-action-group legend {
+  padding: 0;
+  font-size: 13px;
+  margin-bottom: 9px;
+}
+.decision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.decision-choice {
+  position: relative;
+  flex: 1;
+  min-width: 65px;
+}
+.decision-choice input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.decision-choice span {
+  display: block;
+  text-align: center;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.decision-choice input:checked + span {
+  border-color: var(--primary);
+  background: var(--surface-note);
+  color: var(--primary);
+}
+.decision-choice input:focus-visible + span {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.decision-action-help {
+  margin: 9px 0 0;
+}
+.decision-recheck input {
+  width: min(100%, 210px);
+}
+.decision-extra,
+.decision-proposal {
+  border-top: 1px solid var(--border);
+  padding: 12px 0;
+  font-size: 13px;
+}
+.decision-extra summary,
+.decision-proposal summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.decision-extra .form-field {
+  margin-top: 12px;
+  margin-bottom: 0;
+}
+.decision-baselines p {
+  margin: 12px 0;
+}
+.decision-baselines small {
+  display: block;
+  margin-top: 3px;
+}
+.decision-save {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.decision-save .help {
+  margin: 0 0 12px;
+}
 input,
 select,
 textarea {

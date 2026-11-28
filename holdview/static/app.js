@@ -12,6 +12,11 @@ import { reviewView } from "./review-ui.js";
 import { renderJobReviewers } from "./job-review.js";
 import { claimHelp } from "./claim-help.js";
 import { sourceLibrary, sourcePreparation } from "./source-prep.js";
+import {
+  decisionForm,
+  bindDecisionControls,
+  baselineSummary,
+} from "./decision-form.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) =>
@@ -735,33 +740,26 @@ async function journalDialog(ticker = "", proposal = null) {
       ].filter(Boolean),
     ),
   ];
-  modal(
-    "Confirm a decision",
-    `<form id="journalForm"><div class="form-grid">${field("Ticker", "ticker", "text", ticker, 'required list="tickerList"')}<datalist id="tickerList">${options.map((t) => `<option>${t}</option>`).join("")}</datalist>${select("Your decision", "action", ["hold", "trim", "add", "sell", "watch"])}${field("Re-check date", "recheck", "date", dateInput(90), "required")}${select(
-      "Optional trigger",
-      "trigger_kind",
-      [
-        ["", "None"],
-        ["price_above", "Price above"],
-        ["price_below", "Price below"],
-        ["weight_above", "Weight above (% total)"],
-      ],
-    )}${field("Trigger level", "trigger_value", "number", "", 'step="any"')}<label class="form-field wide">Reason<textarea name="reason" rows="4" required></textarea></label><label class="form-field wide">What would change my mind<textarea name="invalidation" rows="3"></textarea></label></div><p class="help">Confirming records your decision and available price baselines. A trade is only marked acted after you record an actual fill.</p><button type="submit" class="primary-pill">Confirm decision</button></form>`,
-  );
-  const initialAction = proposal
-    ? proposal.action === "buy"
-      ? "add"
-      : "trim"
-    : "hold";
-  $("#journalForm").elements.action.value = initialAction;
-  $("#journalForm").insertAdjacentHTML(
-    "afterbegin",
-    `${proposal ? `<div class="callout" id="decisionProposal">Checked proposal: ${esc(proposal.action)} ${esc(proposal.shares)} ${esc(proposal.ticker)} @ ${money(Number(proposal.price), 2)} · ${esc(proposal.broker)} / ${esc(proposal.account)}${proposal.lots?.length ? " · Lots " + proposal.lots.map((l) => esc(l.lot_id) + ": " + esc(l.shares)).join(", ") : ""}. The calculation is checked again on confirmation.</div>` : ""}<div class="baseline-preview help" id="decisionBaselines" role="status">Checking decision price baselines…</div>`,
-  );
+  const form = modal(
+    ticker ? `Log your ${ticker} decision` : "Log a decision",
+    decisionForm({
+      ticker,
+      tickers: options,
+      recheck: dateInput(28),
+      proposal,
+      esc,
+      money,
+    }),
+  ).querySelector("#journalForm");
+  bindDecisionControls(form);
+  let baselineVersion = 0;
   async function baselines() {
-    const symbol = $("#journalForm")
-      ?.elements.ticker.value.trim()
-      .toUpperCase();
+    const symbol = form.elements.ticker.value.trim().toUpperCase();
+    const version = ++baselineVersion;
+    const preview = form.querySelector("#decisionBaselines");
+    preview.textContent = symbol
+      ? "Checking available prices…"
+      : "Choose a ticker to record available prices.";
     if (!symbol) return;
     try {
       await api("/api/prices/refresh-all", {
@@ -770,7 +768,7 @@ async function journalDialog(ticker = "", proposal = null) {
       });
       await refresh(false);
       const result = await api("/api/quotes?ticker=" + symbol);
-      if (!$("#decisionBaselines")) return;
+      if (!form.isConnected || version !== baselineVersion) return;
       const held = state.data.portfolio.holdings.find(
         (h) => h.ticker === symbol,
       );
@@ -782,34 +780,35 @@ async function journalDialog(ticker = "", proposal = null) {
               source: "Broker import",
             }
           : result.quote;
-      $("#decisionBaselines").textContent = [
-        ["Decision", q],
-        ["SPY", result.spy],
-      ]
-        .map(
-          ([name, q]) =>
-            `${name}: ${q.price == null ? "Unavailable" : money(Number(q.price), 2)} · ${q.timestamp || q.as_of || "no baseline"} · ${q.source}`,
-        )
-        .join(" | ");
+      preview.innerHTML = baselineSummary({
+        ticker: symbol,
+        quote: q,
+        spy: result.spy,
+        esc,
+        money,
+      });
     } catch (e) {
-      if ($("#decisionBaselines"))
-        $("#decisionBaselines").textContent =
-          "Using available cached baselines. " + e.message;
+      if (form.isConnected && version === baselineVersion)
+        preview.textContent =
+          "Available price lookup failed. Missing prices will be saved as unavailable. " +
+          e.message;
     }
   }
   let baselineTask;
-  $("#journalForm").elements.ticker.onchange = () => {
+  form.elements.ticker.onchange = () => {
     baselineTask = baselines();
   };
-  $("#journalForm").onsubmit = (e) => {
+  form.onsubmit = (e) => {
     e.preventDefault();
     formTask(e.target, async () => {
       await baselineTask;
       const data = Object.fromEntries(new FormData(e.target));
       if (proposal) data.proposal = proposal;
-      const review = state.data.reviews.find(
+      const matching = state.data.reviews.filter(
         (r) => r.kind === "review" && r.ticker === data.ticker.toUpperCase(),
       );
+      const review =
+        matching.find((r) => r.path === state.reviewPath) || matching[0];
       data.review = review?.path || "";
       data.provenance = review
         ? {
@@ -823,7 +822,7 @@ async function journalDialog(ticker = "", proposal = null) {
       $("#modal").close();
       await refresh(false);
       navigate("journal");
-      toast("Decision confirmed; original entry preserved");
+      toast("Decision saved to your journal");
     });
   };
   baselineTask = baselines();

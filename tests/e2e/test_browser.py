@@ -104,9 +104,11 @@ def test_portfolio_lots_pretrade_and_confirmed_decision_survive_reload(browser_p
     expect(page.locator('#pretradeResult')).to_contain_text('19.4%')
     page.get_by_role('button',name='Close dialog').click()
     page.get_by_role('button',name='Log decision',exact=True).click()
+    expect(page.locator('#journalForm input[name=action]:checked')).to_have_count(0)
+    page.get_by_role('radio',name='Hold',exact=True).check()
     page.locator('[name=reason]').fill('Reviewed policy and long-term thesis')
     page.locator('[name=invalidation]').fill('Persistent margin deterioration')
-    page.get_by_role('button',name='Confirm decision').click()
+    page.get_by_role('button',name='Save decision').click()
     expect(page.locator('#mainContent')).to_contain_text('Reviewed policy and long-term thesis')
     page.reload()
     page.get_by_role('button',name='Journal',exact=True).first.click()
@@ -139,6 +141,38 @@ def test_original_pdf_search_page_quote_and_context_identity(browser_page,app):
     page.get_by_role('button',name='Toggle agents').click()
     page.get_by_role('button',name='Send',exact=True).click()
     expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
+
+
+def test_simple_decision_requires_a_choice_and_keeps_selected_review_and_optional_reminder(browser_page, app):
+    from urllib.parse import quote
+    from holdview.store import markdown_record
+    page = browser_page
+    selected = 'reviews/review-NVDA-a.md'
+    for name in (selected, 'reviews/review-NVDA-z.md'):
+        app['store'].write(name, markdown_record({'kind': 'review', 'ticker': 'NVDA', 'created': '2026-11-28T12:00:00Z'}, '## Decision summary\n\nSynthetic review.'))
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=review&review=' + quote(selected, safe=''))
+    page.get_by_role('button', name='Log decision', exact=True).click()
+    expect(page.get_by_role('heading', name='Log your NVDA decision')).to_be_visible()
+    expect(page.locator('#journalForm input[name=ticker]')).to_be_hidden()
+    expect(page.locator('#decisionTrigger')).to_be_hidden()
+    expect(page.locator('#decisionBaselines')).to_be_hidden()
+    page.get_by_label('Why this decision?', exact=True).fill('Synthetic reason from the owner')
+    page.get_by_role('button', name='Save decision', exact=True).click()
+    assert not app['api']('/api/state')['journal']
+    page.get_by_role('radio', name='Hold', exact=True).check()
+    page.get_by_text('Add a price or weight reminder', exact=True).click()
+    page.get_by_label('Remind me when', exact=True).select_option('price_above')
+    expect(page.get_by_label('Price ($)', exact=True)).to_be_visible()
+    page.get_by_label('Price ($)', exact=True).fill('155.25')
+    page.get_by_role('button', name='Save decision', exact=True).click()
+    expect(page.locator('#modal')).not_to_be_visible()
+    saved = app['api']('/api/state')['journal'][0]
+    assert saved['review'] == selected
+    assert saved['action'] == 'hold'
+    assert saved['invalidation'] == ''
+    assert saved['trigger_value'] == '155.25'
+    assert saved['recheck'] == (date.today() + timedelta(days=28)).isoformat()
 
 
 def test_review_from_fake_cli_group_chat_and_policy_edit(browser_page,app):
@@ -466,10 +500,12 @@ def test_pretrade_proposal_survives_decision_and_prefills_actual_fill(browser_pa
     page.get_by_role('button',name='Calculate before / after').click()
     page.get_by_role('button',name='Record your decision',exact=True).click()
     expect(page.locator('#decisionProposal')).to_contain_text('N1: 10')
-    expect(page.locator('#journalForm [name=action]')).to_have_value('trim')
+    expect(page.get_by_role('radio',name='Trim',exact=True)).to_be_checked()
+    page.get_by_text('Checked trade details',exact=True).click()
+    page.get_by_text('Prices recorded with this decision',exact=True).click()
     expect(page.locator('#decisionBaselines')).to_contain_text('SPY: $598')
     page.locator('[name=reason]').fill('Reduce concentration using this checked lot')
-    page.get_by_role('button',name='Confirm decision',exact=True).click()
+    page.get_by_role('button',name='Save decision',exact=True).click()
     expect(page.locator('.proposal-summary')).to_contain_text('N1: 10')
     saved=app['api']('/api/state')['journal'][0]
     assert saved['proposal']['shares']=='10'

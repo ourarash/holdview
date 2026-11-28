@@ -397,3 +397,16 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   an invented confidence percentage. Production diagram integration awaits
   the owner's choice. Validation: 101 backend/HTTP and 35 Chromium tests pass;
   both previews and expandable explanations were checked in the browser.
+
+### Calm decision logging
+- [x] Replace the large grid with a compact, single-column note: explicit action,
+  reason, optional change-of-mind condition and an editable re-check date.
+  Hide repeated ticker entry in a holding; put optional reminders, checked trade
+  details and human-readable price baselines under expandable sections.
+- [x] Require an explicit action rather than silently defaulting to Hold. Keep
+  checked proposals and append-only journal behavior. When viewing an older
+  review, link the decision to that selected version.
+- Validation: 101 backend/HTTP and 36 Chromium tests passed, including the
+  narrow-screen form, required action, optional price reminder, selected review,
+  reload persistence and checked-lot proposal. The real ORCL form was inspected
+  and closed without adding a journal entry.
