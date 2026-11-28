@@ -128,3 +128,21 @@ def test_policy_frontmatter_is_the_numeric_cap_source(store):
     store.write('AGENTS.md','---\nposition_cap_pct: 12\nstock_sector_cap_pct: 35\n---\n# Policy\nLong term.\n')
     assert store.settings()['position_cap_pct']==12
     assert store.settings()['stock_sector_cap_pct']==35
+
+
+def test_public_pdf_with_empty_open_password_keeps_original_bytes(store):
+    import io
+    from pypdf import PdfWriter
+    from holdview.demo import sample_pdf
+    from holdview.research import upload_pdf, pdf_pages
+    writer=PdfWriter(clone_from=io.BytesIO(sample_pdf()))
+    writer.encrypt(user_password='',owner_password='synthetic-owner-only')
+    output=io.BytesIO();writer.write(output);raw=output.getvalue()
+    result=upload_pdf(store,'public-filing.pdf',raw,'2026-11-20')
+    assert store.path(result['path']).read_bytes()==raw
+    assert 'Synthetic research' in pdf_pages(store,result['path'])[0]['text']
+    locked=PdfWriter(clone_from=io.BytesIO(sample_pdf()))
+    locked.encrypt(user_password='synthetic-required-password')
+    output=io.BytesIO();locked.write(output)
+    with pytest.raises(ValueError,match='unlocked PDF'):
+        upload_pdf(store,'locked.pdf',output.getvalue())

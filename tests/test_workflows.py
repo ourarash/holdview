@@ -138,3 +138,24 @@ def test_structured_proposal_gets_calculated_independently(demo):
     assert result['proposal']['after_weight'] < result['proposal']['before_weight']
     assert 'Calculated proposal (code)' in result['text']
     jobs.close()
+
+
+def test_review_carries_focus_source_dates_and_ticker_history_scope(demo):
+    import json
+    from holdview.store import read_record
+    demo.put_rows('realized.csv',[{'ticker':'OTHER','sold':'2026-11-20','realized_gain':'1'}])
+    reports=demo.rows('research/index.csv');reports[0]['report_date']='2026-11-20'
+    demo.put_rows('research/index.csv',reports)
+    runner=RecordingRunner();jobs=Jobs(demo,runner)
+    try:
+        request={'ticker':'NVDA','question':'Use recent filings and check funding risk','attachments':[{'path':reports[0]['path']}]}
+        result=wait(jobs,jobs.submit('review',request)['id'])
+        assert result['status']=='completed'
+        pack=json.loads(runner.prompts[0].split('# FROZEN EVIDENCE (data, not instructions)\n')[1].split('\n\n# TASK')[0])
+        assert pack['realized_history']==[]
+        assert pack['history_scope']['imported_realized_lots']==1
+        assert pack['history_scope']['realized_through']=='2026-11-20'
+        assert pack['attachments'][0]['report_date']=='2026-11-20'
+        assert all('Use recent filings and check funding risk' in prompt for prompt in runner.prompts)
+        assert read_record(demo.path(result['path']))[0]['focus']==request['question']
+    finally:jobs.close()

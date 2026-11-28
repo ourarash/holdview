@@ -44,6 +44,16 @@ class Jobs:
                 raise ValueError("Chart context must match the selected ticker")
             payload["chart"] = chart_context(self.store, chart)
         if ticker:
+            all_transactions = payload['transactions']
+            all_realized = payload['realized_history']
+            dates = [r['sold'] for r in all_realized if r.get('sold')]
+            payload['history_scope'] = {
+                'detail': f'Transactions and realized_history below are filtered to {ticker}. An empty year for this ticker does not imply missing account history.',
+                'imported_activity_rows': len(all_transactions), 'imported_realized_lots': len(all_realized),
+                'realized_from': min(dates) if dates else None, 'realized_through': max(dates) if dates else None,
+                'unmapped_realized_lots': sum(not r.get('ticker') for r in all_realized),
+                'account_coverage': [{k: a.get(k, '') for k in ('broker', 'account', 'transactions_from', 'transactions_through')} for a in self.store.rows('accounts.csv')],
+            }
             payload['portfolio'] = {k: v for k, v in p.items() if k not in {'snapshot', 'queue', 'wash_sales', 'holdings', 'changes', 'balance_scopes'}}
             payload['portfolio']['holdings'] = [h for h in p['holdings'] if h['ticker'] == ticker]
             payload['portfolio']['other_positions'] = [{k: h[k] for k in ('ticker', 'asset_type', 'value', 'weight_total', 'sector')} for h in p['holdings'] if h['ticker'] != ticker]
@@ -160,6 +170,8 @@ class Jobs:
                 if self.store.path(path).exists():
                     path = f'reviews/overview-{self.store.today().isoformat()}-{ident}.md'
             elif kind == "review":
+                prefix += 'User focus: ' + str(data.get('question') or 'Evaluate the current holding using the supplied sources.') + '\n'
+                prefix += 'Distinguish missing sector data from missing stock/fund categories. Respect history_scope: ticker-filtered history is not the whole account tax schedule. Date every source; do not present older research as a current analyst opinion.\n'
                 roles = data.get("roles") or {r: data.get("agent", "codex") for r in ("bull", "bear", "risk")}
                 if set(roles) != {"bull", "bear", "risk"} or any(a not in {"codex", "claude", "agy"} for a in roles.values()):
                     raise ValueError("Select an agent for bull, bear and risk")
@@ -278,6 +290,8 @@ class Jobs:
             if self.cancels[ident].is_set():
                 raise InterruptedError("Stopped by you")
             meta = {"kind": kind, "ticker": ticker, "created": now(), **job["provenance"], "agents": job["models"], "sources_status": "attached; agent checking is not a guarantee", "proposal": job.get("proposal")}
+            if kind == 'review':
+                meta['focus'] = str(data.get('question') or '')
             if kind == 'overview':
                 meta['ranked'] = job['ranked']
             if job['policy_unknown']:

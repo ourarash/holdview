@@ -278,3 +278,15 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
 - The real account totals were manually checked against the supplied Merrill
   summary, including its separately reported margin balance. Holdings value is
   labeled as position value, not an account balance including liabilities.
+
+### Real-session evidence fixes
+- Reviews carry the requested focus into all three passes and synthesis, record
+  it with the result, and include explicit PDF report dates in the frozen pack.
+- Ticker-specific transaction/realized lists are labeled as filtered. The fact
+  pack also reports full-workspace row counts, realized date coverage and
+  unresolved symbols, so a ticker with no recent sale is not mistaken for an
+  account with no recent tax history.
+- Public PDFs with an empty open password are readable while preserving their
+  original bytes. PDFs requiring an actual password still stop the import.
+- Validation: 90 backend/HTTP tests passed; the preceding account-view change
+  passed all 26 Chromium tests.

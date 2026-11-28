@@ -21,7 +21,9 @@ def upload_pdf(store, name, data, report_date=""):
         if existing:
             return {**existing, "duplicate": True}
         reader = PdfReader(io.BytesIO(data))
-        if reader.is_encrypted:
+        # Public filings sometimes use PDF encryption with an empty open
+        # password. Read those as-is; preserve the original encrypted bytes.
+        if reader.is_encrypted and not reader.decrypt(''):
             raise ValueError("This needs an unlocked PDF; the original has not been changed")
         pages = len(reader.pages)
         filename = Path(name).name
@@ -71,7 +73,9 @@ def attach_context(store, attachments):
                 text = "\n\n".join(f"## Page {p['page']} (printed label {p['label']})\n{p['text']}" for p in pages)
             if not text.strip():
                 raise ValueError("This PDF page has no extractable text. OCR is needed before sending it to an agent.")
-            evidence.append({"path": path, "hash": checksum, "page": page_num, "selection": bool(selection), "text": text})
+            report = next((r for r in store.rows('research/index.csv') if r['path'] == path), {})
+            evidence.append({"path": path, "hash": checksum, "page": page_num, "selection": bool(selection),
+                             'report_date': report.get('report_date') or None, 'name': report.get('name') or target.name, "text": text})
         elif target.suffix.lower() in {".md", ".txt", ".csv"}:
             evidence.append({"path": path, "hash": checksum, "text": target.read_text(encoding="utf-8")})
         else:
