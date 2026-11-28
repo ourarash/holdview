@@ -18,9 +18,8 @@ The app opens at **http://127.0.0.1:8788**. `--no-browser` leaves it in the
 background; `--port 8790` chooses another port. Python 3.11+ is required.
 Without uv: `python -m pip install -e '.[claude,dev]'`, then use `holdview`.
 
-The initial private workspace in `data/` contains the three original research
-PDFs found in `arifin`. No actual broker positions were available, so none were
-invented. The `data/` directory and environment files are excluded from git.
+Keep broker exports, research and decisions in your private `data/` workspace.
+The `data/` directory and environment files are excluded from git.
 No cloud backup or git-crypt setup is performed automatically.
 
 To try the portfolio flow with visibly marked synthetic data, use a separate,
@@ -63,14 +62,14 @@ Chart choices survive reload. Chat/Group and reviews started from a chart receiv
 its visible candles, indicator settings/values and comparison data in their frozen
 evidence. Very large windows explicitly include their last 500 visible candles.
 
-1. Open **Investment policy** and fill in your horizon, cash needs, targets and
-   loss tolerance. The numeric caps in its YAML frontmatter are used by code;
-   explanatory policy text is supplied to every agent. Other thresholds and the
-   timezone are in **Settings** (default: `America/Los_Angeles`).
-2. Use **+ Start → Import**. Import positions first, then lots and transactions.
-   A known Holdview CSV imports directly. Otherwise select exact source columns
-   and supply account metadata explicitly. Broker-specific auto-detection is
-   deliberately pending real broker exports.
+1. Open **Home → Get fresh data** to check Downloads for Merrill holdings,
+   tax lots, activity and realized gain/loss exports. Preview the pack, then
+   confirm the import. Originals stay unchanged in Downloads; safe copies and
+   provenance stay in your private workspace. **Choose files manually** also works.
+2. Confirm imported accounts in **Setup**. Investing preferences are optional;
+   unknown preferences stay unknown. **Investment policy** stores your goals
+   and review thresholds. **Settings → Edit workspace settings** contains other
+   thresholds and the timezone (default: `America/Los_Angeles`).
 3. Open **Research** to read original PDFs, search the whole document, jump to
    pages, select a passage, or attach a file/page/quote to the agent dock.
 4. Open a ticker and run **Review**, or start a brief on a ticker you do not own.
@@ -80,6 +79,20 @@ evidence. Very large windows explicitly include their last 500 visible candles.
    your choice; **Record actual fill** appends execution later. A checked proposal carries its
    quantity, account, price, exact lots and before/after calculation into the
    decision; fills start with those proposed values. No order is sent.
+
+**Get fresh data** checks for arrivals every 30 seconds while open. It groups
+identical downloads, flags superseded holdings, and leaves unrecognized CSVs
+untouched. PDFs require ticker/date confirmation. Change the watched folder or
+re-enable skipped evidence types in **Settings**. The live checklist and **Copy
+instructions for Claude** use editable playbooks in `data/sources/`. You handle
+sign-in, site terms and every Download click; new site playbooks start in inbox-only mode.
+
+Home shows three prioritized evidence requests, with the rest under **More**.
+Matching imports enable **Re-run affected passes**, saving a new review while
+retaining the original context for unchanged analyses. **Refresh all** updates
+holding/watchlist/SPY prices and available SEC data; **Review all flagged** runs
+up to five holding reviews using remembered defaults. Journal has **Entries |
+Scorecard** tabs.
 
 Watchlist rows show dated quotes and trigger status, with edit/remove, sorting
 and bulk refresh. Holdings sort by ticker, value, weight or gain; the journal

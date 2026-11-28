@@ -273,6 +273,9 @@ def refresh_filings(store, ticker):
     sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
     sectors[ticker.upper()] = {"ticker": ticker.upper(), "sic": str(sic), "sector": sector, "source": "SEC EDGAR fixed SIC mapping", "as_of": store.today().isoformat()}
     store.put_rows("sectors.csv", list(sectors.values()))
+    refreshed = {r["ticker"]: r for r in store.rows("filings/status.csv")}
+    refreshed[ticker.upper()] = {"ticker":ticker.upper(), "checked_at":now()}
+    store.put_rows("filings/status.csv", list(refreshed.values()))
     return {"ticker": ticker, "filings": sum(r["ticker"] == ticker.upper() for r in old.values()), "sector": sector}
 
 

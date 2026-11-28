@@ -10,8 +10,8 @@ PINNED = {"AGENTS.md", "CLAUDE.md", "settings.md", "DEMO.md"}
 
 def capabilities(path):
     p = Path(path)
-    editable = p.suffix.lower() in {".md", ".txt"} and (path in PINNED - {"DEMO.md"} or p.parts[0] in {"notes", "briefs", "investigations", "signals"} or len(p.parts) == 1 and path not in PINNED)
-    return {"editable": editable, "renameable": editable and path not in PINNED and p.parts[0] != "briefs", "report": p.parts[0] == "research" and p.suffix.lower() == ".pdf"}
+    editable = p.suffix.lower() in {".md", ".txt"} and (path in PINNED - {"DEMO.md"} or p.parts[0] in {"notes", "briefs", "investigations", "signals", "sources"} or len(p.parts) == 1 and path not in PINNED)
+    return {"editable": editable, "renameable": editable and path not in PINNED and p.parts[0] not in {"briefs", "sources"}, "report": p.parts[0] == "research" and p.suffix.lower() == ".pdf"}
 
 
 def rename_file(store, path, name, expected_hash):

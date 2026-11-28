@@ -1590,7 +1590,7 @@ document.addEventListener("click", async (e) => {
       state.journalMode = t.dataset.mode || "scorecard";
       navigate("journal");
     } else if (a === "what-if") whatIfDialog();
-    else if (a === "calendar") calendarDialog();
+    else if (a === "calendar") calendarDialog(symbol);
   } catch (err) {
     if ($("#modal").open) errorAt($("#modalBody"), err);
     else showError(err);
@@ -1620,7 +1620,7 @@ function openTickerChart(raw) {
   state.chartSource = "yahoo";
   navigate("ticker", ticker, "chart");
 }
-const inboxUI = setupInboxUI({state, api, esc, button, modal, field, formTask, refresh, toast, money});
+const inboxUI = setupInboxUI({state, api, esc, button, modal, field, formTask, refresh, toast, money, editFile});
 const importUI = setupImportUI({
   api,
   esc,
@@ -1747,10 +1747,10 @@ function whatIfDialog() {
   };
 }
 
-function calendarDialog() {
+function calendarDialog(ticker = state.ticker) {
   modal(
     "Confirm a sourced earnings date",
-    `<form id="calendarForm"><div class="form-grid">${field("Ticker", "ticker", "text", state.ticker, "required")}${field("Earnings date", "date", "date", "", "required")}${select("Date status", "status", ["confirmed", "estimated", "reported"])}${field("Original source URL", "source", "url", "", "required")}</div><p class="help">Use company IR or another original calendar source. Confirm the date before adding it; dates can change. Upcoming events appear in the session queue within seven days.</p><button type="submit" class="primary-pill">Confirm date</button></form>`,
+    `<form id="calendarForm"><div class="form-grid">${field("Ticker", "ticker", "text", ticker, "required")}${field("Earnings date", "date", "date", "", "required")}${select("Date status", "status", ["confirmed", "estimated", "reported"])}${field("Original source URL", "source", "url", "", "required")}</div><p class="help">Use company IR or another original calendar source. Confirm the date before adding it; dates can change. Upcoming events appear in the session queue within seven days.</p><button type="submit" class="primary-pill">Confirm date</button></form>`,
   );
   $("#calendarForm").onsubmit = (e) => {
     e.preventDefault();

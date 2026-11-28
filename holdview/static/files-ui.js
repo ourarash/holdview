@@ -210,6 +210,7 @@ export function setupFilesUI({
                 journal: "Journal",
                 investigations: "Investigations",
                 signals: "Signals",
+                sources: "Site playbooks",
               }[f.path.split("/")[0]] || "Notes";
       (groups[group] ??= []).push(f);
     }

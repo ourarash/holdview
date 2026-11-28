@@ -63,6 +63,11 @@ def test_targeted_update_reruns_only_affected_passes_and_preserves_original_fact
     assert saved['agent_calls']['bull']==first['agent_calls']['bull']
     assert 'Retained passes were written against their earlier saved facts' in runner.prompts[-1]
     jobs.close()
+    reopened=Jobs(demo,RecordingRunner())
+    restored=reopened.get(updated['id'])
+    assert restored['retained_contexts']==updated['retained_contexts']
+    assert restored['reused_from']==first['path']
+    reopened.close()
 
 
 def test_activity_gap_does_not_disappear_from_wide_min_max_dates(demo):
@@ -75,3 +80,32 @@ def test_activity_gap_does_not_disappear_from_wide_min_max_dates(demo):
     demo.put_rows('accounts.csv',accounts)
     demo.put_rows('activity-coverage.csv',[{'broker':a['broker'],'account':a['account'],'start':(today-timedelta(days=60)).isoformat(),'end':(today-timedelta(days=20)).isoformat(),'source_hash':'synthetic'} for a in accounts]+[{'broker':a['broker'],'account':a['account'],'start':(today-timedelta(days=5)).isoformat(),'end':today.isoformat(),'source_hash':'synthetic-2'} for a in accounts])
     assert any(r['type']=='transactions' and r['status']=='open' for r in requests_view(demo)['requests'])
+
+
+def test_unknown_position_value_never_becomes_zero_in_a_request(demo):
+    from holdview.portfolio import portfolio
+    p=portfolio(demo,raw=True)
+    h=next(h for h in p['holdings'] if h['ticker']=='NVDA')
+    h.update(value=Decimal(0),value_complete=False,weight_total=None)
+    cards=[r for r in requests_view(demo,p)['requests'] if r['ticker']=='NVDA']
+    assert cards and all(r['value'] is None and r['weight'] is None for r in cards)
+
+
+@pytest.mark.parametrize('kind',['review','overview','brief'])
+def test_workflows_emit_and_save_valid_evidence_requests_with_the_saved_run(demo,kind):
+    class SuggestingRunner(RecordingRunner):
+        def run(self,agent,prompt,**kwargs):
+            result=super().run(agent,prompt,**kwargs)
+            if 'fenced holdview-overview JSON' in prompt:
+                result['text']='```holdview-overview\n'+json.dumps({'ranked':[{'ticker':'NVDA','reason_tags':['concentration'],'fact_ids':['NVDA:weight_total','NVDA:cap']}]})+'\n```'
+            if 'fenced holdview-evidence JSON' in prompt:
+                result['text']+='\n'+emit([suggestion()])
+            return result
+    jobs=Jobs(demo,SuggestingRunner())
+    result=wait(jobs,jobs.submit(kind,{'ticker':'NVDA','agent':'codex'})['id'])
+    assert result['status']=='completed',result
+    from holdview.store import read_record
+    assert 'holdview-evidence' not in read_record(demo.path(result['path']))[1]
+    saved=json.loads(demo.path('evidence/requests.json').read_text())
+    assert any(r['requested_by']==result['path'] for r in saved.values())
+    jobs.close()

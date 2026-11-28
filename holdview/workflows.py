@@ -11,7 +11,7 @@ from .portfolio import portfolio, pretrade
 from .research import attach_context
 from .store import digest, markdown_record, now, uid
 from .onboarding import setup_state, overview_pack, verify_overview, overview_markdown
-from .evidence_requests import PROMPT as EVIDENCE_PROMPT, ingest_requests, mark_used
+from .evidence_requests import PROMPT as EVIDENCE_PROMPT, ingest_requests, mark_used, save_requests
 from .review_updates import retained_passes
 
 REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
@@ -176,6 +176,7 @@ class Jobs:
                     'models': record.get('agents', []), 'agent_calls': record.get('agent_calls', {}),
                     'agent_instructions': record.get('agent_instructions', ''), 'focus': record.get('focus', ''),
                     'web_research': record.get('web_research'),
+                    'retained_contexts': record.get('retained_contexts', {}), 'reused_from': record.get('reused_from'),
                     'provenance': {key: record.get(key) for key in ('snapshot', 'attachments', 'evidence')}}
         raise ValueError("Job is no longer active. Saved results remain in the workspace.")
 
@@ -231,7 +232,7 @@ class Jobs:
                 if not job['policy_unknown']:
                     tags += ', policy_fit'
                 answer = self._call(job, data, prefix + 'Rank a short list of at most 10 imported holdings for the first weekly session. Consider concentration versus configured thresholds, largest unrealized losers/winners, long-term tax-loss lots, short-term lots within 30 days of long-term and missing data. Only assess policy fit when preferences are known. Read the whole positions, lots and realized history. Return one fenced holdview-overview JSON object with ranked: [{ticker, reason_tags, fact_ids}]. Use only supplied fact IDs. Allowed reason_tags: ' + tags + '. Cite the cap/tax_loss/near_long_term/missing_data fact for the corresponding tag and the gain fact for gain/loss tags. Policy fit is judgment. No prose or numeric values: the app renders every figure from verified facts. Do not treat missing data as zero.' + EVIDENCE_PROMPT)
-                answer, suggestions, notes = ingest_requests(self.store, answer, requested_by=f'reviews/overview-{ident}.md', allowed_tickers={f['ticker'] for f in job['provenance']['facts'].values()})
+                answer, suggestions, notes = ingest_requests(self.store, answer, requested_by=f'reviews/overview-{ident}.md', allowed_tickers={f['ticker'] for f in job['provenance']['facts'].values()}, persist=False)
                 job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 ranked = verify_overview(answer, job['provenance']['facts'], allow_policy_fit=not job['policy_unknown'])
                 job['ranked'] = ranked
@@ -266,7 +267,7 @@ class Jobs:
                 if self.cancels[ident].is_set():
                     raise InterruptedError("Stopped by you")
                 synthesis = self._call(job, data, prefix + REVIEW_SYNTHESIS_TASK + EVIDENCE_PROMPT + json.dumps(passes), "synthesis")
-                synthesis, suggestions, notes = ingest_requests(self.store, synthesis, ticker=ticker, requested_by=f"reviews/review-{ticker}-{ident}.md", allowed_tickers={ticker})
+                synthesis, suggestions, notes = ingest_requests(self.store, synthesis, ticker=ticker, requested_by=f"reviews/review-{ticker}-{ident}.md", allowed_tickers={ticker}, persist=False)
                 job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 calculated = ""
                 marker = "```holdview-proposal\n"
@@ -290,7 +291,7 @@ class Jobs:
                 path = f"reviews/review-{ticker}-{ident}.md"
             elif kind == "brief":
                 body = self._call(job, data, prefix + f"Create or update the Markdown investment brief for {ticker}. Begin with # {ticker} and ## What's new ({self.store.today().isoformat()}). Preserve useful existing material. Cover business/fund structure, latest quarter, guidance, valuation assumptions, thesis, risks and invalidation criteria. Use attached broker digests and source filings; web search only when enabled. Never invent current facts to fill gaps. Return the complete brief. User focus: " + str(data.get("question", "")) + EVIDENCE_PROMPT)
-                body, suggestions, notes = ingest_requests(self.store, body, ticker=ticker, requested_by=f"briefs/{ticker}.md", allowed_tickers={ticker})
+                body, suggestions, notes = ingest_requests(self.store, body, ticker=ticker, requested_by=f"briefs/{ticker}.md", allowed_tickers={ticker}, persist=False)
                 job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 path = f"briefs/{ticker}.md"
                 old = self.store.path(path).read_text() if self.store.path(path).exists() else ""
@@ -387,6 +388,9 @@ class Jobs:
                             model=data.get("model", ""), effort=data.get("effort", ""))
             saved_body = body
             self.store.write(path, markdown_record(meta, saved_body), immutable=kind != "brief")
+            for request in job.get("evidence_suggestions", []):
+                request["requested_by"] = path
+            save_requests(self.store, job.get("evidence_suggestions", []))
             if data.get("evidence_request"):
                 mark_used(self.store, data["evidence_request"], path)
             if kind == "digest":

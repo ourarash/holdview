@@ -212,7 +212,7 @@ export function reviewView({
   });
   return `<section class="card review-view">${heading}
     ${basis}
-    ${policyNote ? '<aside class="review-policy-note">Goals unset · Portfolio fit unavailable. <button class="pill-btn" data-action="setup">Set goals →</button></aside>' : ""}
+    ${policyNote ? '<aside class="review-policy-note"><button class="badge badge-neutral" data-action="status-help" data-label="Goals unset" data-help="Your investing preferences were incomplete when this review ran. It can assess the evidence, but cannot judge fit with your personal goals. For example, the same short-term price drop matters differently for money needed next month and money invested for ten years.">Goals unset ⓘ</button> <button class="pill-btn" data-action="setup">Set goals →</button></aside>' : ""}
     <section class="review-takeaway" aria-label="Review takeaway"><h3>Takeaway</h3><div class="markdown">${takeaway?.outerHTML || "<p>No takeaway was provided. Read the full report below.</p>"}</div></section>
     ${evidence}
     ${review.reused_from ? `<p class="help">Targeted update · ${esc(Object.keys(review.retained_contexts || {}).join(" / ")) || "No"} analysis retained from the earlier review. Retained passes keep their original saved facts; only affected passes and the summary were re-run.</p>` : ""}

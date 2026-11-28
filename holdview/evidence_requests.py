@@ -28,11 +28,16 @@ def research_matches(store, ticker):
             or re.match(re.escape(ticker) + r'(?:\W|$)', row['name'].upper())]
 
 
-def ingest_requests(store, answer, *, ticker='', requested_by='', allowed_tickers=None):
+def ingest_requests(store, answer, *, ticker='', requested_by='', allowed_tickers=None, persist=True):
     """Invalid suggestions are retained as a note, not turned into fetch actions."""
-    match = re.search(r'```holdview-evidence\s*\n(.*?)```', answer, re.S)
-    if not match:
+    matches = list(re.finditer(r'```holdview-evidence\s*\n(.*?)```', answer, re.S))
+    if not matches:
+        if '```holdview-evidence' in answer:
+            return answer.split('```holdview-evidence',1)[0], [], ['An incomplete evidence block was not added.']
         return answer, [], []
+    if len(matches) != 1:
+        return re.sub(r'```holdview-evidence\s*\n(.*?)```', '', answer, flags=re.S), [], ['Multiple evidence blocks were not added; this needs one validated list.']
+    match = matches[0]
     prose = answer[:match.start()] + answer[match.end():]
     notes, accepted = [], []
     try:
@@ -65,10 +70,8 @@ def ingest_requests(store, answer, *, ticker='', requested_by='', allowed_ticker
                              'affects':affects, 'requested_by':requested_by, 'created':now(), 'status':'open'})
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             notes.append('Evidence suggestion not added: ' + str(exc))
-    with store.lock:
-        saved = _load(store, 'evidence/requests.json', {})
-        saved.update({row['id']:row for row in accepted})
-        store.write('evidence/requests.json', json.dumps(saved))
+    if persist:
+        save_requests(store, accepted)
     return prose, accepted, notes
 
 
@@ -131,9 +134,9 @@ def requests_view(store, portfolio=None):
                     matches = [r for r in matches if r['uploaded'] >= request['created']]
             if kind == 'web':
                 matches = [r for r in research_matches(store, symbol) if r.get('source_url') == request.get('url') and r['uploaded'] >= request['created']]
-            if kind == 'filings' and any(r['ticker'] == symbol and r.get('fetched', r.get('date','')) >= request['created'] for r in store.rows('filings/events.csv')):
+            if kind == 'filings' and any(r['ticker'] == symbol and r.get('checked_at','') >= request['created'] for r in store.rows('filings/status.csv')):
                 request.update(status='fetched', attachments=[], resolved=now())
-            if kind == 'earnings' and any(r['ticker'] == symbol and r['status'] == 'confirmed' for r in store.rows('calendar.csv')):
+            if kind == 'earnings' and any(r['ticker'] == symbol and r['status'] == 'confirmed' and r['date'] >= today.isoformat() and r.get('confirmed_at','') >= request['created'] for r in store.rows('calendar.csv')):
                 request.update(status='fetched', attachments=[], resolved=now())
             if matches:
                 request.update(status='fetched', attachments=[{'path':matches[-1]['path']}], resolved=now())
@@ -152,7 +155,6 @@ def requests_view(store, portfolio=None):
             h = holdings.get(request['ticker'], {})
             weight = h.get('weight_total')
             close = 1 + int(any(l.get('term') == 'short' and l.get('days_to_long_term') is not None and l['days_to_long_term'] <= 30 for l in h.get('lots',[])))
-            close += int(any(r.get('ticker')==request['ticker'] and '### Disagreements' in r.get('body','') for r in reviews[:10]))
             latest = next((r for r in reviews if r.get('kind') == 'review' and r.get('ticker') == request['ticker']), None)
             if request['status'] == 'fetched' and not latest:
                 continue
@@ -161,7 +163,7 @@ def requests_view(store, portfolio=None):
             close += int(weight is not None and weight >= Decimal(str(p['settings']['position_cap_pct'])) * Decimal('0.9'))
             rank = Decimal(str(weight)) * close if weight is not None else None
             cards.append({**request, 'review': latest['path'] if latest else None, 'steps':SOURCES[request['source']][1], 'weight':str(weight) if weight is not None else None,
-                          'value':str(h['value']) if h.get('value') is not None else None, 'rank':str(rank) if rank is not None else None})
+                          'value':str(h['value']) if h.get('value') is not None and h.get('value_complete', True) else None, 'rank':str(rank) if rank is not None else None})
         cards.sort(key=lambda r:(r['rank'] is not None, Decimal(r['rank'] or '-1'), r['status']=='fetched'), reverse=True)
         return {'requests':cards, 'suppressed':{k:v for k,v in skips.items() if v>=3}}
 
@@ -258,3 +260,12 @@ def activity_complete(store, accounts, today):
         if through < today:
             return False
     return bool(accounts)
+
+
+def save_requests(store, requests):
+    if not requests:
+        return
+    with store.lock:
+        saved = _load(store, 'evidence/requests.json', {})
+        saved.update({row['id']:row for row in requests})
+        store.write('evidence/requests.json', json.dumps(saved))

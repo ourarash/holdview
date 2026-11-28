@@ -1,10 +1,12 @@
+import { guidedChecklist, copyInstructions } from "./guided-downloads.js";
 import { evidencePanel } from "./evidence-ui.js";
 
 const labels = {positions:"Holdings",lots:"Tax lots",transactions:"Activity",realized:"Realized gain/loss",pdf:"Optional research PDF",unknown:"Not recognized"};
 export function inboxBanner({data, esc, button}) {
   const inbox=data.inbox;
   if (!inbox) return "";
-  const rows=inbox.candidates.filter(r=>r.kind!=="unknown" && !r.superseded);
+  const symbols=[...data.portfolio.holdings.map(h=>h.ticker), ...(data.watchlist || []).map(w=>w.ticker)];
+  const rows=inbox.candidates.filter(r=>r.kind!=="unknown" && !r.superseded && (r.kind!=="pdf" || symbols.some(symbol=>r.name.toUpperCase().startsWith(symbol) && !/^[A-Z0-9]/.test(r.name.toUpperCase().slice(symbol.length)))));
   const dates=data.portfolio.snapshot.accounts.map(a=>a.as_of).filter(Boolean).sort();
   const stale=dates.length && Date.now()-new Date(dates[0]+"T12:00:00").getTime()>14*86400000;
   if (!rows.length && !stale) return "";
@@ -29,6 +31,8 @@ export function setupInboxUI(host) {
     const sameDefaults = JSON.stringify([...picks].sort()) === JSON.stringify([...inbox.selected].sort());
     previewed = sameDefaults && inbox.preview ? [...picks].sort() : [];
     target.innerHTML=`<p class="help">${esc(inbox.folder)} · checked ${new Date().toLocaleTimeString()} · originals stay in this folder</p><div class="table-wrap"><table class="inbox-table"><thead><tr><th></th><th>File</th><th>Recognized as</th><th>As of / accounts</th><th></th></tr></thead><tbody>${inbox.candidates.map(r=>`<tr><td>${["positions","lots","transactions","realized"].includes(r.kind)?`<input type="checkbox" name="inbox-file" value="${esc(r.id)}" aria-label="Select ${esc(r.name)}" ${picks.has(r.id)?"checked":""}>`:""}</td><td>${esc(r.name)}${r.copies.length?`<small>${r.copies.length} identical download cop${r.copies.length===1?"y":"ies"} grouped</small>`:""}${r.error?`<small>${esc(r.error)}</small>`:""}</td><td>${labels[r.kind]}${r.rows!=null?`<small>${r.rows} rows</small>`:""}</td><td>${esc(r.as_of || "Date unavailable")}${r.accounts.length?`<small>${r.accounts.length} account${r.accounts.length===1?"":"s"}</small>`:""}${r.superseded?'<small class="text-warning">Superseded by a more complete or newer file</small>':""}</td><td>${r.kind==="pdf"?button("Add as research","inbox-pdf",`data-id="${esc(r.id)}"`):""}</td></tr>`).join("") || '<tr><td colspan="5">No new files in the last 14 days.</td></tr>'}</tbody></table></div><div class="button-row">${button("Preview selected files","inbox-preview","",true)}${button("Check for new files","inbox-scan")}</div><div id="inboxPreview" aria-live="polite">${inbox.error?`<p class="callout">${esc(inbox.error)}</p>`:inbox.preview && sameDefaults?renderPreview(inbox.preview):""}</div>`;
+    const guide = $("#guidedDownloads");
+    if (guide) guide.innerHTML = guidedChecklist({inbox,esc,button});
     target.querySelectorAll('input[name=inbox-file]').forEach(e=>e.onchange=()=>{
       selection=new Set(selected());
       previewed=[];
@@ -71,7 +75,15 @@ export function setupInboxUI(host) {
     });};
   }
   async function action(name, target) {
-    if(name==='fresh-data') await open();
+    if(name==='copy-download-instructions') await copyInstructions({api,site:target.dataset.site,esc,toast});
+    else if(name==='new-playbook') {
+      modal("Add site playbook",`<form id="newPlaybook">${field("Site name (lowercase, hyphens)","site","text","",'required placeholder="my-research-site"')}${field("Display name","title","text","",'required')}<p class="help">Starts in inbox-only mode. Edit its read-only page URLs after checking the site’s terms.</p><button type="submit" class="primary-pill">Create playbook</button></form>`);
+      $("#newPlaybook").onsubmit=e=>{e.preventDefault();formTask(e.target,async()=>{
+        const result=await api('/api/downloads/playbooks/new',Object.fromEntries(new FormData(e.target)));
+        await refresh(false); $("#modal").close(); await host.editFile(result.path);
+      });};
+    }
+    else if(name==='fresh-data') await open();
     else if(name==='inbox-settings') settings();
     else if(name==='inbox-scan') await scan();
     else if(name==='inbox-pdf') pdf(target.dataset.id);

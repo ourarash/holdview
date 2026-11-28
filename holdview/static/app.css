@@ -3323,3 +3323,6 @@ dialog:has(#secContactForm) {
 .inbox-banner small { display:block; margin-top:5px; color:var(--text-muted); }
 .inbox-table td { max-width:240px; overflow-wrap:anywhere; }
 .inbox-table small { display:block; margin-top:4px; color:var(--text-muted); }
+.guided-downloads { margin:20px 0; padding:16px; border:1px solid var(--border); border-radius:10px; }
+.guided-downloads .triage-row { font-size:13px; gap:12px; }
+.guided-downloads textarea { width:100%; font-size:12px; margin-top:10px; }

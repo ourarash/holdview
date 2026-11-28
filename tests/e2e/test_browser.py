@@ -995,7 +995,7 @@ def test_simple_setup_can_skip_goals_and_add_them_later(browser_page,app):
     expect(page.get_by_role('button',name='Run portfolio overview',exact=True)).to_be_visible()
     state=app['api']('/api/state')['setup']
     assert state['ready'] and not state['policy_known'] and not state['sec_ready'] and not state['caps_confirmed']
-    expect(page.locator('.policy-unknown')).to_contain_text('fit with your goals is unavailable')
+    expect(page.locator('.policy-unknown')).to_contain_text('Goals unset')
     page.get_by_role('button',name='Run portfolio overview',exact=True).click()
     expect(page.locator('#overviewSelection')).to_be_visible(timeout=15000)
     overview=next(r for r in app['store'].records('reviews') if r.get('kind')=='overview')
@@ -1232,6 +1232,8 @@ def test_compact_research_navigation_and_responsive_balances(browser_page, app):
     expect(page.locator('[data-holding-filter="taxable"]')).to_have_count(0)
     expect(page.locator('[data-holding-filter="IRA"]')).to_have_count(0)
     page.set_viewport_size({'width':1100,'height':1000})
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    assert 'dock-closed' not in page.locator('#appShell').get_attribute('class')
     cards = page.locator('.category-card')
     expect(cards.first).to_be_visible()
     for box in cards.all():
@@ -1252,8 +1254,9 @@ def test_evidence_cards_cap_visible_requests_and_explain_how_to_fetch(browser_pa
     page.reload()
     panel=page.get_by_role('region',name='Evidence requests',exact=True)
     expect(panel.locator('.evidence-request:visible')).to_have_count(3)
+    expect(panel.get_by_role('heading')).to_contain_text('3 things would help')
     panel.get_by_role('button',name='How to get it',exact=True).first.click()
-    expect(page.locator('#modal')).to_contain_text('Merrill → Research')
+    expect(page.locator('#modal')).to_contain_text('Merrill →')
     page.locator('#modal').evaluate('(d)=>d.close()')
     ident=panel.locator('.evidence-request:visible').first.get_attribute('data-request-id')
     panel.get_by_role('button',name='Skip: not worth it',exact=True).first.click()
@@ -1290,3 +1293,28 @@ def test_downloads_inbox_previews_imports_and_requires_pdf_confirmation(browser_
     reports=app['api']('/api/state')['research']
     assert len(reports)==1 and reports[0]['tickers']=='TEST-A' and reports[0]['report_date']==''
     assert originals=={p.name:p.read_bytes() for p in folder.iterdir()}
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_guided_checklist_updates_when_download_arrives_and_copies_scoped_instructions(browser_page,app,tmp_path):
+    from test_merrill import FIXTURES
+    folder=tmp_path/'guided-watch';folder.mkdir()
+    app['api']('/api/inbox/settings',{'folder':str(folder)})
+    page=browser_page;page.reload()
+    page.clock.install()
+    page.get_by_role('region',name='Evidence requests',exact=True).get_by_role('button',name='Get fresh data',exact=True).click()
+    modal=page.locator('#modal')
+    expect(modal.locator('[data-checklist-id="positions"]')).to_contain_text('To get')
+    expect(page.get_by_role('button',name='Copy instructions for Claude · Merrill research',exact=True)).to_be_visible()
+    page.get_by_role('button',name='Copy instructions for Claude · Merrill exports',exact=True).click()
+    prompt=page.get_by_role('textbox',name='Download instructions')
+    expect(prompt).to_contain_text('https://olui2.fs.ml.com/TFPDownloads/TFPDownloads.aspx')
+    expect(prompt).to_contain_text('Never log in')
+    (folder/'new-download.csv').write_bytes((FIXTURES/'holdings.csv').read_bytes())
+    page.clock.fast_forward(30001)
+    expect(modal.locator('[data-checklist-id="positions"]')).to_contain_text('Received ✓')
+    expect(modal.locator('[data-checklist-id="lots"]')).to_contain_text('To get')
+    page.get_by_role('button',name='Copy instructions for Claude · Merrill exports',exact=True).click()
+    expect(prompt).not_to_contain_text('Get: positions')
+    expect(prompt).to_contain_text('Get: lots')
+    assert not app['api']('/api/state')['portfolio']['holdings'], 'A received file has not been imported yet'

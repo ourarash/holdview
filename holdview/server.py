@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from .agents import capabilities
 from .imports import SCHEMAS, import_csv, inspect_csv
 from .market import event_study, refresh_filings, refresh_prices, refresh_many, symbol_search, decision_scorecard, portfolio_what_if, prices_for_chart
-from .portfolio import number, portfolio, pretrade
+from .portfolio import number, portfolio, pretrade, out
 from .research import pdf_pages, save_edit, upload_pdf
 from .store import csv_text, digest, now, read_record, uid
 from .workflows import Jobs
@@ -26,6 +26,7 @@ from .onboarding import setup_state, save_setup, session_state, save_sec_contact
 from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
 from .inbox import Inbox
+from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
 
 STATIC = Path(__file__).parent / "static"
 
@@ -39,6 +40,7 @@ class App:
         self.search_cache = {}
         self.weekly = WeeklyReviews(store, self.jobs)
         self.inbox = Inbox(store)
+        seed_playbooks(store)
 
     def conversations(self, mode):
         """Latest saved turn in each conversation; transcripts remain Markdown."""
@@ -64,19 +66,29 @@ class App:
                                   "effort": record.get("effort", ""), "path": record["path"]}
         return list(conversations.values())
 
+    def inbox_state(self, use_cache=True, evidence=None, position_state=None):
+        inbox = self.inbox.scan(use_cache=use_cache)
+        return {**inbox, 'guidance': {'items':checklist(self.store, inbox, evidence, position_state), 'playbooks':playbooks(self.store)}}
+
     def state(self):
         from .web_sources import saved_web_sources
-        p = portfolio(self.store)
+        raw = portfolio(self.store, raw=True)
+        p = out(raw)
+        evidence = requests_view(self.store, raw)
         return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
                 "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
-                'inbox': self.inbox.scan(use_cache=True), 'evidence_requests': requests_view(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store),
+                'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/downloads/instructions':
+            return instructions(s, data['site'], self.inbox.scan(use_cache=True))
+        if route == '/api/downloads/playbooks/new':
+            return create_playbook(s, data.get('site'), data.get('title'))
         if route == '/api/inbox/scan':
-            return self.inbox.scan()
+            return self.inbox_state(use_cache=False)
         if route == '/api/inbox/settings':
             return self.inbox.configure(data.get('folder',''))
         if route == '/api/inbox/preview':

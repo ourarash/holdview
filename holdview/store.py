@@ -197,7 +197,7 @@ class Store:
 
     def files(self):
         from .files import capabilities
-        roots = {"research", "briefs", "digests", "reviews", "journal", "prices", "filings", "chats", "exports", "snapshots", "investigations", "signals", "notes"}
+        roots = {"research", "briefs", "digests", "reviews", "journal", "prices", "filings", "chats", "exports", "snapshots", "investigations", "signals", "notes", "sources"}
         result = []
         for path in self.root.rglob("*"):
             rel = path.relative_to(self.root)

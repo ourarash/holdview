@@ -2,7 +2,7 @@
 
 Nov 28, 2026 · Consolidated from code review, real Merrill Edge data imports, and live browser walkthroughs of `http://localhost:8788` (most recently `#view=ticker&ticker=ORCL&tab=review`, `Home`, `Portfolio`, `Research`, `+ Start`, and `Agents` dock).
 
-All **103 backend/HTTP tests** and **39 Chromium E2E tests** pass (`0` JS runtime errors in live browser inspection). Completed items are summarized at the bottom so agents know what is already shipped and do not rebuild or regress it.
+All **126 backend/HTTP tests** and **47 Chromium E2E tests** pass (`0` JS runtime errors in live browser inspection). Completed items are summarized at the bottom so agents know what is already shipped and do not rebuild or regress it.
 
 ---
 
@@ -19,9 +19,9 @@ All **103 backend/HTTP tests** and **39 Chromium E2E tests** pass (`0` JS runtim
 - **Continuation accepted (Nov 28):** The owner accepted the first-import
   baseline and authorized work through this backlog without another gate pause.
   Real imports, sourced ORCL reviews and the journal save/reload path are verified.
-  The recorded reason is still "Testing"; an actual investment rationale and a
-  comparison with a later genuine broker snapshot remain owner/session validation,
-  not blockers to the implementation authorized here. No decision is fabricated.
+  Journal reasons remain the owner’s words. A comparison with a later genuine
+  broker snapshot remains session validation, not a blocker to the implementation
+  authorized here. No decision or comparison baseline is fabricated.
 - **Real-data acceptance check:** Run one complete real session (confirm accounts/policy → diff vs. prior snapshot → sourced review → first real confirmed journal entry) and fix anything that blocks real use before adding new P1/P2 features.
 - **Stop price refreshes from writing to `data/exports/`:** Provider refreshes (e.g. Yahoo) still write duplicate files into `data/exports/` because float noise in `adjusted_close` defeats hash deduplication. Keep provider caches strictly in `data/prices/cache/` and reserve `data/exports/` for user-supplied broker files.
 - **Initial git commit:** Ensure the repository has a clean baseline commit so subsequent agent edits can be diffed and reverted cleanly.
@@ -129,8 +129,8 @@ Turn passive `"Missing evidence"` prose and deterministic code gaps into concret
 - [x] `Home` activity rows are distinguishable; `Portfolio` Watchlist dates formatted, redundant `Taxable`/`IRA` pills removed, `Balance by category` safe at 1000–1200px with dock open; `favicon.ico` returns 200.
 - [x] **Evidence requests:** Synthesis/overview/brief emit validated structured `evidence_requests` + code generates gap requests; capped at 3 ranked cards per session; fetched files auto-resolve requests and offer targeted re-run; skips remembered.
 - [x] **Downloads Inbox (Phase 1):** Opening Holdview with new Merrill CSVs in watched folder shows banner + reconciliation preview; `(n)` duplicates skipped; 1-account file flagged as superseded; files copied without touching Downloads; unrecognized CSVs ignored and PDFs require confirmation; synthetic fixtures cover all cases.
-- [ ] **Guided browsing (Phase 2):** Live checklist ticks off as files arrive; copied prompt strictly enforces allowlisted read-only URLs and never logs in or clicks Download; playbooks live in `data/sources/` with `inbox_only` default.
-- [ ] All unit/HTTP (`pytest -q`) and Chromium browser E2E tests (`pytest -m e2e_browser`) pass.
+- [x] **Guided browsing (Phase 2):** Live checklist ticks off as files arrive; copied prompt strictly enforces allowlisted read-only URLs and never logs in or clicks Download; playbooks live in `data/sources/` with `inbox_only` default.
+- [x] All unit/HTTP (`pytest -q`) and Chromium browser E2E tests (`pytest -m e2e_browser`) pass.
 
 ---
 
@@ -156,3 +156,5 @@ Turn passive `"Missing evidence"` prose and deterministic code gaps into concret
 - Structured evidence requests now validate synthesis/overview/brief output, add deterministic data gaps, rank with Decimal position figures and show three cards plus More. Skips persist by type. A matching imported source enables a targeted new review, preserving the earlier file and original contexts for retained passes. Invalid suggestions are noted and dropped. Validated by 109 backend/HTTP and 45 Chromium tests; inbox integration and skip settings follow with the download panel.
 
 - Downloads Inbox shipped with exact four-format recognition, content-hash duplicate grouping, superseded subset/older holdings, safe clean copies and per-file provenance. Preview shows account dates, lot reconciliation and activity spans/gaps; unknown CSVs stay untouched and PDFs require explicit ticker/date confirmation. Scans on open/manual check and every 30 seconds while the panel/import is open. Settings changes the folder and re-enables skipped request types. Validated with synthetic data by 113 backend/HTTP and 46 Chromium tests. Matching imported files resolve requests; PDF arrival is offered for confirmation before it becomes evidence.
+
+- Guided downloads shipped: verified Merrill export/Stock Story page allowlists, editable local playbooks, a live receipt checklist and scoped Copy instructions for Claude. New sites default to inbox-only. Guidance never logs in or clicks Download. Original dates and unavailable figures stay explicit; shared account exports are grouped on Home. Agent suggestions are committed only with a successfully saved run. Validation: 126 backend/HTTP and 47 Chromium tests, including timed inbox arrival; real-workspace checks found no console errors and confirmed the 1100px balance layout with Agents open. The local server has been restarted with the updates. The next genuine broker snapshot supplies the first comparison; no synthetic baseline was inserted.
