@@ -177,8 +177,8 @@ export function openEditor({ path, data, modal, esc, api, afterSave, toast }) {
         hash: data.hash,
       });
       dirty = false;
-      dialog.close();
       await afterSave(path);
+      dialog.close();
       toast("Saved");
     } catch (error) {
       $("#editorError").textContent = error.message;

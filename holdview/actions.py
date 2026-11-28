@@ -94,8 +94,11 @@ def action_for(store, ticker, p, technical=None):
     score = technical.get('score') if technical else None
     trend = technical.get('label', 'Unavailable') if technical else 'Unavailable'
     if score is not None and layer == 'baseline':
-        label = 'Watch' if number(score) < 0 else label
+        weak = (technical.get('params') or {}).get('thresholds', {}).get('weak', '-0.5')
+        label = 'Watch' if number(score) <= number(weak) else label
         layer = 'trend' if label == 'Watch' and h else layer
+        if layer == 'trend':
+            chips.append({'kind': 'context', 'text': f"Weak {technical.get('interval', 'selected-interval')} trend: score {number(score):.4f}"})
     if not chips:
         chips.append({'kind': 'context', 'text': 'No rule-triggered action in the available data' if h else 'Not in your imported holdings'})
     return {'ticker': ticker, 'label': label, 'layer': layer, 'chips': chips[:4], 'all_chips': chips,

@@ -75,6 +75,7 @@ export function chartToolbar({ source, interval, range, settings }) {
         ["sma50", `SMA ${p.sma50}`, "#60a5fa"],
         ["sma200", `SMA ${p.sma200}`, "#c4a0ef"],
         ["bb", `Bollinger ${p.bb}`, "#8f9699"],
+        ["high", "Trailing high", "#c7ac75"],
       ]
         .map(
           ([id, label, color]) =>

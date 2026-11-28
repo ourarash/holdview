@@ -1,3 +1,4 @@
+import { setupSignalUI } from "./signal-ui.js";
 import { setupActionUI } from "./action-ui.js";
 import { setupTickerView } from "./ticker-view.js";
 import { setupJobsUI } from "./jobs-ui.js";
@@ -211,6 +212,7 @@ function agentOptions() {
 }
 async function refresh(render = true) {
   state.data = await api("/api/state");
+  signalUI.noticeChanges();
   $("#demoBadge").hidden = !state.data.demo;
   $("#workspaceLabel").textContent = state.data.workspace;
   $("#queueCount").textContent = state.data.portfolio.queue.filter(
@@ -1047,6 +1049,7 @@ const setupTickerViewInstance = setupTickerView({
   focusLabel: () => reading.focusLabel(),
   renderChart: (target) => charts.render(target),
 });
+const signalUI = setupSignalUI({ state, api, esc, modal, navigate, renderView, showError, toast });
 setupActionUI({ state, api, esc, modal, button, showError });
 const evidenceSources = setupEvidenceSources({ state, api, esc, modal, field, formTask, refresh, toast });
 const inboxUI = setupInboxUI({
@@ -1165,12 +1168,13 @@ const workflows = setupWorkflowUI({
   showJob,
 });
 
-refresh()
+refresh(false)
   .then(async () => {
-    await agentUI.restore();
     await router.restore();
+    $("#appShell").inert = false;
+    await agentUI.restore();
   })
-  .catch(showError);
+  .catch(error => { $("#appShell").inert=false; showError(error); });
 
 function whatIfDialog() {
   modal(

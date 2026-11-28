@@ -80,8 +80,14 @@ class App:
         evidence = requests_view(self.store, raw)
         from .actions import action_for
         actions = {row['ticker']: out(action_for(self.store, row['ticker'], raw)) for row in raw['queue']}
+        from .signals import summaries, exact_json
+        signals = summaries(self.store, raw)
+        for ticker, signal in signals.items():
+            if signal.get('action'):
+                actions[ticker] = out(signal['action'])
         return {'setup': setup_state(self.store), "portfolio": p, "files": file_catalog(self.store), "brief_changes": changes_view(self.store), "research": self.store.rows("research/index.csv"),
                 'actions': actions,
+                'signals': json.loads(exact_json(signals)),
                 "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
@@ -89,6 +95,23 @@ class App:
 
     def post(self, route, data):
         s = self.store
+        if route in {'/api/signals/read', '/api/signals/settings'}:
+            from .signal_config import save_config
+            from .signals import reading, exact_json
+            from .signal_scorecard import scorecard
+            ticker = str(data.get('ticker', '')).upper()
+            settings = dict(data.get('settings') or {})
+            if route.endswith('/read'):
+                settings.update({k: data[k] for k in ('interval', 'source') if k in data})
+                if data.get('periods'):
+                    from .technicals import indicator_parameters
+                    settings['parameters'] = indicator_parameters(data['periods'])
+            choice = save_config(s, ticker, settings)
+            if route.endswith('/settings'):
+                return choice
+            result = reading(s, ticker)
+            result['track_record'] = scorecard(s, ticker, result['interval'], result['config_hash'])
+            return json.loads(exact_json(result))
         if route == '/api/downloads/instructions':
             return instructions(s, data['site'], self.inbox.scan(use_cache=True))
         if route == '/api/downloads/playbooks/new':
@@ -292,6 +315,13 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send({"ok": True})
                 if path.path == "/api/scorecard":
                     return self.send(decision_scorecard(app.store))
+                if path.path == '/api/signals/settings':
+                    from .signal_config import config
+                    return self.send(config(app.store, q.get('ticker', [''])[0], q.get('interval', [None])[0]))
+                if path.path == '/api/signals/scorecard':
+                    from .signal_scorecard import scorecard
+                    return self.send(out(scorecard(app.store, q.get('ticker', [None])[0],
+                                                   q.get('interval', [None])[0], q.get('config', [None])[0])))
                 if path.path == "/api/search":
                     return self.send({"results": search_workspace(app.store, q.get("q", [""])[0], app.search_cache)})
                 if path.path == "/api/symbols":

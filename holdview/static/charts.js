@@ -1,5 +1,6 @@
+import {actionPill} from "./action-ui.js";
 import { chartToolbar, isIntraday, candleLabel, chartRanges, defaultChartRange } from "./chart-toolbar.js";
-import { calcSMA, calcRSI, calcBB, calcMACD } from "./indicators.js";
+import { legacyPeriods, signalPanel, miniSignal } from "./signal-ui.js";
 
 export function setupCharts({ state, api, esc, money, showError, refresh, renderContexts }) {
   const $ = (s) => document.querySelector(s),
@@ -32,11 +33,27 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     for (const key of preferenceKeys) if (key in saved) state[key] = saved[key];
   } catch {}
   state.chartPeriods = { ...defaults, ...state.chartPeriods };
-  const save = () =>
-    localStorage.setItem(
-      "holdview-chart",
-      JSON.stringify(Object.fromEntries(preferenceKeys.map((k) => [k, state[k]]))),
-    );
+  let perTicker = {};
+  try {
+    perTicker = JSON.parse(localStorage.getItem("holdview-charts") || "{}");
+  } catch {}
+  function restoreTicker(ticker) {
+    if (state.chartSettingsTicker === ticker) return;
+    for (const key of preferenceKeys) delete state[key];
+    Object.assign(state, perTicker[ticker] || {});
+    const signal = state.data.signals?.[ticker];
+    if (signal?.params) {
+      state.chartInterval = signal.interval;
+      state.chartSource = signal.params.source;
+      state.chartPeriods = legacyPeriods(signal.params.parameters);
+    }
+    state.chartPeriods = { ...defaults, ...state.chartPeriods };
+    state.chartSettingsTicker = ticker;
+  }
+  const save = () => {
+    perTicker[state.ticker] = Object.fromEntries(preferenceKeys.map((k) => [k, state[k]]));
+    localStorage.setItem("holdview-charts", JSON.stringify(perTicker));
+  };
   const stop = () => {
     clearInterval(state.chartTimer);
     state.chartTimer = null;
@@ -45,6 +62,19 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
   const context = () => (state.view === "ticker" && state.tab === "chart" ? state.chartContext : null);
   async function render(target) {
     stop();
+    restoreTicker(state.ticker);
+    if (state.signalPlot?.ticker === state.ticker) {
+      const key = state.signalPlot.key;
+      state.chartOverlays = {
+        ...state.chartOverlays,
+        sma50: key === "trend",
+        sma200: key === "trend",
+        bb: key === "stretch",
+        high: key === "drawdown",
+      };
+      state.chartIndicator = key === "momentum" ? "macd" : key === "stretch" ? "rsi" : "none";
+      state.signalPlot = null;
+    }
     const ticker = state.ticker,
       source = state.chartSource || (state.data.demo ? "" : "yahoo");
     const interval = state.chartInterval || "1d",
@@ -87,6 +117,21 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(state.chartCompare || "") && state.chartCompare !== ticker
         ? state.chartCompare
         : "";
+    let signal;
+    try {
+      signal = await api("/api/signals/read", {
+        ticker,
+        interval,
+        source: source === "local" ? "" : source,
+        periods: p,
+      });
+      r.rows = signal.rows;
+      state.signalSnapshot = signal;
+      state.data.signals[ticker] = signal;
+      state.data.actions[ticker] = signal.action;
+    } catch (e) {
+      warning += `Signal unavailable: ${e.message} `;
+    }
     if (compare)
       try {
         comparison = await history(compare);
@@ -115,6 +160,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       state.data.portfolio.queue.find((q) => q.ticker === ticker)?.quote ||
       (await api("/api/quotes?ticker=" + ticker)).quote;
     if (!current()) return;
+    if (signal) {
+      if ($('.header-trend')) $('.header-trend').innerHTML=miniSignal(signal,ticker,esc);
+      if ($('#holdingAction')) $('#holdingAction').innerHTML=actionPill(signal.action,esc);
+    }
     const quoteNode = $(".ticker-quote");
     if (quoteNode && quote.price != null) {
       quoteNode.textContent = money(Number(quote.price), 2);
@@ -161,8 +210,8 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       `${sourceControl === "yahoo" ? "Yahoo Finance · regular session · prices may be delayed. " : ""}` +
       `${metadata.fetched ? "Fetched " + esc(new Date(metadata.fetched).toLocaleString()) + ". " : ""}` +
       `<span id="chartReturnBase"></span><span id="chartAutoStatus"></span></p><div id="chartReadout"` +
-      ` class="chart-readout" aria-label="Chart OHLCV"></div><div id="chartMount"` +
-      ` class="chart-mount"></div><div id="technicalFacts" class="technical-facts"></div><details` +
+      ` class="chart-readout" aria-label="Chart OHLCV"></div><div class="chart-with-signal"><div id="chartMount"` +
+      ` class="chart-mount"></div>${signalPanel(signal, esc)}</div><div id="technicalFacts" class="technical-facts"></div><details` +
       ` class="chart-provenance"><summary>Source and adjustments</summary><p class="help">` +
       `${esc(r.chart_note || "")}` +
       `</p><p class="help">` +
@@ -187,7 +236,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     $("#clearComparison").hidden = !compare;
     $("#chartAuto").checked = !!state.chartAuto;
     $("#chartAuto").disabled = sourceControl === "local";
-    for (const id of ["sma50", "sma200", "bb"])
+    for (const id of ["sma50", "sma200", "bb", "high"])
       $("#" + id).checked = state.chartOverlays?.[id] ?? id === "sma50";
     const rerender = () => {
       save();
@@ -201,8 +250,17 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       }
       rerender();
     };
-    $("[name=interval]").onchange = (e) => {
+    $("[name=interval]").onchange = async (e) => {
       state.chartInterval = e.target.value;
+      try {
+        const cfg = await api(
+          `/api/signals/settings?ticker=${encodeURIComponent(ticker)}&interval=${state.chartInterval}`,
+        );
+        state.chartPeriods = legacyPeriods(cfg.parameters);
+      } catch (e) {
+        showError(e);
+        return;
+      }
       state.chartRange = defaultChartRange(state.chartInterval);
       rerender();
     };
@@ -281,21 +339,31 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       time: timeOf(row),
       ...Object.fromEntries(["open", "high", "low", "close"].map((k) => [k, Number(row[k])])),
     }));
-    const sma1 = calcSMA(bars, p.sma50),
-      sma2 = calcSMA(bars, p.sma200),
-      bb = calcBB(bars, p.bb, p.bb_mult),
-      rsi = calcRSI(bars, p.rsi),
-      macd = calcMACD(bars, p.macd_fast, p.macd_slow, p.macd_signal);
-    const numericSeries = {
-      sma50: sma1,
-      sma200: sma2,
-      bb_upper: bb.upper,
-      bb_lower: bb.lower,
-      rsi,
-      macd: macd.macdLine,
-      macd_signal: macd.signalLine,
-      macd_hist: macd.hist,
-    };
+    const values = (key) =>
+      (signal?.rows || []).flatMap((row) =>
+        row[key] == null ? [] : [{ time: timeOf(row), value: Number(row[key]) }],
+      );
+    const sma1 = values("sma50"),
+      sma2 = values("sma200"),
+      bb = { upper: values("bb_upper"), lower: values("bb_lower") },
+      rsi = values("rsi"),
+      macd = { macdLine: values("macd"), signalLine: values("macd_signal"), hist: values("macd_hist") };
+    const numericSeries = Object.fromEntries(
+      [
+        "sma50",
+        "sma200",
+        "bb_upper",
+        "bb_lower",
+        "rsi",
+        "macd",
+        "macd_signal",
+        "macd_hist",
+        "roc_short",
+        "roc_long",
+        "trailing_high",
+        "drawdown_pct",
+      ].map((key) => [key, values(key)]),
+    );
     const seriesMaps = Object.fromEntries(
       Object.entries(numericSeries).map(([key, values]) => [
         key,
@@ -507,6 +575,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         ["sma200", sma2, "#c4a0ef"],
         ["bb", bb.upper, "#8f9699"],
         ["bb", bb.lower, "#8f9699"],
+        ["high", numericSeries.trailing_high, "#c7ac75"],
       ])
         if ($("#" + id).checked)
           chart
@@ -620,7 +689,9 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             scale: state.chartScale || "linear",
             view: percentage ? "percent" : "price",
             comparison: comparing ? compare : "",
-            overlays: Object.fromEntries(["sma50", "sma200", "bb"].map((id) => [id, $("#" + id).checked])),
+            overlays: Object.fromEntries(
+              ["sma50", "sma200", "bb", "high"].map((id) => [id, $("#" + id).checked]),
+            ),
             baseline_time: comparing ? common.time : (visible[0] || bars[0]).time,
             pane,
           },
@@ -651,7 +722,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           redraw();
         }),
     );
-    for (const id of ["sma50", "sma200", "bb"])
+    for (const id of ["sma50", "sma200", "bb", "high"])
       $("#" + id).onchange = () => {
         state.chartOverlays = {
           ...state.chartOverlays,

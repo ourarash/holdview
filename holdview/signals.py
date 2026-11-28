@@ -139,6 +139,7 @@ def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_so
                   created=now(), config_hash=config_hash, params=params,
                   bar=str(latest.get('timestamp') or latest.get('date') or ''),
                   bar_date=latest.get('end_date', latest.get('date', ''))[:10],
+                  bar_time=latest.get('date', ''),
                   complete=bar_complete(latest, interval, metadata))
     result['action'] = action_for(store, ticker, p, result)
     if log and result['bar']:

@@ -1,3 +1,4 @@
+import { miniSignal } from "./signal-ui.js";
 import { actionPill, actionContext } from "./action-ui.js";
 import { homeDashboard } from "./home-dashboard.js";
 
@@ -174,6 +175,7 @@ export function workspaceViews({
         ["weight_total", "Weight"],
         ["gain", "Gain / loss"],
         ["action", "Action"],
+        ["trend", "Trend"],
       ]
         .map(([v, l]) => `<option value="${v}" ${sort === v ? "selected" : ""}>${l}</option>`)
         .join("")}` +
@@ -273,7 +275,8 @@ export function workspaceViews({
       `</h1>` +
       `${holdingStepper(esc)}` +
       `${q ? statusBadge(q.status) : ""}` +
-      actionPill(state.data.actions?.[state.ticker], esc) +
+      `<span id="holdingAction">${actionPill(state.data.actions?.[state.ticker], esc)}</span>` +
+      `<span class="header-trend">${miniSignal(state.data.signals?.[state.ticker], state.ticker, esc)}</span>` +
       `<span class="ticker-quote num">` +
       `${h || q?.price != null ? money(h?.price ?? q.price, 2) : "Research ticker"}` +
       `</span>` +
