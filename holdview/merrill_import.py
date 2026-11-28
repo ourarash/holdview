@@ -85,6 +85,7 @@ def prepare(store, files, activity_accounts=None):
             raise ValueError('this needs holdings for every account in this Merrill pack')
         if pack['kind'] == 'realized':
             for row in pack['rows']:
+                row['source_hash'] = pack['hash']
                 row['ticker'] = securities.get(row['security_id'], {}).get('ticker', '')
                 realized[row['realized_id']] = row
             continue

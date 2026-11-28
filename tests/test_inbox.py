@@ -86,3 +86,22 @@ def test_changed_files_and_bad_reconciliation_stop_without_import(store,tmp_path
         inbox.import_selected(result['selected'])
     assert not store.rows('snapshots/index.csv')
     assert not store.rows('exports/imports.csv')
+
+
+def test_pdf_can_explicitly_fulfill_a_request_but_wrong_ticker_stops_before_copy(store,tmp_path):
+    from holdview.evidence_requests import ingest_requests,requests_view
+    from test_evidence_requests import emit,suggestion
+    inbox,folder=populated(store,tmp_path)
+    _,requests,_=ingest_requests(store,emit([suggestion(ticker='TEST-A',source='merrill_research',need='A CFRA report',match={'provider':'CFRA'})]))
+    ident=next(r['id'] for r in inbox.scan()['candidates'] if r['kind']=='pdf')
+    data={'id':ident,'confirmed':True,'tickers':'OTHER','report_date':store.today().isoformat(),'fulfills':[requests[0]['id']]}
+    with pytest.raises(ValueError,match='ticker'):
+        inbox.import_pdf(data)
+    assert not store.rows('research/index.csv')
+    imported=inbox.import_pdf({**data,'tickers':'TEST-A'})
+    requests_view(store)
+    import json
+    saved=json.loads(store.path('evidence/requests.json').read_text())
+    assert saved[requests[0]['id']]['status']=='fetched'
+    assert saved[requests[0]['id']]['attachments'][0]['path']==imported['path']
+    assert store.path(imported['path']).read_bytes()==(folder/'optional.pdf').read_bytes()

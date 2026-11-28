@@ -3333,3 +3333,6 @@ dialog:has(#secContactForm) {
 .overview-reasons .pill-btn { font-size:11px; padding:4px 8px; }
 .overview-table { min-width:600px; }
 .overview-table td { vertical-align:middle; }
+.source-requests { margin:16px 0; padding:12px; border:1px solid var(--border); border-radius:8px; }
+.source-requests label { display:flex; gap:10px; align-items:flex-start; margin:12px 0; }
+.source-requests small { display:block; color:var(--text-muted); margin-top:4px; }

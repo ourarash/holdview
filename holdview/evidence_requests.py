@@ -6,6 +6,7 @@ from decimal import Decimal
 from urllib.parse import urlparse
 
 from .store import digest, now
+from .evidence_matches import load_matches, validate_match, confirmed_match, date_fits
 
 SOURCES = {
     'merrill_holdings': ('positions', ['Merrill → Download/Export → Spreadsheets and text', 'Select Holdings, both accounts and Close of business', 'Click Download yourself']),
@@ -61,12 +62,15 @@ def ingest_requests(store, answer, *, ticker='', requested_by='', allowed_ticker
             url = row.get('url', '')
             if source == 'web' and (urlparse(url).scheme != 'https' or url not in prose):
                 raise ValueError('web requests need a cited original HTTPS URL')
+            if url and (urlparse(url).scheme != 'https' or not urlparse(url).hostname):
+                raise ValueError('source matches need an original HTTPS URL')
+            criteria = validate_match(row.get('match'), source, store.today())
             affects = row.get('affects', ['bull','bear','risk'])
             if not isinstance(affects, list) or not affects or set(affects) - {'bull','bear','risk'}:
                 raise ValueError('unknown review pass')
             kind = SOURCES[source][0]
-            accepted.append({'id':digest(json.dumps([symbol, source, row['need'], requested_by]))[:20], 'ticker':symbol,
-                             'type':kind, 'source':source, 'url':url, 'need':row['need'], 'why':row['why'],
+            accepted.append({'id':digest(json.dumps([symbol, source, row['need'], requested_by, url, criteria], sort_keys=True))[:20], 'ticker':symbol,
+                             'type':kind, 'source':source, 'url':url, 'match':criteria, 'need':row['need'], 'why':row['why'],
                              'affects':affects, 'requested_by':requested_by, 'created':now(), 'status':'open'})
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             notes.append('Evidence suggestion not added: ' + str(exc))
@@ -78,7 +82,15 @@ def ingest_requests(store, answer, *, ticker='', requested_by='', allowed_ticker
 PROMPT = '''\nAlongside the prose Missing evidence, optionally return one fenced holdview-evidence JSON object:
 {"evidence_requests":[{"ticker":"TICKER","need":"One concrete document","why":"How this could change the decision, without numeric claims; code adds verified position figures","source":"merrill_research","url":"","affects":["bear","risk"]}]}.
 Use only merrill_holdings, merrill_lots, merrill_activity, merrill_realized, merrill_research, web, or SEC.
+Optionally include match with provider, title, not_before and not_after (YYYY-MM-DD) to identify a specific document, or tax_year for merrill_realized.
+For SEC filing links specify match.filing_form (10-Q, 10-K, 8-K, 20-F or 6-K); use web with an exact cited URL when the original document is essential.
+Specific provider/title requests require the user to confirm the matching PDF. Do not present any other same-ticker report as a substitute.
 For web, cite the exact original HTTPS URL in the prose too. Request only things available at that source.
+For a holding review, also include decision_contexts in that same JSON object:
+[{"ticker":"TICKER","close_call":true,"disagreement":true,"basis":"An exact passage from your prose explaining the close decision or material reviewer disagreement"}].
+Use true only when your synthesis explicitly establishes that judgment, false when it does not, and null when unassessed.
+Include an exact prose passage for every true judgment. These are labeled agent judgments, not confidence probabilities.
+For overviews/briefs, omit decision_contexts unless the supplied evidence supports the assessment.
 Use [] when nothing worth fetching could change the decision. Never invent a request just to fill the section.
 '''
 
@@ -92,11 +104,17 @@ def requests_view(store, portfolio=None):
     with store.lock:
         saved = _load(store, 'evidence/requests.json', {})
         skips = _load(store, 'evidence/skips.json', {})
+        confirmations = load_matches(store)
+        report_index = store.rows('research/index.csv')
+        imports = {r['hash']:r for r in store.rows('exports/imports.csv')}
+        realized = store.rows('realized.csv')
         def add(symbol, source, need, why, affects, condition):
             kind = SOURCES[source][0]
             ident = digest(json.dumps(['code', symbol, kind, condition]))[:20]
             saved.setdefault(ident, {'id':ident,'ticker':symbol,'type':kind,'source':source,'url':'','need':need,'why':why,
                                      'affects':affects,'requested_by':'code','created':now(),'status':'open'})
+            if saved[ident]['status']=='open':
+                saved[ident].update(need=need, why=why)
         cutoff = today - timedelta(days=30)
         for symbol, h in holdings.items():
             if h['asset_type'] in {'cash','money_market'} or h.get('active_ticker') in {False, 'false'}:
@@ -110,8 +128,13 @@ def requests_view(store, portfolio=None):
             if not dates or not min(dates) or min(dates) < (today-timedelta(days=14)).isoformat():
                 add(symbol, 'merrill_holdings', 'Fresh holdings for ' + symbol, 'The saved position is older than the session cadence or has no date.', ['risk'], min(dates, default=''))
             reports = research_matches(store, symbol)
-            if not any((today-timedelta(days=365)).isoformat() <= r.get('report_date','') <= today.isoformat() for r in reports):
-                add(symbol, 'merrill_research', 'A dated analyst report for ' + symbol, 'No recent dated report is available to check the current thesis.', ['bull','bear'], today.year)
+            verified = [m for m in confirmations.values() if m.get('kind')=='research' and m['ticker']==symbol
+                        and (today-timedelta(days=365)).isoformat() <= m.get('report_date','') <= today.isoformat()
+                        and any(r['path']==m['path'] and r['hash']==m['hash'] for r in report_index)]
+            if not verified:
+                candidate = any((today-timedelta(days=365)).isoformat() <= r.get('report_date','') <= today.isoformat() for r in reports)
+                add(symbol, 'merrill_research', ('Confirm a saved research report for ' if candidate else 'A dated research report for ') + symbol,
+                    'A saved PDF may already answer this. Confirm it against the request before downloading another report.' if candidate else 'No recent confirmed report is available to check the current thesis.', ['bull','bear'], today.year)
         for row in store.rows('calendar.csv'):
             if row['status'] == 'estimated' and row['date'] >= today.isoformat() and row['ticker'] in holdings:
                 ident = digest('earnings'+row['ticker']+row['date'])[:20]
@@ -125,21 +148,34 @@ def requests_view(store, portfolio=None):
                 continue
             symbol, kind = request['ticker'], request['type']
             h = holdings.get(symbol)
-            matches = []
-            if kind == 'research':
-                matches = [r for r in research_matches(store, symbol) if (today-timedelta(days=365)).isoformat() <= r.get('report_date','') <= today.isoformat()]
-                if request.get('url'):
-                    matches = [r for r in matches if r.get('source_url') == request['url']]
-                if request['requested_by'] != 'code':
-                    matches = [r for r in matches if r['uploaded'] >= request['created']]
-            if kind == 'web':
-                matches = [r for r in research_matches(store, symbol) if r.get('source_url') == request.get('url') and r['uploaded'] >= request['created']]
-            if kind == 'filings' and any(r['ticker'] == symbol and r.get('checked_at','') >= request['created'] for r in store.rows('filings/status.csv')):
-                request.update(status='fetched', attachments=[], resolved=now())
+            match = confirmed_match(store, request, report_index, confirmations)
+            matches = [match] if match else []
+            criteria = request.get('match', {})
+            if not matches and kind in {'research','web'} and request.get('url') and not (criteria.get('provider') or criteria.get('title')):
+                matches = [{'path':r['path'],'hash':r['hash']} for r in research_matches(store,symbol)
+                           if r.get('source_url')==request['url'] and r['uploaded']>=request['created'] and date_fits(request,r.get('report_date',''),today)]
+            if kind=='research' and request['requested_by']=='code' and not matches:
+                matches = [{'path':m['path'],'hash':m['hash']} for m in confirmations.values() if m.get('kind')=='research' and m['ticker']==symbol
+                           and date_fits(request,m.get('report_date',''),today) and any(r['path']==m['path'] and r['hash']==m['hash'] for r in report_index)]
+            if kind == 'filings' and not matches and not (criteria.get('provider') or criteria.get('title')) and (criteria.get('filing_form') or request.get('url')):
+                refreshed=any(r['ticker']==symbol and r.get('checked_at','')>=request['created'] for r in store.rows('filings/status.csv'))
+                filings=[r for r in store.rows('filings/events.csv') if r['ticker']==symbol
+                         and (not criteria.get('filing_form') or r['form']==criteria['filing_form'])
+                         and (not request.get('url') or r['url']==request['url']) and date_fits(request,r['date'],today)]
+                if refreshed and filings:
+                    request.update(status='fetched',attachments=[],resolved=now(),resolution='Requested filing links refreshed')
+            if kind=='realized':
+                rows=[r for r in realized if r.get('ticker')==symbol and r.get('source_hash') in imports
+                      and imports[r['source_hash']]['kind']=='realized' and imports[r['source_hash']]['created']>=request['created']
+                      and (not criteria.get('tax_year') or r['sold'][:4]==str(criteria['tax_year']))
+                      and criteria.get('not_before','')<=r['sold']<=criteria.get('not_after','9999')]
+                if rows:
+                    request.update(status='fetched', attachments=[], resolved=now(), source_hashes=sorted({r['source_hash'] for r in rows}),
+                                   realized_rows=len(rows),resolution='New realized lot records imported for this ticker; an absent row is not a zero')
             if kind == 'earnings' and any(r['ticker'] == symbol and r['status'] == 'confirmed' and r['date'] >= today.isoformat() and r.get('confirmed_at','') >= request['created'] for r in store.rows('calendar.csv')):
                 request.update(status='fetched', attachments=[], resolved=now())
             if matches:
-                request.update(status='fetched', attachments=[{'path':matches[-1]['path']}], resolved=now())
+                request.update(status='fetched', attachments=[matches[-1]], resolved=now())
             elif h and kind == 'lots' and h['lots'] and all(l['reconciled'] for l in h['lots']):
                 request.update(status='fetched', attachments=[], resolved=now())
             elif h and kind == 'positions' and h['accounts'] and all(a.get('as_of','') >= (today-timedelta(days=14)).isoformat() for a in h['accounts']):
@@ -161,8 +197,11 @@ def requests_view(store, portfolio=None):
             gain = h.get('gain')
             close += int(gain is not None and gain < 0 and h.get('value') is not None and abs(gain) > h['value'] * Decimal('0.25'))
             close += int(weight is not None and weight >= Decimal(str(p['settings']['position_cap_pct'])) * Decimal('0.9'))
+            assessment = next((a for a in ((latest or {}).get('decision_contexts') or []) if isinstance(a,dict) and a.get('ticker') == request['ticker']), None)
+            if assessment:
+                close += int(assessment.get('close_call') is True) + int(assessment.get('disagreement') is True)
             rank = Decimal(str(weight)) * close if weight is not None else None
-            cards.append({**request, 'review': latest['path'] if latest else None, 'steps':SOURCES[request['source']][1], 'weight':str(weight) if weight is not None else None,
+            cards.append({**request, 'decision_context':assessment, 'candidate_reports':[r['path'] for r in research_matches(store,request['ticker'])] if request['type'] in {'research','web','filings'} else [], 'review': latest['path'] if latest else None, 'steps':SOURCES[request['source']][1], 'weight':str(weight) if weight is not None else None,
                           'value':str(h['value']) if h.get('value') is not None and h.get('value_complete', True) else None, 'rank':str(rank) if rank is not None else None})
         cards.sort(key=lambda r:(r['rank'] is not None, Decimal(r['rank'] or '-1'), r['status']=='fetched'), reverse=True)
         return {'requests':cards, 'suppressed':{k:v for k,v in skips.items() if v>=3}}

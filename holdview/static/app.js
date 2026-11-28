@@ -1,3 +1,4 @@
+import { setupEvidenceSources } from "./evidence-source-ui.js";
 import { setupImportUI } from "./import-ui.js";
 import { setupSessionUI } from "./session-ui.js";
 import { setupCharts } from "./charts.js";
@@ -1368,6 +1369,10 @@ document.addEventListener("click", async (e) => {
       );
       return;
     }
+    if (a === "evidence-use-source") {
+      evidenceSources.open(t.dataset.id);
+      return;
+    }
     if (a === "evidence-get") {
       const row = state.data.evidence_requests.requests.find(r => r.id === t.dataset.id);
       if (row) modal("Get the missing evidence", evidenceHelp(row, {esc, button}));
@@ -1620,6 +1625,7 @@ function openTickerChart(raw) {
   state.chartSource = "yahoo";
   navigate("ticker", ticker, "chart");
 }
+const evidenceSources = setupEvidenceSources({state,api,esc,modal,field,formTask,refresh,toast});
 const inboxUI = setupInboxUI({state, api, esc, button, modal, field, formTask, refresh, toast, money, editFile});
 const importUI = setupImportUI({
   api,

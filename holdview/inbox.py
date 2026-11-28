@@ -12,6 +12,7 @@ from . import merrill
 from .merrill_import import preview, import_pack
 from .research import upload_pdf
 from .store import digest, now
+from .evidence_matches import validate_confirmations, confirm_sources
 
 
 class Inbox:
@@ -130,8 +131,10 @@ class Inbox:
             raise ValueError('Choose a PDF from the inbox')
         if not str(data.get('tickers') or '').strip():
             raise ValueError('this needs at least one confirmed PDF ticker')
+        validate_confirmations(self.store,data.get('fulfills',[]),tickers=data.get('tickers',''),report_date=data.get('report_date',''),source_url=data.get('source_url',''))
         result = upload_pdf(self.store, data.get('name') or item['name'], base64.b64decode(item['data']), data.get('report_date',''),
                             tickers=data.get('tickers'), source_url=data.get('source_url',''))
+        confirm_sources(self.store, result, data)
         self.store.append('inbox/imports.csv', {'original_name':item['name'],'watched_path':item['inbox_path'],
                           'hash':item['hash'],'kind':'pdf','as_of':data.get('report_date',''),'imported':now(),'archive':result['path']})
         self.scanned=0

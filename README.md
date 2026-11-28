@@ -74,7 +74,11 @@ evidence. Very large windows explicitly include their last 500 visible candles.
    pages, select a passage, or attach a file/page/quote to the agent dock.
 4. Open a ticker and run **Review**, or start a brief on a ticker you do not own.
    You choose each reviewer. Web research is an explicit checkbox. Nothing
-   starts automatically.
+   starts automatically. **Brief** is an editable, source-linked research note:
+   what the business does, recent results, reasons to own it, risks and what would
+   make you reconsider. **Choose sources & create brief** opens setup; only
+   **Start brief** runs the agent and saves the note in that tab. Brief settings
+   are remembered separately from the Bull/Bear/Risk review settings.
 5. Use **Pre-trade check** for exact account/lot math. **Log decision** records
    your choice; **Record actual fill** appends execution later. A checked proposal carries its
    quantity, account, price, exact lots and before/after calculation into the
@@ -88,6 +92,13 @@ instructions for Claude** use editable playbooks in `data/sources/`. You handle
 sign-in, site terms and every Download click; new site playbooks start in inbox-only mode.
 
 Home shows three prioritized evidence requests, with the rest under **More**.
+New reviews can flag a close call or material disagreement, with a quoted passage
+you can inspect; those judgments also affect priority. For a specific research
+request, use **Use saved PDF** or check the matching item when confirming a PDF
+in the Inbox. Check its provider, document and date; another report on the same
+ticker does not satisfy the request. Confirmed PDFs are preselected for future
+briefs/reviews, and you can change the selection. Realized requests match new
+imports by ticker and any requested tax year/date range; absent rows stay unavailable.
 Matching imports enable **Re-run affected passes**, saving a new review while
 retaining the original context for unchanged analyses. **Refresh all** updates
 holding/watchlist/SPY prices and available SEC data; **Review all flagged** runs

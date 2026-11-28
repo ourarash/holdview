@@ -1284,7 +1284,7 @@ def test_downloads_inbox_previews_imports_and_requires_pdf_confirmation(browser_
     assert len(app['api']('/api/state')['portfolio']['holdings'])==5
     assert originals=={p.name:p.read_bytes() for p in folder.iterdir()}
     page.get_by_role('button',name='Add as research',exact=True).click()
-    expect(modal).to_contain_text('I checked the ticker and date')
+    expect(modal).to_contain_text('I checked the ticker')
     expect(page.locator('#inboxPdf [name=confirmed]')).not_to_be_checked()
     page.locator('#inboxPdf [name=tickers]').fill('TEST-A')
     page.locator('#inboxPdf [name=confirmed]').check()
@@ -1377,3 +1377,90 @@ def test_overview_uses_saved_fact_columns_and_one_actionable_sector_notice(brows
     page.locator('.overview-gaps').get_by_role('button',name='Fetch SEC sectors',exact=True).click()
     expect(page.locator('#modal')).to_contain_text('contact email')
     assert app['api']('/api/state')['portfolio']['session']==before
+
+
+def test_confirming_the_right_pdf_enables_only_the_requested_review_passes(browser_page,app):
+    import io
+    from pypdf import PdfWriter
+    from holdview.demo import sample_pdf
+    from holdview.research import upload_pdf
+    from holdview.store import markdown_record,now
+    from holdview.evidence_requests import ingest_requests
+    from test_evidence_requests import emit,suggestion
+    store=app['store']
+    body='## Decision summary\n\nFunding is disputed, so this remains a close choice.\n\n## Independent agent passes\n\n### Bull\n\nThe original bull view.\n\n### Bear\n\nThe original bear view.\n\n### Risk\n\nThe original risk view.'
+    original='reviews/review-NVDA-source-test.md'
+    store.write(original,markdown_record({'kind':'review','ticker':'NVDA','created':now(),'snapshot':store.snapshot()['id'],'decision_contexts':[{'ticker':'NVDA','close_call':True,'disagreement':True,'basis':'Funding is disputed, so this remains a close choice.'}]},body))
+    original_bytes=store.path(original).read_bytes()
+    _,requests,_=ingest_requests(store,emit([suggestion(source='merrill_research',need='The CFRA stock report',affects=['bear'],match={'provider':'CFRA'})]),requested_by=original)
+    source_rows=[]
+    for provider in ['Morningstar','CFRA']:
+        writer=PdfWriter(clone_from=io.BytesIO(sample_pdf()));writer.add_metadata({'/Title':provider})
+        output=io.BytesIO();writer.write(output)
+        report=upload_pdf(store,'NVDA '+provider+'.pdf',output.getvalue(),store.today().isoformat(),tickers='NVDA')
+        source_rows.append((report,provider))
+    indexed=store.rows('research/index.csv')
+    for report,provider in source_rows:
+        next(r for r in indexed if r['path']==report['path'])['provider']=provider
+    store.put_rows('research/index.csv',indexed,list(dict.fromkeys(k for r in indexed for k in r)))
+    page=browser_page
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review');page.reload()
+    expect(page.locator('#tickerContent .review-view')).to_be_visible()
+    card=page.locator('[data-request-id="'+requests[0]['id']+'"]')
+    expect(card).to_have_count(1)
+    if not card.is_visible():
+        page.get_by_role('region',name='Evidence requests',exact=True).locator('summary').filter(has_text='More').click()
+    expect(card.get_by_role('button',name='How to get it',exact=True)).to_be_visible()
+    card.get_by_role('button',name=re.compile('Close call')).click()
+    expect(page.locator('#modal')).to_contain_text('not a confidence score')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    card.get_by_role('button',name='Use saved PDF',exact=True).click()
+    form=page.locator('#matchEvidence')
+    expect(form).to_contain_text('Provider: CFRA')
+    form.locator('[name=path]').select_option(source_rows[0][0]['path'])
+    form.locator('[name=confirmed]').check()
+    form.get_by_role('button',name='Use this source',exact=True).click()
+    expect(form).to_contain_text('requested research provider')
+    form.locator('[name=path]').select_option(source_rows[1][0]['path'])
+    expect(form.locator('[name=confirmed]')).not_to_be_checked()
+    form.locator('[name=confirmed]').check()
+    form.get_by_role('button',name='Use this source',exact=True).click()
+    expect(page.locator('#modal')).not_to_be_visible()
+    expect(card).to_contain_text('Matching source data available')
+    if not card.is_visible():
+        page.get_by_role('region',name='Evidence requests',exact=True).locator('summary').filter(has_text='More').click()
+    card.get_by_role('button',name='Re-run affected passes',exact=True).click()
+    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    job=app['api']('/api/state')['jobs'][-1]
+    assert {m['role'] for m in job['models']}=={'bear','synthesis'}
+    assert set(job['retained_contexts'])=={'bull','risk'}
+    assert any(a['path']==source_rows[1][0]['path'] for a in job['provenance']['attachments'])
+    assert store.path(original).read_bytes()==original_bytes
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_inbox_pdf_confirmation_can_fulfill_a_specific_request(browser_page,app,tmp_path):
+    import json
+    from holdview.demo import sample_pdf
+    from holdview.evidence_requests import ingest_requests
+    from test_evidence_requests import emit,suggestion
+    folder=tmp_path/'reports';folder.mkdir()
+    pdf=folder/'NVDA-CFRA.pdf';pdf.write_bytes(sample_pdf())
+    app['api']('/api/inbox/settings',{'folder':str(folder)})
+    _,rows,_=ingest_requests(app['store'],emit([suggestion(source='merrill_research',need='CFRA research for NVDA',match={'provider':'CFRA'})]))
+    page=browser_page;page.reload()
+    page.get_by_role('region',name='Downloads inbox').get_by_role('button',name='Review & import',exact=True).click()
+    page.get_by_role('button',name='Add as research',exact=True).click()
+    form=page.locator('#inboxPdf')
+    form.locator('[name=tickers]').fill('NVDA')
+    expect(form.locator('#pdfRequests')).to_contain_text('Provider: CFRA')
+    check=form.locator('[name=fulfills]')
+    expect(check).not_to_be_checked()
+    form.locator('[name=report_date]').fill(app['store'].today().isoformat())
+    check.check();form.locator('[name=confirmed]').check()
+    form.get_by_role('button',name='Add this PDF as research',exact=True).click()
+    expect(page.locator('#modalTitle')).to_have_text('Get fresh data')
+    saved=json.loads(app['store'].path('evidence/requests.json').read_text())
+    assert saved[rows[0]['id']]['status']=='fetched'
+    assert app['api']('/api/state')['evidence_sources'][0]['ticker']=='NVDA'
+    assert pdf.read_bytes()==sample_pdf()

@@ -2,7 +2,7 @@
 
 Nov 28, 2026 · Consolidated from code review, real Merrill Edge data imports, and live browser walkthroughs of `http://localhost:8788` (most recently `#view=ticker&ticker=ORCL&tab=review`, `Home`, `Portfolio`, `Research`, `+ Start`, and `Agents` dock).
 
-All **127 backend/HTTP tests** and **49 Chromium E2E tests** pass (`0` JS runtime errors in live browser inspection). Completed items are summarized at the bottom so agents know what is already shipped and do not rebuild or regress it.
+All **137 backend/HTTP tests** and **51 Chromium E2E tests** pass (`0` JS runtime errors in live browser inspection). Completed items are summarized at the bottom so agents know what is already shipped and do not rebuild or regress it.
 
 ---
 
@@ -121,8 +121,8 @@ Turn passive `"Missing evidence"` prose and deterministic code gaps into concret
 
 ## Completion audit (Nov 28, follow-up)
 
-The earlier statement that every detail was complete was too broad. The implemented
-weekly workflow and test results stand, but these details remain open:
+The earlier statement that every detail was complete was too broad. These gaps
+were reopened in the audit and have now been implemented and verified:
 
 - [x] **Item 4 — Brief defaults:** Brief agent/model/effort/web choices now persist
   separately from review defaults. The empty Brief tab and setup window explain
@@ -130,14 +130,18 @@ weekly workflow and test results stand, but these details remain open:
 - [x] **Item 7 — Overview presentation:** Saved facts are now aligned in holding,
   weight and gain/loss columns with concise reason pills. Repeated missing sector
   warnings become one notice with Fetch SEC sectors. Values stay frozen to the run.
-- [ ] **Item 8 — Evidence ranking:** Ranking uses position size, losses, cap
-  proximity and lot timing. It does not yet incorporate reviewer disagreement or
-  an explicitly assessed close call.
-- [ ] **Item 8 — Request-specific matching:** Analyst-report completion generally
-  matches ticker/date (plus URL when supplied), which can satisfy a request with
-  a different same-ticker document. Specific document/provider requirements need
-  explicit matching or confirmation. Realized gain/loss requests also lack an
-  automatic completion branch.
+- [x] **Item 8 — Evidence ranking:** Ranking combines Decimal position size,
+  losses, cap proximity and lot timing with explicit close-call/disagreement
+  assessments from the latest review. Each positive assessment requires a quoted
+  passage in the synthesis and has a click-to-explain badge. It is an agent
+  judgment, not a confidence score. Old reviews stay unassessed until updated.
+- [x] **Item 8 — Request-specific matching:** A ticker/date alone cannot satisfy
+  a named document/provider request. Use saved PDF or the Inbox's optional request
+  checkboxes to confirm the exact document. URL/date constraints are checked;
+  confirmed PDFs are preselected for future briefs/reviews and attached to targeted
+  updates. New realized imports resolve only matching ticker/year/date requests,
+  with original-export hashes carried into the derived lot records. Missing lots
+  stay unavailable; their absence never implies zero realized gains.
 
 Files currently become review evidence after confirmed import, rather than on
 arrival alone; arrival updates the download checklist. PDF confirmation remains
@@ -152,7 +156,7 @@ CSV recipes are separate from the implementation gaps above.
 - [x] `+ Start` includes `Holding review`; `Agents` dock ticker context is dismissible or route-synced (no duplicate `ORCL` label).
 - [x] `POST /api/refresh-all` updates prices (`+ SPY`) and SEC filings/sectors in one click; `Review all flagged` batches weekly reviews.
 - [x] `Home` activity rows are distinguishable; `Portfolio` Watchlist dates formatted, redundant `Taxable`/`IRA` pills removed, `Balance by category` safe at 1000–1200px with dock open; `favicon.ico` returns 200.
-- [ ] **Evidence requests (partial; see completion audit below):** Synthesis/overview/brief emit validated structured `evidence_requests` + code generates gap requests; capped at 3 ranked cards per session; fetched files auto-resolve requests and offer targeted re-run; skips remembered.
+- [x] **Evidence requests (see completion audit above):** Synthesis/overview/brief emit validated structured `evidence_requests` + code generates gap requests; capped at 3 ranked cards per session with explicit close-call/disagreement assessments; confirmed matching imports resolve requests and offer targeted re-run; skips remembered.
 - [x] **Downloads Inbox (Phase 1):** Opening Holdview with new Merrill CSVs in watched folder shows banner + reconciliation preview; `(n)` duplicates skipped; 1-account file flagged as superseded; files copied without touching Downloads; unrecognized CSVs ignored and PDFs require confirmation; synthetic fixtures cover all cases.
 - [x] **Guided browsing (Phase 2):** Live checklist ticks off as files arrive; copied prompt strictly enforces allowlisted read-only URLs and never logs in or clicks Download; playbooks live in `data/sources/` with `inbox_only` default.
 - [x] All unit/HTTP (`pytest -q`) and Chromium browser E2E tests (`pytest -m e2e_browser`) pass.
@@ -187,3 +191,14 @@ CSV recipes are separate from the implementation gaps above.
 - Brief follow-up: independent remembered defaults survive reload/restart; changing a model updates the visible summary. Create brief opens setup without starting a job; Start brief writes the editable saved research note. Verified by 127 backend/HTTP and 48 Chromium tests.
 
 - Overview follow-up: compact columns and actionable gap pills use saved verified figures, not today’s values. One shared sector notice replaces repeated warnings. Selection controls remain independent of data-fetch actions. Verified by 127 backend/HTTP and 49 Chromium tests.
+
+- Evidence follow-up: explicit, quoted synthesis assessments influence ranking;
+  document/provider requests need an explicit source confirmation, with date/URL
+  checks and an original-PDF inspection link. Inbox confirmations can fulfill a
+  selected request. Realized completion uses ticker/year/date and source hashes.
+  Confirmed sources feed future briefs/reviews and bounded batch reviews; explicit
+  source selections take precedence. Synthetic browser tests verify wrong-provider
+  rejection, matching import, targeted passes, and unchanged original review/PDF
+  bytes. Verified by 137 backend/HTTP and 51 Chromium tests. The live Brief/setup,
+  overview columns and PDF confirmation screen were checked in Chrome with no
+  console errors. No real agent run or journal entry was created during these checks.

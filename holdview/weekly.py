@@ -8,6 +8,7 @@ from .onboarding import sec_contact_ready
 from .portfolio import portfolio
 from .store import markdown_record, now, uid
 from .web_sources import saved_web_sources
+from .evidence_matches import confirmed_sources
 
 
 PREFERENCE_KEYS = {'agent', 'model', 'effort', 'roles', 'role_models', 'role_efforts', 'web'}
@@ -90,7 +91,7 @@ class WeeklyReviews:
                 sources = [s for s in saved_web_sources(self.store) if s['ticker'] == item['ticker'] and s['available']]
                 source = next(iter(sources), None)
                 job = self.jobs.submit('review', {**review_defaults(self.store), 'ticker': item['ticker'],
-                                      'attachments': [{'path': source['context']}] if source else []})
+                                      'attachments': ([{'path': source['context']}] if source else []) + [{k:s[k] for k in ('path','hash')} for s in confirmed_sources(self.store,item['ticker'])]})
                 item.update(status='running', job=job['id'])
                 self._save(run)
                 while job['status'] in {'queued', 'running'}:

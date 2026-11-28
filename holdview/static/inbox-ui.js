@@ -1,3 +1,4 @@
+import { requestChoices } from "./evidence-source-ui.js";
 import { guidedChecklist, copyInstructions } from "./guided-downloads.js";
 import { evidencePanel } from "./evidence-ui.js";
 
@@ -5,7 +6,7 @@ const labels = {positions:"Holdings",lots:"Tax lots",transactions:"Activity",rea
 export function inboxBanner({data, esc, button}) {
   const inbox=data.inbox;
   if (!inbox) return "";
-  const symbols=[...data.portfolio.holdings.map(h=>h.ticker), ...(data.watchlist || []).map(w=>w.ticker)];
+  const symbols=[...data.portfolio.holdings.map(h=>h.ticker), ...(data.watchlist || []).map(w=>w.ticker), ...(data.evidence_requests?.requests || []).map(r=>r.ticker)];
   const rows=inbox.candidates.filter(r=>r.kind!=="unknown" && !r.superseded && (r.kind!=="pdf" || symbols.some(symbol=>r.name.toUpperCase().startsWith(symbol) && !/^[A-Z0-9]/.test(r.name.toUpperCase().slice(symbol.length)))));
   const dates=data.portfolio.snapshot.accounts.map(a=>a.as_of).filter(Boolean).sort();
   const stale=dates.length && Date.now()-new Date(dates[0]+"T12:00:00").getTime()>14*86400000;
@@ -68,9 +69,11 @@ export function setupInboxUI(host) {
   function pdf(id) {
     clearInterval(timer);
     const row=current.candidates.find(r=>r.id===id);
-    modal("Confirm research PDF",`<form id="inboxPdf"><p>${esc(row.name)}</p>${field("Descriptive title","name","text",row.name,'required')}${field("Ticker(s)","tickers","text","",'placeholder="For example: ORCL" required')}${field("Report date (from document, if stated)","report_date","date")}${field("Original source URL (optional)","source_url","url")}<label class="setup-confirm"><input type="checkbox" name="confirmed" required> I checked the ticker and date. A blank date means unavailable.</label><button type="submit" class="primary-pill">Add this PDF as research</button></form>`);
+    modal("Confirm research PDF",`<form id="inboxPdf"><p>${esc(row.name)}</p>${field("Descriptive title","name","text",row.name,'required')}${field("Ticker(s)","tickers","text","",'placeholder="For example: ORCL" required')}${field("Report date (from document, if stated)","report_date","date")}${field("Original source URL (optional)","source_url","url")}<div id="pdfRequests"></div><label class="setup-confirm"><input type="checkbox" name="confirmed" required> I checked the ticker, date and any selected missing items against this PDF. A blank date means unavailable.</label><button type="submit" class="primary-pill">Add this PDF as research</button></form>`);
+    const form=$("#inboxPdf");
+    form.elements.tickers.oninput=()=>{$("#pdfRequests").innerHTML=requestChoices({data:state.data,tickers:form.elements.tickers.value,esc});};
     $("#inboxPdf").onsubmit=e=>{e.preventDefault();formTask(e.target,async()=>{
-      await api('/api/inbox/pdf',{...Object.fromEntries(new FormData(e.target)),id,confirmed:e.target.elements.confirmed.checked});
+      await api('/api/inbox/pdf',{...Object.fromEntries(new FormData(e.target)),id,confirmed:e.target.elements.confirmed.checked,fulfills:new FormData(e.target).getAll("fulfills")});
       await refresh(false); await open(); toast('Research imported; matching evidence requests updated');
     });};
   }

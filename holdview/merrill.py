@@ -33,7 +33,7 @@ ACTIONS = {
 EXTRA_POSITION_FIELDS = ['security_id', 'cusip', 'description', 'registration', 'market_value', 'reported_gain', 'active_ticker', 'source_format', 'basis_source']
 EXTRA_LOT_FIELDS = ['security_id', 'reported_term', 'reported_gain', 'market_value', 'unit_cost', 'source_format']
 EXTRA_ACTIVITY_FIELDS = ['settlement_date', 'settled', 'type', 'description', 'description2', 'source_quantity', 'identical_group', 'security_id', 'source_format', 'cash_sweep']
-REALIZED_FIELDS = ['broker', 'account', 'account_type', 'security_id', 'ticker', 'description', 'acquired', 'sold', 'shares', 'unit_cost', 'cost_basis', 'price', 'proceeds', 'realized_gain', 'term', 'realized_id', 'source_format']
+REALIZED_FIELDS = ['broker', 'account', 'account_type', 'security_id', 'ticker', 'description', 'acquired', 'sold', 'shares', 'unit_cost', 'cost_basis', 'price', 'proceeds', 'realized_gain', 'term', 'realized_id', 'source_format', 'source_hash']
 
 
 def detect(headers):
@@ -181,7 +181,7 @@ def parse(text, expected_kind=None, asset_types=None):
                 # Preserve their source quantity; never rebuild current shares.
                 if row['acquired'] > row['sold']:
                     raise ValueError('this needs Acquisition Date no later than Liquidation Date')
-                identity = [row[k] for k in REALIZED_FIELDS if k not in {'realized_id', 'ticker', 'description', 'source_format'}]
+                identity = [row[k] for k in REALIZED_FIELDS if k not in {'realized_id', 'ticker', 'description', 'source_format', 'source_hash'}]
                 key = json.dumps(identity)
                 occurrences[key] += 1
                 row['realized_id'] = digest(json.dumps([identity, occurrences[key]]))

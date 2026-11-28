@@ -13,6 +13,8 @@ from .store import digest, markdown_record, now, uid
 from .onboarding import setup_state, overview_pack, verify_overview, overview_markdown
 from .evidence_requests import PROMPT as EVIDENCE_PROMPT, ingest_requests, mark_used, save_requests
 from .review_updates import retained_passes
+from .decision_context import decision_contexts
+from .evidence_matches import confirmed_sources
 
 REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
 Write in plain English and address the reader as 'you'. Explain necessary financial jargon.
@@ -55,7 +57,9 @@ class Jobs:
         brief_path = f"briefs/{ticker}.md" if ticker else ""
         brief = self.store.path(brief_path).read_text() if brief_path and self.store.path(brief_path).exists() else ""
         policy = self.store.path("AGENTS.md").read_text()
-        evidence = attach_context(self.store, attachments or [])
+        if attachments is None:
+            attachments = [{k:s[k] for k in ("path","hash")} for s in confirmed_sources(self.store,ticker)] if ticker else []
+        evidence = attach_context(self.store, attachments)
         from .research_figures import figure_facts
         agent_evidence = [{**item, **({'figures': figure_facts(item['figures'])} if item.get('figures') else {})} for item in evidence]
         digests = self.store.records("digests")[:5]
@@ -267,8 +271,10 @@ class Jobs:
                 if self.cancels[ident].is_set():
                     raise InterruptedError("Stopped by you")
                 synthesis = self._call(job, data, prefix + REVIEW_SYNTHESIS_TASK + EVIDENCE_PROMPT + json.dumps(passes), "synthesis")
+                assessments, assessment_notes = decision_contexts(synthesis, {ticker})
+                job["decision_contexts"] = assessments
                 synthesis, suggestions, notes = ingest_requests(self.store, synthesis, ticker=ticker, requested_by=f"reviews/review-{ticker}-{ident}.md", allowed_tickers={ticker}, persist=False)
-                job.update(evidence_suggestions=suggestions, evidence_notes=notes)
+                job.update(evidence_suggestions=suggestions, evidence_notes=notes+assessment_notes)
                 calculated = ""
                 marker = "```holdview-proposal\n"
                 if marker in synthesis:
@@ -374,6 +380,7 @@ class Jobs:
             if data.get("reuse_review"):
                 meta.update(reused_from=data["reuse_review"], retained_contexts=job["retained_contexts"])
             if kind == 'review':
+                meta['decision_contexts'] = job.get('decision_contexts', [])
                 meta['focus'] = str(data.get('question') or '')
                 meta.update(agent_calls=job['agent_calls'], agent_instructions=job['agent_instructions'], web_research=job['web_research'])
             if kind == 'overview':
