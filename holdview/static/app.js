@@ -122,7 +122,7 @@ async function refreshMarket(tickers) {
   else toast("Prices and portfolio values updated");
 }
 function markdown(text) {
-  let raw = String(text || "").replace(/```holdview-signal-claims\n[\s\S]*?```/g, "");
+  let raw = String(text || "").replace(/```holdview-(?:signal-claims|action)\n[\s\S]*?```/g, "");
   if (raw.startsWith("---\n")) raw = raw.split("---\n").slice(2).join("---\n");
   raw = raw
     .split(/(```[\s\S]*?```|`[^`]*`)/g)

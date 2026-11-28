@@ -78,19 +78,24 @@ def action_for(store, ticker, p, technical=None):
     review = next((r for r in store.records('reviews') if r.get('kind') == 'review' and r.get('ticker') == ticker), None)
     review_view = {'verdict': None, 'stale': None, 'agreement': None, 'path': review['path'] if review else None}
     if review and review.get('action_assessment'):
-        from .file_catalog import input_signature
+        from .review_actions import freshness
         assessment = review['action_assessment']
+        stale, reason = freshness(store, review)
         review_view.update(verdict=assessment['verdict'], agreement=assessment['agreement'],
-                           stale=review.get('input_signature') != input_signature(store))
+                           stale=stale, freshness_reason=reason)
         if layer == 'baseline' and not review_view['stale']:
             label, layer = assessment['verdict'], 'review'
             chips.append({'kind': 'inference', 'text': assessment['reason'], 'source': review['path']})
     events = []
     if review:
-        events = review.get('action_events') or []
-        if events and layer != 'rules':
-            label, layer = 'Review now', 'events'
-            chips = [{'kind': event['kind'], 'text': event['reason'], 'source': event['source']} for event in events]
+        from .review_actions import pending_events
+        events = pending_events(store, review, next(iter(store.journal(ticker)), None))
+        if events:
+            event_chips = [{'kind': event['kind'], 'text': event['reason'], 'source': event['source']} for event in events]
+            if layer != 'rules':
+                label, layer, chips = 'Review now', 'events', event_chips
+            else:
+                chips.extend(event_chips)
     score = technical.get('score') if technical else None
     trend = technical.get('label', 'Unavailable') if technical else 'Unavailable'
     if score is not None and layer == 'baseline':
@@ -104,7 +109,8 @@ def action_for(store, ticker, p, technical=None):
     return {'ticker': ticker, 'label': label, 'layer': layer, 'chips': chips[:4], 'all_chips': chips,
             'tax': tax, 'unavailable': unavailable, 'review': review_view, 'created': now(),
             'conflict': f"Trend: {trend} · Review: {review_view['verdict'] or 'unavailable'}"
-                        f"{' (stale)' if review_view['stale'] else ''} · Rules: {'; '.join(c['text'] for c in chips if c['kind']=='rule') or 'none triggered in available data'}",
+                        f"{' (stale)' if review_view['stale'] else ''} · Rules: {'; '.join(c['text'] for c in chips if c['kind']=='rule') or 'none triggered in available data'}"
+                        f" · Tax: {tax[0]['text'] if tax else 'unavailable'}",
             'explanation': 'Cap breaches take precedence over due rechecks and triggers. Sourced events can require a review; '
                            'a fresh explicit reviewer view comes next. Trend alone only changes Hold to Watch. '
                            'Terracotta means attention, graphite means context and sage means a stronger trend; none is a trade instruction.'}

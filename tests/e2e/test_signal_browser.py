@@ -102,3 +102,27 @@ def test_indicator_library_plots_exact_modules_without_changing_votes(browser_pa
     page.locator('.signal-modules').get_by_role('button',name='Average true range',exact=True).click()
     expect(page.get_by_label('Indicator pane',exact=True)).to_have_value('atr')
     expect(page.locator('#studyStatus')).to_be_empty()
+
+
+def test_action_details_show_source_and_review_freshness(browser_page, app):
+    from holdview.store import digest, markdown_record, now
+    from holdview.file_catalog import input_signature
+    store=app['store']
+    store.write('sources/synthetic-event.md','# Source\nA synthetic guidance change.')
+    brief=store.path('briefs/NVDA.md')
+    store.write('reviews/review-NVDA-actions.md',markdown_record({
+        'kind':'review','ticker':'NVDA','created':now(),'snapshot':store.snapshot()['id'],
+        'inputs_signature':input_signature(store,'NVDA'),'brief_hash':digest(brief.read_text() if brief.exists() else ''),
+        'action_assessment':{'verdict':'Hold','reason':'Wait for the next report.','agreement':'Pass verdicts differ'},
+        'action_events':[{'date':'2026-01-01','kind':'fact','reason':'A synthetic guidance change.',
+                          'source':'sources/synthetic-event.md','source_hash':digest(store.path('sources/synthetic-event.md').read_bytes())}]
+    },'# Review\nWait for the next report.'))
+    page=browser_page
+    page.reload()
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    row=page.locator('.holdings-table tr').filter(has=page.get_by_role('button',name='NVDA',exact=True))
+    row.get_by_role('button',name='Explain action for NVDA',exact=True).click()
+    expect(page.locator('#modalBody')).to_contain_text('Latest review')
+    expect(page.locator('#modalBody')).to_contain_text('Pass verdicts differ')
+    # The concentration rule remains dominant even with a Hold reviewer verdict.
+    expect(page.locator('#modalBody')).to_contain_text('exceeds your 15% cap')

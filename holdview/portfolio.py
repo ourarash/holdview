@@ -217,6 +217,10 @@ def portfolio(store, today=None, *, raw=False):
         review = next((r for r in reviews if r.get("ticker") == ticker and r.get("kind") == "review"), None)
         triggers = []
         event_keys = []
+        from .review_actions import pending_events
+        for event in pending_events(store, review, journal):
+            triggers.append('Sourced event: '+event['reason'])
+            event_keys.append('review-event:'+digest(event['date']+event['source']+event['reason']))
         reviewed_on = max(journal['date'] if journal else '', str(review.get('created', ''))[:10] if review else '')
         never_reviewed = bool(h) and not reviewed_on
         if reviewed_on and (today - date.fromisoformat(reviewed_on)).days > int(settings["max_review_days"]):

@@ -27,7 +27,9 @@ export function setupActionUI({ state, api, esc, modal, button, showError }) {
         "".concat(esc(a.explanation)) +
         `</p><h3>Because</h3>
       <ul>` +
-        "".concat(a.all_chips.map((c) => `<li>${esc(c.text)}</li>`).join("")) +
+        "".concat(a.all_chips.map((c) => `<li>${c.kind ? `<small>${esc(c.kind)}</small> · ` : ""}${esc(c.text)}
+          ${/^(https?:\/\/|research\/|sources\/|filings\/|reviews\/)/.test(c.source || "") ?
+            `<span class="markdown"><a href="${esc(c.source)}">Open source</a></span>` : ""}</li>`).join("")) +
         `</ul>
       <h3>Tax and execution context</h3>
       <ul>` +
@@ -36,6 +38,9 @@ export function setupActionUI({ state, api, esc, modal, button, showError }) {
             "<li>No imported tax lots for this ticker.</li>",
         ) +
         `</ul>
+      <h3>Latest review</h3><p>${esc(a.review.verdict || "No explicit reviewer verdict available")}
+      ${a.review.stale ? " · Stale" : ""} · ${esc(a.review.agreement || "Agreement unavailable")}</p>
+      <p class="help">${esc(a.review.freshness_reason || "Run a review to record a sourced verdict.")}</p>
       ` +
         "".concat(a.unavailable.map((t) => `<p class="callout">Unavailable: ${esc(t)}</p>`).join("")) +
         `
