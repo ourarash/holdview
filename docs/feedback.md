@@ -372,3 +372,18 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
 - Validation: 98 backend/HTTP and 34 Chromium tests passed. Browser coverage
   exercises all three explanations, keyboard open/Escape close and mobile use.
   The Inference explanation was also checked in the real ORCL review.
+
+### Merrill Stock Story before reviews
+- [x] Preserve a browser single-file archive and a separately labeled, dated
+  reading summary. Research lists saved captures; the review form selects the
+  latest prepared source for its ticker, with an explicit checkbox and preview.
+- [x] Freeze the prepared note, original archive hash, capture date and source
+  URL with the next review. Pass only the prepared text to agents. Section dates
+  and unresolved definitions remain explicit; older reviews keep their sources.
+- [x] Serve reading copies separately from original archive downloads. The
+  reading page is sandboxed; original browser archives download unchanged.
+- The desktop assistant currently prepares these captures. Automatic inbox
+  discovery and general guided browsing remain separate, unfinished work.
+- Validation: 101 backend/HTTP and 35 Chromium tests passed. The actual ORCL
+  reading summary was checked in Chrome and saved as a searchable four-page PDF;
+  the original archive and broker exports remain private and unchanged.

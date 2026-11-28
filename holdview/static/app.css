@@ -2280,6 +2280,43 @@ th {
   font-size: 12px;
   color: var(--text-soft);
 }
+.saved-web-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 0;
+}
+.saved-web-source small,
+.prepared-source small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+.source-preparation {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  margin: 18px 0;
+  font-size: 13px;
+}
+.source-preparation h3 {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.source-preparation > details {
+  margin-top: 14px;
+}
+.source-preparation li {
+  margin-bottom: 9px;
+}
+.prepared-source {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 9px;
+}
 .review-basis-line {
   display: flex;
   align-items: baseline;

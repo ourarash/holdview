@@ -77,7 +77,13 @@ def attach_context(store, attachments):
             evidence.append({"path": path, "hash": checksum, "page": page_num, "selection": bool(selection),
                              'report_date': report.get('report_date') or None, 'name': report.get('name') or target.name, "text": text})
         elif target.suffix.lower() in {".md", ".txt", ".csv"}:
-            evidence.append({"path": path, "hash": checksum, "text": target.read_text(encoding="utf-8")})
+            from .web_sources import saved_web_sources
+            source = next((s for s in saved_web_sources(store) if s['context'] == path), {})
+            if source and (not source['available'] or digest(store.path(source['archive']).read_bytes()) != source['hash']):
+                raise ValueError('this needs the unchanged original web-source archive')
+            evidence.append({"path": path, "hash": checksum, "text": target.read_text(encoding="utf-8"),
+                **{key: source[key] for key in ('name', 'source_url', 'captured', 'archive', 'reader') if key in source},
+                **({'archive_hash': source['hash']} if source else {})})
         else:
             raise ValueError("Context supports Markdown, CSV and research PDFs")
     if sum(len(e["text"]) for e in evidence) > 240_000:

@@ -60,9 +60,10 @@ class App:
         return list(conversations.values())
 
     def state(self):
+        from .web_sources import saved_web_sources
         p = portfolio(self.store)
         return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
-                "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]),
+                "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
 
@@ -195,7 +196,7 @@ def make_server(app, port=0, *, remote_only=False):
                 return not origin or urlparse(origin).netloc == self.headers.get("Host")
             return bool(app.remote and app.remote.gate.allows(self.headers))
 
-        def send(self, data, status=200, content_type="application/json"):
+        def send(self, data, status=200, content_type="application/json", headers=None):
             if content_type == "application/json":
                 data = json.dumps(data, ensure_ascii=False).encode()
             elif isinstance(data, str):
@@ -205,6 +206,8 @@ def make_server(app, port=0, *, remote_only=False):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
             self.send_header("Cache-Control", "no-store" if not self.path.startswith("/static/vendor/") else "private, max-age=3600")
             self.end_headers()
             try:
@@ -253,6 +256,19 @@ def make_server(app, port=0, *, remote_only=False):
                         return self.send(target.read_bytes(), content_type="application/pdf")
                     text = target.read_text(encoding="utf-8")
                     return self.send({"path": relative, "content": text, "hash": digest(text), **file_capabilities(relative)})
+                if path.path in {'/api/research/reader', '/api/research/archive'}:
+                    from .web_sources import saved_web_sources
+                    from urllib.parse import quote
+                    relative = q['path'][0]
+                    key = 'reader' if path.path.endswith('/reader') else 'archive'
+                    source = next((s for s in saved_web_sources(app.store) if s[key] == relative), None)
+                    if not source or not source['available']:
+                        raise ValueError('this needs an available, registered web-source capture')
+                    target = app.store.path(relative)
+                    if key == 'archive':
+                        return self.send(target.read_bytes(), content_type='application/octet-stream', headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(target.name)})
+                    return self.send(target.read_bytes(), content_type='text/html; charset=utf-8', headers={
+                        'Content-Security-Policy': "sandbox allow-popups allow-popups-to-escape-sandbox allow-downloads; default-src 'none'; style-src 'unsafe-inline'; img-src data:"})
                 if path.path == "/api/files/info":
                     relative = q["path"][0]
                     target = app.store.path(relative)

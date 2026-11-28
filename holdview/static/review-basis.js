@@ -47,7 +47,10 @@ export function reviewBasis({ review, content, esc, button }) {
         ? "Whole document"
         : "Pages " + [...source.pages].sort((a, b) => a - b).join(", ");
       const name = esc(source.name || source.path.split("/").at(-1));
-      return `<li>${source.path.startsWith("research/") ? `<a href="${esc(source.path)}${source.whole ? "" : "#page=" + Math.min(...source.pages)}">${name}</a>` : name}<small>${esc(source.report_date || "Date not recorded")} · ${esc(pages)}</small></li>`;
+      const date = source.captured
+        ? "Captured " + source.captured.slice(0, 10)
+        : source.report_date || "Date not recorded";
+      return `<li>${source.path.startsWith("research/") ? `<a href="${esc(source.path)}${source.whole ? "" : "#page=" + Math.min(...source.pages)}">${name}</a>` : name}<small>${esc(date)} · ${esc(source.captured ? "Prepared source note; section dates vary" : pages)}</small></li>`;
     })
     .join("");
   const webList = [...webSources.values()]

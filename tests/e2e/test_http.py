@@ -5,6 +5,25 @@ from urllib.request import Request,urlopen
 
 import pytest
 
+from test_web_sources import save_source
+
+
+def test_prepared_web_source_reader_is_sandboxed_and_archive_download_is_original(app):
+    from urllib.parse import quote
+    source = save_source(app['store'])
+    assert app['api']('/api/state')['web_sources'][0]['available']
+    with urlopen(app['url'] + '/api/research/reader?path=' + quote(source['reader'])) as response:
+        assert 'sandbox ' in response.headers['Content-Security-Policy']
+        assert "default-src 'none'" in response.headers['Content-Security-Policy']
+        assert b'Readable source' in response.read()
+    with urlopen(app['url'] + '/api/research/archive?path=' + quote(source['archive'])) as response:
+        assert response.headers['Content-Disposition'].startswith('attachment;')
+        assert response.read() == app['store'].path(source['archive']).read_bytes()
+    for path in ('research/web/unregistered.html', '../../settings.md'):
+        with pytest.raises(HTTPError) as error:
+            urlopen(app['url'] + '/api/research/reader?path=' + quote(path))
+        assert error.value.code == 400
+
 
 def test_real_cli_state_import_journal_and_protected_files(app):
     api=app['api']; state=api('/api/state')

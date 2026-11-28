@@ -7,6 +7,43 @@ from playwright.sync_api import expect
 pytestmark=pytest.mark.e2e_browser
 
 
+def test_saved_stock_story_is_readable_and_selected_before_the_review(browser_page, app):
+    from test_web_sources import save_source
+    page = browser_page
+    current = save_source(app['store'])
+    save_source(app['store'], stamp='2026-10-15')
+    save_source(app['store'], ticker='MSFT')
+    page.reload()
+    page.get_by_role('button', name='Research', exact=True).click()
+    expect(page.get_by_role('heading', name='Saved web research')).to_be_visible()
+    with page.expect_popup() as popup:
+        page.get_by_role('link', name='Read source summary', exact=True).first.click()
+    expect(popup.value.get_by_role('heading', name='Readable source')).to_be_visible()
+    popup.value.close()
+    page.get_by_role('button', name='Portfolio', exact=True).click()
+    page.get_by_role('button', name='NVDA', exact=True).click()
+    page.get_by_role('button', name='Run review', exact=True).click()
+    selected = page.locator('.source-preparation input[type=checkbox]')
+    expect(selected).to_have_count(1)
+    expect(selected).to_be_checked()
+    expect(selected).to_have_value(current['context'])
+    page.locator('#workflowForm [name=ticker]').fill('AAPL')
+    page.locator('#workflowForm [name=ticker]').press('Tab')
+    expect(selected).to_have_count(0)
+    page.locator('#workflowForm [name=ticker]').fill('NVDA')
+    page.locator('#workflowForm [name=ticker]').press('Tab')
+    expect(selected).to_be_checked()
+    page.get_by_role('button', name='Start review', exact=True).click()
+    expect(page.locator('#jobStatus')).to_have_text('completed', timeout=15000)
+    page.get_by_role('button', name='Open review', exact=True).click()
+    page.locator('.review-basis summary').click()
+    expect(page.locator('.review-basis')).to_contain_text('Captured 2026-11-28')
+    page.locator('.review-basis').get_by_role('link', name='NVDA · Merrill Stock Story').click()
+    expect(page.locator('#mainContent')).to_contain_text('Synthetic dated facts')
+    saved = next(r for r in app['store'].records('reviews') if r['kind'] == 'review')
+    assert saved['attachments'][0]['archive_hash'] == current['hash']
+
+
 @pytest.mark.parametrize('app',[False],indirect=True)
 def test_native_merrill_pack_preview_and_confirm_without_mapping(browser_page,app):
     from pathlib import Path

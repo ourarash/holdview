@@ -42,7 +42,10 @@ export function reviewerInfo({ record, role, esc, button }) {
       const pages = source.whole
         ? "whole document"
         : "pages " + [...source.pages].sort((a, b) => a - b).join(", ");
-      return `<li>${source.path.startsWith("research/") ? `<a href="${esc(source.path)}${source.whole ? "" : "#page=" + Math.min(...source.pages)}">${name}</a>` : name}<small>${esc(source.report_date || "Report date not recorded")} · ${esc(pages)}</small></li>`;
+      const date = source.captured
+        ? "Captured " + source.captured.slice(0, 10)
+        : source.report_date || "Report date not recorded";
+      return `<li>${source.path.startsWith("research/") ? `<a href="${esc(source.path)}${source.whole ? "" : "#page=" + Math.min(...source.pages)}">${name}</a>` : name}<small>${esc(date)} · ${esc(source.captured ? "prepared source note; section dates vary" : pages)}</small></li>`;
     })
     .join("");
   const agentName =

@@ -11,6 +11,7 @@ import { setupFilesUI } from "./files-ui.js";
 import { reviewView } from "./review-ui.js";
 import { renderJobReviewers } from "./job-review.js";
 import { claimHelp } from "./claim-help.js";
+import { sourceLibrary, sourcePreparation } from "./source-prep.js";
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) =>
@@ -291,6 +292,12 @@ function washView() {
   return `<div class="card"><h2>Wash-sale checks</h2><p class="help">${esc(w.scope)}</p>${w.missing_accounts.length ? `<div class="callout">Transaction history missing: ${esc(w.missing_accounts.join(", "))}</div>` : ""}${w.unknown_loss_sales ? `<div class="callout">${w.unknown_loss_sales} sale(s) lack realized gain/loss data.</div>` : ""}${w.unresolved_realized_symbols ? `<div class="callout">${w.unresolved_realized_symbols} historical realized lots have no sourced ticker mapping. Exact-ticker checks are unavailable for those securities.</div>` : ""}${w.checks.map((c) => `<div class="triage-row"><div><strong>${esc(c.ticker)} · ${esc(c.status)}</strong><small>Sale ${c.sale.date} · ${c.open ? "Window open until" : "Window ended"} ${c.through} · ${c.coverage_complete ? "Imported coverage complete" : "Partial imported coverage"}</small></div><span>${c.matches.length} replacement buys/DRIPs</span></div>`).join("") || '<p class="muted">No loss sales identified in the available history.</p>'}</div>`;
 }
 function researchView() {
+  return (
+    sourceLibrary({ sources: state.data.web_sources, esc }) +
+    researchLibraryView()
+  );
+}
+function researchLibraryView() {
   const docs = state.data.research;
   const processed = new Set(
     state.data.files
@@ -419,6 +426,20 @@ function workflowForm(kind, ticker = "") {
     agent: state.agent,
     label: review ? "synthesis" : kind,
   });
+  if (review || kind === "brief") {
+    const form = $("#workflowForm");
+    const sourceSlot = document.createElement("section");
+    sourceSlot.className = "source-preparation";
+    form.querySelector("button[type=submit]").before(sourceSlot);
+    const renderSources = () =>
+      (sourceSlot.innerHTML = sourcePreparation({
+        sources: state.data.web_sources,
+        ticker: form.elements.ticker.value,
+        esc,
+      }));
+    renderSources();
+    form.elements.ticker.addEventListener("change", renderSources);
+  }
   $("#workflowForm").elements.agent.onchange = (e) =>
     picker.setAgent(e.target.value);
   const rolePickers = {};
@@ -1276,6 +1297,8 @@ document.addEventListener("click", async (e) => {
       if (href?.startsWith("research/")) {
         e.preventDefault();
         const [path, hash] = href.split("#");
+        if (!path.toLowerCase().endsWith(".pdf"))
+          return await openFile(decodeURIComponent(path));
         return await openPdf(
           path,
           Number(new URLSearchParams(hash).get("page") || 1),
