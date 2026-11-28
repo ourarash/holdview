@@ -8,6 +8,28 @@ pytestmark=pytest.mark.e2e_browser
 
 
 @pytest.mark.parametrize('app',[False],indirect=True)
+def test_native_merrill_pack_preview_and_confirm_without_mapping(browser_page,app):
+    from pathlib import Path
+    page=browser_page
+    source=Path(__file__).parents[1]/'fixtures'/'merrill'
+    page.get_by_role('button',name='Import positions or PDFs',exact=True).click()
+    page.locator('#csvFile').set_input_files([source/name for name in ('holdings.csv','lots.csv','activity.csv','activity-overlap.csv','realized.csv')])
+    expect(page.locator('#importPreview')).to_contain_text('6 positions · 7 lots · 16 activity rows · 3 realized lots')
+    expect(page.locator('#importPreview')).to_contain_text('both occurrences are retained')
+    expect(page.locator('[name^=map_]')).to_have_count(0)
+    page.get_by_role('button',name='Confirm & import',exact=True).click()
+    expect(page.get_by_role('heading',name='Portfolio snapshot',exact=True)).to_be_visible()
+    assert len(app['api']('/api/state')['realized'])==3
+    assert len(app['store'].rows('transactions.csv'))==16
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='TEST-A',exact=True).click()
+    page.get_by_role('button',name='Lots & tax',exact=True).click()
+    expect(page.locator('#tickerContent')).to_contain_text('CMA-Edge')
+    expect(page.locator('#tickerContent')).to_contain_text('$8.00')
+    expect(page.locator('#tickerContent')).to_contain_text('$4.34')
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
 def test_empty_workspace_and_explicit_csv_import(browser_page,app,tmp_path):
     page=browser_page
     expect(page.get_by_role('heading',name='Your investment workspace')).to_be_visible()

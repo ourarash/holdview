@@ -208,10 +208,27 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
 5. Items 14 and 4, then UI polish (items 7–10).
 
 ### Addendum verification checklist
-- [ ] The four real Merrill files in `data/exports/` import with zero column mapping. Results: 44 positions, 92 lots, 396 activity rows (1 flagged identical pair), 377 realized lots (17 with unavailable gain).
-- [ ] The lots-vs-holdings share reconciliation passes for every account+security except the cash sweep. A deliberately broken fixture stops with a "this needs X" message.
-- [ ] Unknown `Account Registration` values, unknown activity `Type`/`Description 1` pairs and unknown headers each stop the import with the exact value named.
-- [ ] Cost basis, gain and holding period on Portfolio and Lots & Tax come from the tax-lots file. `--` values render as unavailable.
-- [ ] Synthetic fixtures with the exact headers and quirks are committed under `tests/`. No real account numbers or balances are committed.
+- [x] The four real Merrill files in `data/exports/` import with zero column mapping. Results: 44 positions, 92 lots, 396 activity rows (1 flagged identical pair), 377 realized lots (17 with unavailable gain).
+- [x] The lots-vs-holdings share reconciliation passes for every account+security except the cash sweep. A deliberately broken fixture stops with a "this needs X" message.
+- [x] Unknown `Account Registration` values, unknown activity `Type`/`Description 1` pairs and unknown headers each stop the import with the exact value named.
+- [x] Cost basis, gain and holding period on Portfolio and Lots & Tax come from the tax-lots file. `--` values render as unavailable.
+- [x] Synthetic fixtures with the exact headers and quirks are committed under `tests/`. No real account numbers or balances are committed.
 - [ ] On an empty workspace: setup is required, the first import shows "Baseline", one portfolio overview runs instead of per-holding reviews, and unreviewed holdings drain at `first_review_per_session` per session. Price refreshes no longer write to `data/exports/`.
 
+
+### Item 11 implementation notes
+- Strict header dispatch covers all four native tables, including BOM and the
+  realized file's empty trailing column. Preview validates the entire pack before
+  import. The generic mapper remains a secondary path; agent recipe drafting is
+  deferred as directed above.
+- Locally imported and reconciled: 44 position rows, 92 open lots, 396 activity
+  rows and 377 realized lots. One identical activity pair is retained and flagged;
+  17 realized gains remain unavailable. No share/value reconciliation failures.
+- Historical realized quantities can be signed; those source quantities are
+  preserved and never used to reconstruct today's positions or lots.
+- 302 historical realized rows have internal security IDs without an active
+  symbol mapping in the current export pack. They remain stored; exact-ticker
+  checks cannot resolve those rows. 41 active-position asset classifications are
+  unavailable until a sourced or user-confirmed classification is supplied.
+- Original broker account IDs and financial values remain only in ignored
+  `data/`. Committed fixtures use invented `SYNTH-` accounts and amounts.

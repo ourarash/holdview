@@ -61,12 +61,15 @@ class App:
     def state(self):
         p = portfolio(self.store)
         return {"portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
-                "journal": self.store.journal(), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]),
+                "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
 
     def post(self, route, data):
         s = self.store
+        if route in {'/api/import/merrill/preview','/api/import/merrill'}:
+            from .merrill_import import preview, import_pack
+            return (preview if route.endswith('/preview') else import_pack)(s, data.get('files', []), data.get('activity_accounts'))
         if route == "/api/import/inspect":
             return inspect_csv(data["content"], int(data.get("skip_rows", 0)))
         if route == "/api/import":
@@ -286,7 +289,7 @@ def make_server(app, port=0, *, remote_only=False):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("Request must be an object")
-                if remote_only and urlparse(self.path).path in {"/api/import", "/api/research/upload", "/api/files/reveal"}:
+                if remote_only and (urlparse(self.path).path.startswith('/api/import') or urlparse(self.path).path in {"/api/research/upload", "/api/files/reveal"}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
                 self.send(app.post(urlparse(self.path).path, data))
             except (ValueError, KeyError, TypeError) as exc:

@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from .store import csv_text, digest, now, uid
+from .merrill import detect as merrill_kind, EXTRA_POSITION_FIELDS, EXTRA_LOT_FIELDS, EXTRA_ACTIVITY_FIELDS, REALIZED_FIELDS
 
 SCHEMAS = {
     "positions": ["broker", "account", "account_type", "as_of", "ticker", "asset_type", "shares", "price", "cost_basis"],
@@ -15,6 +16,10 @@ SCHEMAS = {
     "transactions": ["broker", "account", "date", "ticker", "action", "shares", "price", "amount", "realized_gain", "transaction_id"],
     "prices": ["date", "open", "high", "low", "close", "volume", "adjusted_close"],
 }
+SCHEMAS['positions'] += EXTRA_POSITION_FIELDS
+SCHEMAS['lots'] += EXTRA_LOT_FIELDS
+SCHEMAS['transactions'] += EXTRA_ACTIVITY_FIELDS
+SCHEMAS['realized'] = REALIZED_FIELDS
 REQUIRED = {"positions": {"ticker", "shares", "asset_type"}, "lots": {"ticker", "lot_id", "acquired", "shares", "cost_basis"}, "transactions": {"date", "ticker", "action", "shares", "transaction_id"}, "prices": {"date", "open", "high", "low", "close", "volume"}}
 
 
@@ -48,12 +53,22 @@ def inspect_csv(text, skip_rows=0):
     if skip_rows < 0 or skip_rows >= len(rows):
         raise ValueError("This needs a CSV header row")
     headers = rows[skip_rows]
+    detected = merrill_kind(headers) if skip_rows == 0 else None
+    if detected:
+        return {'headers': headers, 'row_count': len(rows)-1, 'format': 'merrill', 'kind': detected}
     if not headers or len(set(headers)) != len(headers):
         raise ValueError("CSV needs unique, non-empty column headers")
     return {"headers": headers, "row_count": len(rows) - skip_rows - 1}
 
 
 def parse_csv(kind, text, metadata=None, mapping=None, skip_rows=0):
+    headers = next(csv.reader(io.StringIO(text.lstrip('\ufeff'))), [])
+    detected = merrill_kind(headers) if skip_rows == 0 else None
+    if detected:
+        from .merrill import parse
+        return parse(text, detected)['rows']
+    if kind == 'realized':
+        raise ValueError('this needs the exact Merrill realized tax-lots headers')
     if kind not in SCHEMAS:
         raise ValueError("Choose positions, lots, transactions or prices")
     metadata, mapping = dict(metadata or {}), dict(mapping or {})
@@ -143,6 +158,10 @@ def parse_csv(kind, text, metadata=None, mapping=None, skip_rows=0):
 
 def import_csv(store, data):
     kind, text = data.get("kind", "positions"), data.get("content", "")
+    headers = next(csv.reader(io.StringIO(text.lstrip('\ufeff'))), [])
+    if merrill_kind(headers) or any(h in headers for h in ('Account Registration', 'Account #', 'COB Date', 'Symbol/CUSIP #')):
+        from .merrill_import import import_pack
+        return import_pack(store, [{'name': data.get('filename', 'Merrill export.csv'), 'content': text}])
     metadata = data.get("metadata") or {}
     rows = parse_csv(kind, text, metadata, data.get("mapping"), int(data.get("skip_rows", 0)))
     identity = digest(json.dumps({"content": text, "kind": kind, "accounts": sorted({(r["broker"], r["account"]) for r in rows}) if kind != "prices" else [data.get("ticker", ""), data.get("source", "Imported CSV")]}, sort_keys=True))

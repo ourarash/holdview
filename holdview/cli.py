@@ -24,11 +24,14 @@ def main(argv=None):
     sub.add_parser("status", help="Portfolio, diff and data availability as JSON")
     imp = sub.add_parser("import", help="Import a known CSV or original PDF")
     imp.add_argument("file", type=Path)
-    imp.add_argument("--kind", choices=("positions", "lots", "transactions", "prices"), default="positions")
+    imp.add_argument("--kind", choices=("positions", "lots", "transactions", "prices", "realized"), default="positions")
     for flag in ("broker", "account", "account-type", "as-of", "coverage-start", "coverage-end", "ticker"):
         imp.add_argument("--" + flag, default="")
     imp.add_argument("--mapping", type=Path, help="JSON object: target field -> exact source header")
     imp.add_argument("--skip-rows", type=int, default=0)
+    pack = sub.add_parser('import-merrill', help='Validate and import a complete Merrill export pack')
+    pack.add_argument('files', nargs='+', type=Path)
+    pack.add_argument('--all-accounts', action='store_true', help='Confirm activity exports included every imported Merrill account, including accounts with no rows')
     for name in ("review", "brief", "chat", "group", "digest", "investigation", "signal", "transcript"):
         p = sub.add_parser(name, help=f"Run a user-triggered {name} workflow")
         p.add_argument("question", nargs="?", default="")
@@ -55,6 +58,19 @@ def main(argv=None):
         elif args.command == "status":
             from .portfolio import portfolio
             result = portfolio(store)
+        elif args.command == 'import-merrill':
+            import base64
+            from .merrill import parse
+            from .merrill_import import import_pack
+            files=[{'name': p.name, 'data': base64.b64encode(p.read_bytes()).decode()} for p in args.files]
+            accounts=None
+            if args.all_accounts:
+                accounts={a['account'] for a in store.rows('accounts.csv') if a['broker']=='Merrill'}
+                for p in args.files:
+                    parsed=parse(p.read_text(encoding='utf-8-sig'))
+                    accounts.update(a['account'] for a in parsed['accounts'])
+                accounts=sorted(accounts)
+            result=import_pack(store,files,accounts)
         elif args.command == "import":
             if args.file.suffix.lower() == ".pdf":
                 from .research import upload_pdf

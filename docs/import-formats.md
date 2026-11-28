@@ -1,9 +1,42 @@
 # Import formats
 
-Holdview accepts an explicit mapping from your CSV headers to the fields below.
-The names and values are a data contract, not a broker-format guess. We have not
-validated automatic Merrill or Schwab format detection against actual exports.
-Only the metadata you enter and columns you select are used.
+Merrill's four native Download/Export tables are detected by their exact header
+rows: Holdings, Unrealized Gain/Loss Tax Lots, Activity, and Realized Gain/Loss
+Tax Lots. UTF-8 BOM, M/D/YYYY, grouping commas, parenthesized negatives and `--`
+are explicit parts of those formats. Unknown headers, registrations or activity
+actions stop with a "this needs X" error. No agent parses financial rows.
+
+Use **Import → choose/drop the export pack → Preview → Confirm & import**, or:
+
+```bash
+holdview --data data import-merrill Holdings.csv Lots.csv Activity.csv Realized.csv --all-accounts
+```
+
+Use the actual downloaded filenames. `--all-accounts` confirms the exports
+included every imported Merrill account, even accounts with no activity rows.
+The CLI and UI validate every file and all share reconciliations before writes.
+Do not select the free-form Account/Portfolio Summary or the non-tax-lot report.
+
+Merrill holdings do not provide cost basis. Only the sum of the matching open
+tax lots supplies it; missing lots/basis/gains remain unavailable. The documented
+cash sweep may have no lots. Original exported value is retained exactly, and
+Quantity × Price must agree within one cent. Sources for positions and lots must
+have the same COB date. Activity is retained as history, never rebuilt into lots
+or holdings: due-bill/distribution rows cannot establish split-adjusted shares.
+
+Activity identities use account, trade/settlement dates, source type, trimmed
+description, original symbol/CUSIP, signed quantity, price and amount plus an
+occurrence number. Overlap deduplicates; an identical pair stays as two flagged
+rows. Realized history keeps Merrill's internal security ID and signed source
+quantity; unknown ticker mappings and unavailable gains are explicitly retained.
+
+Merrill's table does not identify stocks versus ETFs. A sourced/user-confirmed
+`asset-types.csv` (`ticker,asset_type`) supplies that classification. Until then,
+unclassified securities are retained and stock/sector checks are unavailable.
+The explicit cash sweeps and documented delisted Fisker CUSIP are recognized.
+
+Other CSVs retain the explicit mapping/schema path below. These values are a
+data contract, never a broker-format guess.
 
 ## Positions
 

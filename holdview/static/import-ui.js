@@ -1,0 +1,102 @@
+export function setupImportUI({
+  api,
+  esc,
+  modal,
+  refresh,
+  toast,
+  manualImportDialog,
+}) {
+  const $ = (s) => document.querySelector(s);
+  async function encode(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 32768)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return { name: file.name, data: btoa(binary) };
+  }
+  function open() {
+    modal(
+      "Import broker exports or research",
+      `<div id="importDropZone" class="import-drop-zone"><strong>Drop your Merrill export pack or research PDFs</strong><p>Holdings, tax lots, quarterly activity and yearly realized gain/loss files. Merrill headers are recognized exactly; no column mapping.</p><label class="pill-btn">Choose files<input id="csvFile" aria-label="Broker CSVs or research PDFs" type="file" accept=".csv,.pdf" multiple></label></div><p class="help">Use the tabular Download/Export files. Account/Portfolio Summary is a free-form report and cannot be imported.</p><div id="importPreview" aria-live="polite"></div><button class="pill-btn" id="manualImport">Other CSV / manual mapping</button>`,
+    );
+    $("#manualImport").onclick = () => manualImportDialog();
+    $("#csvFile").onchange = (e) => choose([...e.target.files]);
+    const zone = $("#importDropZone");
+    zone.ondragover = (e) => {
+      e.preventDefault();
+      zone.classList.add("drag-over");
+    };
+    zone.ondragleave = () => zone.classList.remove("drag-over");
+    zone.ondrop = (e) => {
+      e.preventDefault();
+      zone.classList.remove("drag-over");
+      choose([...e.dataTransfer.files]);
+    };
+  }
+  async function choose(files) {
+    const target = $("#importPreview");
+    target.textContent = "Validating the selected files…";
+    try {
+      if (!files.length) throw Error("this needs at least one export or PDF");
+      const csv = files.filter((f) => f.name.toLowerCase().endsWith(".csv")),
+        pdf = files.filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+      if (csv.length + pdf.length !== files.length)
+        throw Error("this needs CSV export files or original PDFs");
+      if (csv.length === 1 && !pdf.length) {
+        const text = await csv[0].text(),
+          inspected = await api("/api/import/inspect", { content: text });
+        if (
+          inspected.format !== "merrill" &&
+          !inspected.headers.some((h) =>
+            ["Account #", "Account Registration", "COB Date"].includes(h),
+          )
+        ) {
+          manualImportDialog(csv[0]);
+          return;
+        }
+      }
+      const encoded = await Promise.all(csv.map(encode));
+      const result = csv.length
+        ? await api("/api/import/merrill/preview", { files: encoded })
+        : null;
+      if (!target.isConnected) return;
+      const summary = result?.summary;
+      target.innerHTML = `<h3>Preview & confirm</h3>${result ? `<p>${summary.positions} positions · ${summary.lots} lots · ${summary.activity_rows} activity rows · ${summary.realized_lots} realized lots</p><div class="table-wrap"><table><thead><tr><th>File</th><th>Recognized type</th><th>Rows</th></tr></thead><tbody>${result.files.map((f) => `<tr><td>${esc(f.name)}</td><td>${esc(f.kind)}</td><td>${f.rows}</td></tr>`).join("")}</tbody></table></div>${summary.identical_activity_groups ? `<p class="callout">${summary.identical_activity_groups} identical activity group(s): both occurrences are retained. Verify these rows against the original.</p>` : ""}${summary.unclassified_positions ? `<p class="help">${summary.unclassified_positions} asset classifications are unavailable. They are retained without assuming stocks or ETFs; stock/sector checks stay unavailable until classifications are supplied.</p>` : ""}${summary.warnings.map((w) => `<p class="callout">${esc(w)}</p>`).join("")}<details><summary>Positions and special rows</summary><div class="table-wrap"><table><thead><tr><th>Security</th><th>Account</th><th>Shares</th><th>Value</th><th>Cost basis from lots</th></tr></thead><tbody>${result.positions.map((p) => `<tr><td>${esc(p.ticker)}${p.active_ticker === "false" ? "<small> No active market ticker / cash sweep</small>" : ""}</td><td>${esc(p.registration)}</td><td>${esc(p.shares)}</td><td>${esc(p.market_value || "Unavailable")}</td><td>${esc(p.cost_basis || "Unavailable")}</td></tr>`).join("")}</tbody></table></div></details>${result.files.some((f) => f.kind === "transactions") ? `<fieldset id="activityAccounts"><legend>Accounts selected when exporting activity</legend><p class="help">Confirm accounts included in the export, even when an account had no activity rows.</p>${result.accounts.map((a) => `<label><input type="checkbox" value="${esc(a.account)}" checked> ${esc(a.label)} (${esc(a.account_type)})</label>`).join("")}</fieldset>` : ""}` : ""}${pdf.length ? `<p>${pdf.length} original PDF(s): ${pdf.map((f) => esc(f.name)).join(", ")}</p><label class="form-field">Report date (optional)<input type="date" id="packReportDate"></label>` : ""}<p class="help">Original files remain unchanged. Holdings and lots are the source of truth for share counts.</p><button class="primary-pill" id="confirmMerrill">Confirm & import</button><div id="packImportError" role="alert"></div>`;
+      $("#confirmMerrill").onclick = async (event) => {
+        event.target.disabled = true;
+        try {
+          let imported;
+          if (csv.length) {
+            const selected = $("#activityAccounts");
+            imported = await api("/api/import/merrill", {
+              files: encoded,
+              ...(selected
+                ? {
+                    activity_accounts: [
+                      ...selected.querySelectorAll("input:checked"),
+                    ].map((i) => i.value),
+                  }
+                : {}),
+            });
+          }
+          for (const file of pdf)
+            await api("/api/research/upload", {
+              ...(await encode(file)),
+              report_date: $("#packReportDate").value,
+            });
+          $("#modal").close();
+          await refresh();
+          toast(imported?.message || "Original research PDFs imported");
+        } catch (error) {
+          if ($("#packImportError"))
+            $("#packImportError").textContent = error.message;
+          event.target.disabled = false;
+        }
+      };
+    } catch (error) {
+      if (target.isConnected)
+        target.innerHTML = `<p class="error-banner" role="alert">${esc(error.message)}</p>`;
+    }
+  }
+  return { open };
+}

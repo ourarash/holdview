@@ -35,6 +35,8 @@ def out(value):
 
 
 def pct(value, total):
+    if value is None or total is None:
+        return None
     return value / total * 100 if total else Decimal(0)
 
 
@@ -52,9 +54,15 @@ def wash_checks(store, today=None):
     transactions = store.rows("transactions.csv")
     accounts = store.rows("accounts.csv")
     missing = [a["account"] for a in accounts if not a["transactions_from"] or not a["transactions_through"]]
-    unknown_loss = [t for t in transactions if t["action"] == "sell" and t["realized_gain"] == ""]
+    realized = store.rows('realized.csv')
+    def matched(t):
+        return [r for r in realized if r['broker']==t['broker'] and r['account']==t['account'] and r['sold']==t['date'] and ((r.get('ticker') and r['ticker']==t['ticker']) or (r.get('security_id') and r['security_id']==t.get('security_id')))]
+    unknown_loss = [t for t in transactions if t['action']=='sell' and t['realized_gain']=='' and (not matched(t) or any(r['realized_gain']=='' for r in matched(t)))]
+    unknown_loss += [r for r in realized if r['realized_gain']=='']
+    sales = [t for t in transactions if t.get('source_format') != 'merrill']
+    sales += [{**r,'action':'sell','date':r['sold']} for r in realized if r.get('ticker')]
     checks = []
-    for sale in transactions:
+    for sale in sales:
         if sale["action"] != "sell" or sale["realized_gain"] == "" or number(sale["realized_gain"]) >= 0:
             continue
         # IRA purchases matter; loss-sale tax treatment starts with a taxable sale.
@@ -68,30 +76,37 @@ def wash_checks(store, today=None):
         checks.append({"ticker": sale["ticker"], "sale": sale, "through": end.isoformat(), "open": today <= end,
                        "matches": matches, "coverage_complete": complete,
                        "status": "Potential wash sale" if matches else "Window open" if today <= end else "No exact-ticker match in complete imported window" if complete else "No match in available history"})
-    return {"checks": checks, "missing_accounts": missing, "unknown_loss_sales": len(unknown_loss),
+    return {"checks": checks, "missing_accounts": missing, "unknown_loss_sales": len(unknown_loss), 'unresolved_realized_symbols':sum(not r.get('ticker') for r in realized),
             "scope": "Exact ticker only; substantially identical securities and unimported accounts are not checked."}
 
 
-def portfolio(store, today=None):
+def portfolio(store, today=None, *, raw=False):
     today = today or store.today()
     snap = store.snapshot()
     previous = {"positions": store.positions_baseline(snap["positions"])}
     settings = store.settings()
     sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
+    asset_types = {r['ticker']:r['asset_type'] for r in store.rows('asset-types.csv')}
     grouped = {}
     warnings = []
     quotes = {}
-    for row in snap["positions"]:
+    for original in snap["positions"]:
+        row={**original,'asset_type':asset_types.get(original['ticker'],original['asset_type'])}
         ticker = row["ticker"]
-        quote = latest_quote(store, ticker, {"price": row["price"], "as_of": row["as_of"]}) if row["asset_type"] not in {"cash", "money_market"} else None
+        quote = latest_quote(store, ticker, {"price": row["price"], "as_of": row["as_of"]}) if row["asset_type"] not in {"cash", "money_market"} and row.get('active_ticker') != 'false' else None
+        if row.get('source_format')=='merrill' and quote and quote.get('as_of','') <= row['as_of']:
+            quote={**quote,'price':row['price'] or None,'as_of':row['as_of'],'timestamp':'','source':'Merrill close of business','kind':'Imported price'}
         if quote:
             quotes[ticker] = quote
         price = number(quote["price"]) if quote and quote["price"] is not None else number(row["price"]) if row["price"] else None
         shares = number(row["shares"])
         value = shares * price if price is not None else None
+        using_import = not quote or quote.get('kind') == 'Imported price'
+        if row.get('source_format') == 'merrill' and using_import:
+            value = number(row['market_value']) if row.get('market_value') != '' else None
         basis = number(row["cost_basis"]) if row["cost_basis"] else None
         as_of = quote["as_of"] if quote else row["as_of"]
-        g = grouped.setdefault(ticker, {"ticker": ticker, "asset_type": row["asset_type"], "shares": Decimal(0), "value": Decimal(0), "cost_basis": Decimal(0), "basis_complete": True, "value_complete": True, "accounts": [], "lots": [], "sector": sectors.get(ticker, {}).get("sector", "unclassified"), "price": price, "price_as_of": as_of, "quote": quote})
+        g = grouped.setdefault(ticker, {"ticker": ticker, "asset_type": row["asset_type"], 'active_ticker':row.get('active_ticker','true'), 'description':row.get('description',''), "shares": Decimal(0), "value": Decimal(0), "cost_basis": Decimal(0), "basis_complete": True, "value_complete": True, "accounts": [], "lots": [], "sector": sectors.get(ticker, {}).get("sector", "unclassified"), "price": price, "price_as_of": as_of, "quote": quote})
         if g["asset_type"] != row["asset_type"]:
             warnings.append(f"{ticker}: inconsistent asset type between accounts")
         g["shares"] += shares
@@ -116,16 +131,30 @@ def portfolio(store, today=None):
             warnings.append(f"{ticker} / {row['account']}: lot date differs from positions date")
         for lot in account_lots:
             lt = long_term_date(lot["acquired"])
-            lot.update(shares=number(lot["shares"]), cost_basis=number(lot["cost_basis"]),
-                       gain=number(lot["shares"]) * price - number(lot["cost_basis"]) if price is not None else None,
+            lot_basis=number(lot['cost_basis']) if lot['cost_basis']!='' else None
+            gain=number(lot['shares'])*price-lot_basis if price is not None and lot_basis is not None else None
+            if lot.get('source_format') == 'merrill' and (using_import or lot.get('reported_gain')==''):
+                gain=number(lot['reported_gain']) if lot.get('reported_gain') else None
+            lot.update(shares=number(lot["shares"]), cost_basis=lot_basis,
+                       account_label=account.get('nickname') or account.get('registration') or row['account'],
+                       gain=gain,
                        term="IRA" if row["account_type"] == "IRA" else "long" if today >= lt else "short",
                        long_term_on=lt.isoformat(), days_to_long_term=max(0, (lt - today).days),
                        reconciled=match is True and lot_fresh)
+            if lot.get('source_format')=='merrill' and lot.get('reported_term')=='' and row['account_type']!='IRA':
+                lot.update(term=None,long_term_on=None,days_to_long_term=None)
             g["lots"].append(lot)
-        g["accounts"].append({**row, "shares": shares, "value": value, "price": price, "price_as_of": as_of, "imported_price": row["price"], "cost_basis": basis, "lots_match": match, "lots_fresh": lot_fresh})
+        account_gain=value-basis if value is not None and basis is not None else None
+        if row.get('source_format')=='merrill':
+            account_gain=sum((l['gain'] for l in account_lots),Decimal(0)) if account_lots and all(l['gain'] is not None for l in account_lots) else None
+        g["accounts"].append({**row, "shares": shares, "value": value, 'gain':account_gain, "price": price, "price_as_of": as_of, "imported_price": row["price"], "cost_basis": basis, "lots_match": match, "lots_fresh": lot_fresh})
     holdings = list(grouped.values())
     total = sum((h["value"] for h in holdings), Decimal(0))
     stocks = sum((h["value"] for h in holdings if h["asset_type"] == "stock"), Decimal(0))
+    classifications_complete = all(h['asset_type'] != 'unclassified' for h in holdings)
+    if not classifications_complete:
+        stocks=None
+        warnings.append('Single-stock and sector checks need sourced asset classifications; unclassified securities remain unavailable, not assumed to be stocks')
     invested = sum((h["value"] for h in holdings if h["asset_type"] not in {"cash", "money_market"}), Decimal(0))
     values_complete = bool(holdings) and all(h["value_complete"] for h in holdings)
     sector_values = defaultdict(Decimal)
@@ -134,6 +163,10 @@ def portfolio(store, today=None):
         h["weight_stocks"] = pct(h["value"], stocks) if h["asset_type"] == "stock" and values_complete else None
         h["weight_invested"] = pct(h["value"], invested) if h["asset_type"] not in {"cash", "money_market"} and values_complete else None
         h["gain"] = h["value"] - h["cost_basis"] if h["basis_complete"] and h["value_complete"] else None
+        if not h['basis_complete']:
+            h['cost_basis']=None
+        if any(a.get('source_format')=='merrill' for a in h['accounts']):
+            h['gain']=sum((a['gain'] for a in h['accounts']),Decimal(0)) if all(a['gain'] is not None for a in h['accounts']) else None
         if h["asset_type"] == "stock":
             sector_values[h["sector"]] += h["value"]
     old_by_scope = {(r["broker"], r["account"], r["ticker"]): r for r in previous["positions"]}
@@ -255,14 +288,15 @@ def portfolio(store, today=None):
         queue.append({"ticker": ticker, "triggers": list(dict.fromkeys(triggers)), "status": status,
                       "watchlist": ticker not in grouped, "price": current_price, "quote": quote, "review": review.get("path", "") if review else "",
                       "queue_state": queue_state})
-    return out({"snapshot": {k: v for k, v in snap.items() if k not in {"positions", "lots"}}, "holdings": sorted(holdings, key=lambda h: h["value"], reverse=True),
+    result = {"snapshot": {k: v for k, v in snap.items() if k not in {"positions", "lots"}}, "holdings": sorted(holdings, key=lambda h: h["value"], reverse=True),
                 "total": total, "stocks": stocks, "invested": invested, "values_complete": values_complete,
                 "sectors": [{"sector": s, "value": v, "weight_stocks": pct(v, stocks)} for s, v in sector_values.items()],
-                "changes": changes, "queue": queue, "warnings": warnings, "wash_sales": wash_checks(store, today), "settings": settings})
+                'classifications_complete':classifications_complete, "changes": changes, "queue": queue, "warnings": warnings, "wash_sales": wash_checks(store, today), "settings": settings}
+    return result if raw else out(result)
 
 
 def pretrade(store, data):
-    p = portfolio(store)
+    p = portfolio(store,raw=True)
     if not p["values_complete"] or not p["total"]:
         raise ValueError("Pre-trade weights need complete position prices and a non-empty portfolio")
     ticker = str(data.get("ticker", "")).upper()
@@ -307,6 +341,8 @@ def pretrade(store, data):
                 qty = number(requested.get("shares"))
                 if not lot or not lot["reconciled"] or qty <= 0 or qty > number(lot["shares"]):
                     raise ValueError("Selected lots must be reconciled, current and contain enough shares")
+                if lot['cost_basis'] is None:
+                    raise ValueError('this needs available cost basis for every selected tax lot')
                 lot_gain = qty * price - qty / number(lot["shares"]) * number(lot["cost_basis"])
                 gain += lot_gain
                 total_selected += qty
@@ -323,15 +359,15 @@ def pretrade(store, data):
     before_weight, after_weight = pct(repriced_value, total), pct(after, total)
     cap = number(p["settings"]["position_cap_pct"])
     asset_type = holding.get("asset_type") or data.get("asset_type")
-    stock_before = number(p["stocks"]) - (old_value if asset_type == "stock" else 0) + (repriced_value if asset_type == "stock" else 0)
-    stock_after = stock_before + (amount if action == "buy" else -amount) if asset_type == "stock" else stock_before
+    stock_before = number(p["stocks"]) - (old_value if asset_type == "stock" else 0) + (repriced_value if asset_type == "stock" else 0) if p['stocks'] is not None else None
+    stock_after = stock_before + (amount if action == "buy" else -amount) if asset_type == "stock" and stock_before is not None else stock_before
     before_stock_weight = pct(repriced_value, stock_before) if asset_type == "stock" else None
     after_stock_weight = pct(after, stock_after) if asset_type == "stock" else None
     sector = holding.get("sector") or next((r["sector"] for r in store.rows("sectors.csv") if r["ticker"] == ticker), "unclassified")
     sector_cap = number(p["settings"]["stock_sector_cap_pct"])
     before_sector_weight = after_sector_weight = within_sector_cap = None
-    sector_complete = all(h["sector"] != "unclassified" for h in p["holdings"] if h["asset_type"] == "stock")
-    if asset_type == "stock" and sector != "unclassified":
+    sector_complete = p['classifications_complete'] and all(h["sector"] != "unclassified" for h in p["holdings"] if h["asset_type"] == "stock")
+    if asset_type == "stock" and sector != "unclassified" and stock_before is not None:
         sector_value = sum((number(h["value"]) for h in p["holdings"] if h["asset_type"] == "stock" and h["sector"] == sector), Decimal(0)) - old_value + repriced_value
         sector_after = sector_value + (amount if action == "buy" else -amount)
         before_sector_weight, after_sector_weight = pct(sector_value, stock_before), pct(sector_after, stock_after)

@@ -1,0 +1,4 @@
+﻿Security,Security Description,Account Nickname,Account Registration,Account #,Acquisition Date,Liquidation Date,Quantity,Acquisition Price ($),Acquisition Cost ($),Liquidation Price ($),Liquidation Amount ($),Gain/Loss ($),Short/Long,
+SYNTH-001,SYNTHETIC COMPANY,--,CMA-Edge,SYNTH-TAX-001,1/2/2021,11/20/2026,1,20.00,20.00,15.00,15.00,(5.00),(Long Term),
+SYNTH-HIST,SYNTHETIC CLOSED SECURITY,--,CMA-Edge,SYNTH-TAX-001,1/2/2019,5/19/2020,1,10.00,10.00,10.00,10.00,--,--,
+SYNTH-001,SYNTHETIC COMPANY,--,CMA-Edge,SYNTH-TAX-001,1/2/2021,11/19/2026,1,10.00,10.00,0.00,0.00,(10.00),(Long Term),

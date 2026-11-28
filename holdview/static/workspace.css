@@ -925,6 +925,41 @@
   margin: 4px 0 12px;
   font-size: 11px;
 }
+.import-drop-zone {
+  padding: 28px;
+  border: 1px dashed var(--text-muted);
+  border-radius: 12px;
+  text-align: center;
+  background: var(--surface-note);
+}
+.import-drop-zone p {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+.import-drop-zone.drag-over {
+  border-color: var(--primary);
+  background: var(--surface-muted);
+}
+.import-drop-zone input {
+  display: block;
+  margin: 12px auto 0;
+  font-size: 12px;
+  max-width: 100%;
+}
+#importPreview {
+  margin: 18px 0;
+}
+#activityAccounts {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin: 16px 0;
+}
+#activityAccounts > label {
+  display: block;
+  margin: 8px 0;
+}
 .chart-display-toolbar,
 .chart-compare,
 .list-controls {

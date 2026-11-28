@@ -1,0 +1,4 @@
+﻿Trade Date,Settlement Date,Pending/Settled,Account Nickname,Account Registration,Account #,Type,Description 1 ,Description 2,Symbol/CUSIP #,Quantity,Price ($),Amount ($)
+8/3/2026,8/3/2026,Settled,--,CMA-Edge,SYNTH-TAX-001,Other,Deposit ,SYNTHETIC ACTIVITY,990156937,0.25,1,0.25
+11/20/2026,11/20/2026,Settled,--,CMA-Edge,SYNTH-TAX-001,SecurityTransactions,Sale ,SYNTHETIC ACTIVITY,TEST-A,(1),15.00,15.00
+10/3/2026,10/3/2026,Settled,--,CMA-Edge,SYNTH-TAX-001,DividendAndInterest,Dividend ,SYNTHETIC ACTIVITY,TEST-A,--,--,1.23

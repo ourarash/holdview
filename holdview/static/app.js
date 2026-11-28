@@ -1,3 +1,4 @@
+import { setupImportUI } from "./import-ui.js";
 import { setupCharts } from "./charts.js";
 import { mountModelPicker } from "./workflow-models.js";
 import { setupRouting } from "./routing.js";
@@ -265,7 +266,7 @@ function home() {
   return views.home();
 }
 function accountCards(p) {
-  return `<div class="card"><h2>Account coverage</h2><div class="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>Positions as of</th><th>Transactions</th><th>Lots as of</th></tr></thead><tbody>${p.snapshot.accounts.map((a) => `<tr><td>${esc(a.broker + " · " + a.account)}</td><td>${esc(a.account_type)}</td><td>${esc(a.as_of)}</td><td>${esc(a.transactions_from && a.transactions_through ? a.transactions_from + " → " + a.transactions_through : "Not imported")}</td><td>${esc(a.lots_as_of || "Not imported")}</td></tr>`).join("")}</tbody></table></div></div>`;
+  return `<div class="card"><h2>Account coverage</h2><div class="table-wrap"><table><thead><tr><th>Account</th><th>Type</th><th>Positions as of</th><th>Transactions</th><th>Lots as of</th></tr></thead><tbody>${p.snapshot.accounts.map((a) => `<tr><td>${esc(a.broker + " · " + (a.nickname || a.registration || a.account))}</td><td>${esc(a.account_type)}</td><td>${esc(a.as_of)}</td><td>${esc(a.transactions_from && a.transactions_through ? a.transactions_from + " → " + a.transactions_through : "Not imported")}</td><td>${esc(a.lots_as_of || "Not imported")}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 function holdingsTable(holdings) {
   return `<div class="table-wrap"><table><thead><tr><th>Ticker</th><th>Placement</th><th class="num">Shares</th><th class="num">Value</th><th class="num">% total</th><th class="num">% stocks</th><th class="num">Unrealized gain</th></tr></thead><tbody>${holdings.map((h) => `<tr><td><button class="ticker-link" data-ticker="${h.ticker}">${h.ticker}</button><small class="muted"> ${esc(h.asset_type)}</small></td><td>${[...new Set(h.accounts.map((a) => a.account_type))].join(" + ")}</td><td class="num">${h.shares.toLocaleString()}</td><td class="num">${h.value_complete ? money(h.value) : "Unknown"}</td><td class="num">${percent(h.weight_total)}</td><td class="num">${h.asset_type === "stock" ? percent(h.weight_stocks) : "—"}</td><td class="num">${money(h.gain)}</td></tr>`).join("")}</tbody></table></div>`;
@@ -275,7 +276,7 @@ function portfolioView() {
 }
 function washView() {
   const w = state.data.portfolio.wash_sales;
-  return `<div class="card"><h2>Wash-sale checks</h2><p class="help">${esc(w.scope)}</p>${w.missing_accounts.length ? `<div class="callout">Transaction history missing: ${esc(w.missing_accounts.join(", "))}</div>` : ""}${w.unknown_loss_sales ? `<div class="callout">${w.unknown_loss_sales} sale(s) lack realized gain/loss data.</div>` : ""}${w.checks.map((c) => `<div class="triage-row"><div><strong>${esc(c.ticker)} · ${esc(c.status)}</strong><small>Sale ${c.sale.date} · ${c.open ? "Window open until" : "Window ended"} ${c.through} · ${c.coverage_complete ? "Imported coverage complete" : "Partial imported coverage"}</small></div><span>${c.matches.length} replacement buys/DRIPs</span></div>`).join("") || '<p class="muted">No loss sales identified in the available history.</p>'}</div>`;
+  return `<div class="card"><h2>Wash-sale checks</h2><p class="help">${esc(w.scope)}</p>${w.missing_accounts.length ? `<div class="callout">Transaction history missing: ${esc(w.missing_accounts.join(", "))}</div>` : ""}${w.unknown_loss_sales ? `<div class="callout">${w.unknown_loss_sales} sale(s) lack realized gain/loss data.</div>` : ""}${w.unresolved_realized_symbols ? `<div class="callout">${w.unresolved_realized_symbols} historical realized lots have no sourced ticker mapping. Exact-ticker checks are unavailable for those securities.</div>` : ""}${w.checks.map((c) => `<div class="triage-row"><div><strong>${esc(c.ticker)} · ${esc(c.status)}</strong><small>Sale ${c.sale.date} · ${c.open ? "Window open until" : "Window ended"} ${c.through} · ${c.coverage_complete ? "Imported coverage complete" : "Partial imported coverage"}</small></div><span>${c.matches.length} replacement buys/DRIPs</span></div>`).join("") || '<p class="muted">No loss sales identified in the available history.</p>'}</div>`;
 }
 function researchView() {
   const docs = state.data.research;
@@ -363,7 +364,7 @@ async function loadTickerTab() {
     const h = state.data.portfolio.holdings.find(
       (h) => h.ticker === state.ticker,
     );
-    target.innerHTML = `<div class="card"><h2>Lots & tax · ${esc(state.ticker)}</h2><p class="help">Long-term starts after more than one year. Dates use the imported acquisition date; adjusted/tacked holding periods must be reflected in your source data.</p>${h ? `<div class="table-wrap"><table><thead><tr><th>Account</th><th>Lot</th><th>Acquired</th><th>Shares</th><th>Basis (total)</th><th>Gain/loss</th><th>Term</th><th>Long-term on</th><th>Reconciled</th></tr></thead><tbody>${h.lots.map((l) => `<tr><td>${esc(l.account)}</td><td>${esc(l.lot_id)}</td><td>${l.acquired}</td><td>${l.shares}</td><td>${money(l.cost_basis)}</td><td>${money(l.gain)}</td><td>${l.term}</td><td>${l.long_term_on} (${l.days_to_long_term}d)</td><td>${l.reconciled ? "Yes" : "Unavailable / stale"}</td></tr>`).join("")}</tbody></table></div>` : "<p>No imported position.</p>"}${h && !h.lots.length ? '<div class="callout">Lot-level tax checks need a lots export.</div>' : ""}</div>${washView()}`;
+    target.innerHTML = `<div class="card"><h2>Lots & tax · ${esc(state.ticker)}</h2><p class="help">Long-term starts after more than one year. Dates use the imported acquisition date; adjusted/tacked holding periods must be reflected in your source data.</p>${h ? `<div class="table-wrap"><table><thead><tr><th>Account</th><th>Lot</th><th>Acquired</th><th>Shares</th><th>Basis (total)</th><th>Gain/loss</th><th>Term</th><th>Long-term on</th><th>Reconciled</th></tr></thead><tbody>${h.lots.map((l) => `<tr><td>${esc(l.account_label || l.account)}</td><td>${esc(l.lot_id)}</td><td>${l.acquired}</td><td>${l.shares}</td><td>${money(l.cost_basis, 2)}</td><td>${money(l.gain, 2)}</td><td>${esc(l.term || "Unavailable")}</td><td>${l.long_term_on ? l.long_term_on + " (" + l.days_to_long_term + "d)" : "Unavailable"}</td><td>${l.reconciled ? "Yes" : "Unavailable / stale"}</td></tr>`).join("")}</tbody></table></div>` : "<p>No imported position.</p>"}${h && !h.lots.length ? '<div class="callout">Lot-level tax checks need a lots export.</div>' : ""}</div>${washView()}`;
   } else if (state.tab === "journal")
     target.innerHTML =
       state.data.journal
@@ -486,6 +487,9 @@ async function pollJob(id, onUpdate) {
   return job;
 }
 function importDialog() {
+  importUI.open();
+}
+function manualImportDialog(initialFile = null) {
   modal(
     "Import holdings or research",
     `<p class="help">Known Holdview CSVs import directly. For a broker export, select exact columns and supply metadata explicitly. Original files and dated snapshots are preserved.</p><div class="button-row">${button("Upload research PDFs", "upload-pdf")}${["positions", "lots", "transactions", "prices"].map((k) => `<a class="pill-btn" href="/api/template?kind=${k}" download="${k}-template.csv">${k} template ↓</a>`).join("")}</div><hr style="border:0;border-top:1px solid var(--border);margin:20px 0"><form id="importForm"><div class="form-grid">${select("File type", "kind", ["positions", "lots", "transactions", "prices"])}<label class="form-field">CSV file<input type="file" id="csvFile" accept=".csv,text/csv" required></label>${field("Preamble rows to skip (explicit)", "skip_rows", "number", "0", 'min="0"')}${field("Price-history ticker (prices only)", "ticker")}</div><div class="form-grid">${select("Broker (if not in CSV)", "broker", [["", "Read from mapped column"], "Merrill", "Schwab"])}${field("Account name (if not in CSV)", "account")}${select("Account type (positions)", "account_type", [["", "Read from mapped column"], "IRA", "taxable"])}${field("Positions / lots as-of date", "as_of", "date")}${select("Asset type (if constant for entire file)", "asset_type", [["", "Read from mapped column"], "stock", "etf", "fund", "cash", "money_market"])}${field("Transaction coverage start", "coverage_start", "date")}${field("Transaction coverage end", "coverage_end", "date")}</div><div id="csvMapping"></div><p class="help">Dates use YYYY-MM-DD. Cost basis is the total position/lot basis, not per share. Transaction actions: buy, sell, dividend, drip, split, transfer. Missing values remain unavailable. Lots imports replace all lots for each included account.</p><button class="primary-pill" type="submit">Validate & import</button></form>`,
@@ -592,6 +596,14 @@ function importDialog() {
       toast(result.message);
     });
   };
+  if (initialFile)
+    initialFile.text().then(async (value) => {
+      text = value;
+      const transfer = new DataTransfer();
+      transfer.items.add(initialFile);
+      $("#csvFile").files = transfer.files;
+      await showMapping();
+    });
 }
 function uploadDialog() {
   modal(
@@ -789,7 +801,12 @@ function pretradeDialog(ticker = "", proposal = null) {
       "account_key",
       accounts.map((a) => [
         JSON.stringify([a.broker, a.account]),
-        a.broker + " · " + a.account + " (" + a.account_type + ")",
+        a.broker +
+          " · " +
+          (a.nickname || a.registration || a.account) +
+          " (" +
+          a.account_type +
+          ")",
       ]),
     )}${field("Quantity", "shares", "number", "", 'required min="0.000001" step="any"')}${field("Proposed execution price", "price", "number", state.data.portfolio.holdings.find((h) => h.ticker === ticker)?.price || "", 'required min="0.000001" step="any"')}</div><div id="pretradeLots"></div><p class="help">For taxable sales, enter the exact shares to dispose from each lot. No disposal method or tax rate is assumed.</p><button type="submit" class="primary-pill">Calculate before / after</button><div id="pretradeResult"></div></form>`,
   );
@@ -1376,6 +1393,14 @@ function openTickerChart(raw) {
   state.chartSource = "yahoo";
   navigate("ticker", ticker, "chart");
 }
+const importUI = setupImportUI({
+  api,
+  esc,
+  modal,
+  refresh,
+  toast,
+  manualImportDialog,
+});
 const router = setupRouting({ state, navigate, openPdf, openFile, showError });
 const researchTools = setupResearchTools({
   state,
