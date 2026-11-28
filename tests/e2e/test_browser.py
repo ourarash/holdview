@@ -121,6 +121,33 @@ def test_review_from_fake_cli_group_chat_and_policy_edit(browser_page,app):
     expect(page.locator('#mainContent')).to_contain_text('maintain one year of expenses')
 
 
+def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_page,app):
+    page=browser_page
+    job=app['api']('/api/jobs',{'kind':'review','ticker':'NVDA','agent':'codex'})
+    url=app['url']+'/#view=job&id='+job['id']
+    endpoint='**/api/job?id='+job['id']
+    running={**job,'status':'running','models':[{'role':'bull','agent':'codex','model':'test-reasoner'}]}
+    page.route(endpoint,lambda route:route.fulfill(json=running))
+    page.goto(url)
+    page.reload()
+    expect(page.locator('#jobStatus')).to_have_text('running')
+    expect(page.locator('#reviewStages')).to_contain_text('Bull: Done · Bear: Working · Risk: Working · Decision summary: Waiting')
+    # A live run must not keep route restoration locked while its poll is active.
+    page.locator('#mainContent').get_by_role('button',name='Home',exact=True).click()
+    expect(page).to_have_url(re.compile('#view=home'))
+    activity=page.get_by_role('region',name='Research activity')
+    expect(activity).to_contain_text('NVDA · review')
+    page.unroute(endpoint)
+    activity.get_by_role('button',name=re.compile('View (run|progress)')).click()
+    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    expect(page.locator('#reviewStages')).to_have_text('Bull: Done · Bear: Done · Risk: Done · Decision summary: Done')
+    expect(page.get_by_role('button',name='Stop',exact=True)).to_have_count(0)
+    page.reload()
+    expect(page.locator('#jobStatus')).to_have_text('completed')
+    page.get_by_role('button',name='Open saved result').click()
+    expect(page.locator('#mainContent')).to_contain_text('Independent agent passes')
+
+
 def test_phone_navigation_and_privacy(browser_page,app):
     page=browser_page
     page.set_viewport_size({'width':390,'height':844})

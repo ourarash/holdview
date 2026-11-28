@@ -226,7 +226,7 @@ function renderView() {
   if (state.view !== "ticker" || state.tab !== "chart") charts.stop();
   const content = $("#mainContent");
   if (state.view === "home") {
-    content.innerHTML = sessionUI.card() + home();
+    content.innerHTML = jobActivity() + sessionUI.card() + home();
     sessionUI.mount();
   } else if (state.view === "portfolio") content.innerHTML = portfolioView();
   else if (state.view === "research") {
@@ -453,15 +453,52 @@ function workflowForm(kind, ticker = "") {
     });
   };
 }
+function jobActivity() {
+  const jobs = [...state.data.jobs]
+    .filter((j) => ["review", "overview", "brief", "digest"].includes(j.kind))
+    .sort((a, b) => b.created.localeCompare(a.created))
+    .slice(0, 4);
+  if (!jobs.length) return "";
+  return `<section class="card" aria-label="Research activity"><h2>Research activity</h2>${jobs.map((j) => `<div class="triage-row"><div><strong>${esc(j.ticker || "Portfolio")} · ${esc(j.kind)}</strong><small>${esc(j.status)} · ${esc(j.created.slice(0, 10))}</small></div>${button(["queued", "running"].includes(j.status) ? "View progress" : "View run", "show-job", `data-id="${esc(j.id)}"`)}</div>`).join("")}</section>`;
+}
+async function openJob(id) {
+  const job = await api("/api/job?id=" + encodeURIComponent(id));
+  showJob(job).catch(showError);
+}
 async function showJob(job) {
+  const viewSeq = (state.jobViewSeq = (state.jobViewSeq || 0) + 1);
   state.job = job.id;
   state.view = "job";
+  charts.stop();
+  router.write({ view: "job", id: job.id });
   $("#mainContent").innerHTML =
-    `<div class="card"><div class="job-strip"><h2>${esc(job.kind)} · ${esc(job.ticker || job.agent)}</h2>${button("Stop", "stop-job", `data-id="${job.id}"`)}</div><div id="jobStatus" class="job-status progress-pulse">Starting…</div><pre id="jobProgress" class="help"></pre><div id="jobDraft" class="markdown"></div></div>`;
+    `<div class="card"><div class="job-strip"><h2>${esc(job.kind)} · ${esc(job.ticker || job.agent)}</h2><div class="button-row">${button("Home", "home")}${button("Stop", "stop-job", `data-id="${job.id}"`)}</div></div><div id="jobStatus" class="job-status progress-pulse">Starting…</div><p id="reviewStages" class="help" aria-live="polite"></p><pre id="jobProgress" class="help"></pre><div id="jobDraft" class="markdown"></div></div>`;
   await pollJob(job.id, (j) => {
     const target = $("#jobStatus");
-    if (target && state.job === j.id) {
+    if (target && state.job === j.id && state.jobViewSeq === viewSeq) {
       target.textContent = j.status === "failed" ? j.error : j.status;
+      if (j.kind === "review") {
+        const done = new Set(j.models.map((m) => m.role));
+        $("#reviewStages").textContent = ["bull", "bear", "risk", "synthesis"]
+          .map(
+            (role) =>
+              (role === "synthesis"
+                ? "Decision summary"
+                : role[0].toUpperCase() + role.slice(1)) +
+              ": " +
+              (done.has(role)
+                ? "Done"
+                : j.status === "cancelled"
+                  ? "Stopped"
+                  : ["failed", "completed"].includes(j.status)
+                    ? "Not completed"
+                    : j.status === "queued" ||
+                        (role === "synthesis" && done.size < 3)
+                      ? "Waiting"
+                      : "Working"),
+          )
+          .join(" · ");
+      }
       target.classList.toggle(
         "progress-pulse",
         ["running", "queued"].includes(j.status),
@@ -475,13 +512,15 @@ async function showJob(job) {
                 .map(([role, text]) => "## " + role + "\n\n" + text)
                 .join("\n\n"),
       );
-      if (!["queued", "running"].includes(j.status))
+      if (!["queued", "running"].includes(j.status)) {
+        $("#mainContent [data-action=stop-job]")?.remove();
         $("#jobStatus").insertAdjacentHTML(
           "afterend",
           j.path
             ? `<p>${button("Open saved result", "file", `data-path="${esc(j.path)}"`)}</p>`
             : "",
         );
+      }
     }
   });
   await refresh(false);
@@ -1265,6 +1304,7 @@ document.addEventListener("click", async (e) => {
       );
     } else if (a === "search") searchDialog();
     else if (a === "start") startDialog();
+    else if (a === "show-job") await openJob(t.dataset.id);
     else if (a === "close-modal") $("#modal").close();
     else if (a === "classify-assets") {
       t.disabled = true;
@@ -1426,7 +1466,14 @@ const importUI = setupImportUI({
   toast,
   manualImportDialog,
 });
-const router = setupRouting({ state, navigate, openPdf, openFile, showError });
+const router = setupRouting({
+  state,
+  navigate,
+  openPdf,
+  openFile,
+  openJob,
+  showError,
+});
 const researchTools = setupResearchTools({
   state,
   api,

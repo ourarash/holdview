@@ -3,6 +3,7 @@ export function setupRouting({
   navigate,
   openPdf,
   openFile,
+  openJob,
   showError,
 }) {
   let restoring = false,
@@ -28,6 +29,7 @@ export function setupRouting({
     try {
       document.querySelector("#modal")?.close();
       if (route.view === "file" && route.path) await openFile(route.path);
+      else if (route.view === "job" && route.id) await openJob(route.id);
       else if (route.view === "pdf" && route.path)
         await openPdf(route.path, Number(route.page) || 1);
       else if (

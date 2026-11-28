@@ -299,3 +299,10 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   plain stock/fund-label wording with the category lookup action identified.
 - Validation: 90 backend/HTTP and 26 Chromium tests passed, including a repeat
   native-pack preview that leaves snapshot count unchanged.
+
+### Review progress visibility
+- [x] Home lists recent research runs with a View progress / View run action.
+  A run has a direct URL that survives page reloads while the server is running,
+  with separate bull, bear, risk and summary stages and an Open saved result action.
+- Validation: 90 backend/HTTP and 28 Chromium tests passed, including opening a
+  running review directly, leaving it, reopening from Home and reloading the result.
