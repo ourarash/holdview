@@ -213,7 +213,8 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
 - [x] Unknown `Account Registration` values, unknown activity `Type`/`Description 1` pairs and unknown headers each stop the import with the exact value named.
 - [x] Cost basis, gain and holding period on Portfolio and Lots & Tax come from the tax-lots file. `--` values render as unavailable.
 - [x] Synthetic fixtures with the exact headers and quirks are committed under `tests/`. No real account numbers or balances are committed.
-- [ ] On an empty workspace: setup is required, the first import shows "Baseline", one portfolio overview runs instead of per-holding reviews, and unreviewed holdings drain at `first_review_per_session` per session. Price refreshes no longer write to `data/exports/`.
+- [x] On an empty workspace: setup is required, the first import shows "Baseline", one portfolio overview runs instead of per-holding reviews, and unreviewed holdings drain at `first_review_per_session` per session.
+- [ ] Price refreshes no longer write to `data/exports/` (item 14).
 
 
 ### Item 11 implementation notes
@@ -232,3 +233,23 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   unavailable until a sourced or user-confirmed classification is supplied.
 - Original broker account IDs and financial values remain only in ignored
   `data/`. Committed fixtures use invented `SYNTH-` accounts and amounts.
+
+### Item 12 implementation notes
+- Home now asks for private policy/contact/account setup before full reviews or
+  the first overview. Other agent answers explicitly disclose unknown policy.
+  Account labels survive subsequent imports; a newly imported account requires
+  confirmation again. Sector checks remain unavailable without SEC contact.
+- The first snapshot is a baseline. Never-reviewed holdings have a separate,
+  largest-first session slice (default five); watchlist research does not create
+  a never-reviewed trigger. Reviews and explicit journal decisions drain the
+  backlog without automatically refilling it within the same session.
+- One overview turn sees all positions, lots and realized history. It returns
+  ranked references to frozen calculated facts; code validates the references
+  and renders every displayed figure. Arbitrary agent numbers are not saved
+  as overview claims. The user chooses up to five full-review candidates.
+- The real workspace's compact overview and per-ticker fact packs fit the
+  context limit. Policy preferences and SEC contact still require the owner's
+  input; no real investment decision or journal confirmation is fabricated.
+- Validation: 79 backend/HTTP tests and 23 Chromium browser tests passed. The
+  browser suite covers empty setup → Merrill baseline → one overview → explicit
+  session selection. Item 14 and the real-data Gate 0 remain open.

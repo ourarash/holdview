@@ -1,4 +1,5 @@
 import { setupImportUI } from "./import-ui.js";
+import { setupSessionUI } from "./session-ui.js";
 import { setupCharts } from "./charts.js";
 import { mountModelPicker } from "./workflow-models.js";
 import { setupRouting } from "./routing.js";
@@ -196,7 +197,7 @@ async function refresh(render = true) {
   $("#demoBadge").hidden = !state.data.demo;
   $("#workspaceLabel").textContent = state.data.workspace;
   $("#queueCount").textContent = state.data.portfolio.queue.filter(
-    (q) => q.triggers.length && q.status !== "decided",
+    (q) => q.needs_attention && q.status !== "decided",
   ).length;
   renderFiles();
   renderContexts();
@@ -223,8 +224,10 @@ function renderView() {
   if (!state.data) return;
   if (state.view !== "ticker" || state.tab !== "chart") charts.stop();
   const content = $("#mainContent");
-  if (state.view === "home") content.innerHTML = home();
-  else if (state.view === "portfolio") content.innerHTML = portfolioView();
+  if (state.view === "home") {
+    content.innerHTML = sessionUI.card() + home();
+    sessionUI.mount();
+  } else if (state.view === "portfolio") content.innerHTML = portfolioView();
   else if (state.view === "research") {
     content.innerHTML = researchView();
   } else if (state.view === "journal") content.innerHTML = journalView();
@@ -460,10 +463,12 @@ async function showJob(job) {
       );
       $("#jobProgress").textContent = j.progress.join("\n");
       $("#jobDraft").innerHTML = markdown(
-        j.text ||
-          Object.entries(j.drafts)
-            .map(([role, text]) => "## " + role + "\n\n" + text)
-            .join("\n\n"),
+        j.kind === "overview"
+          ? j.text || "Ranking your holdings against the frozen facts…"
+          : j.text ||
+              Object.entries(j.drafts)
+                .map(([role, text]) => "## " + role + "\n\n" + text)
+                .join("\n\n"),
       );
       if (!["queued", "running"].includes(j.status))
         $("#jobStatus").insertAdjacentHTML(
@@ -1206,6 +1211,7 @@ document.addEventListener("click", async (e) => {
     const a = t.dataset.action,
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
+    if (await sessionUI.action(a)) return;
     if (
       ![
         "close-modal",
@@ -1266,7 +1272,7 @@ document.addEventListener("click", async (e) => {
       if (review) pretradeDialog(symbol, review.proposal);
     } else if (a === "weekly") {
       const q = state.data.portfolio.queue.find(
-        (q) => q.triggers.length && q.status !== "decided",
+        (q) => q.needs_attention && q.status !== "decided",
       );
       if (q) navigate("ticker", q.ticker);
       else toast("No open reviews. Choose any holding from Portfolio.");
@@ -1435,6 +1441,18 @@ const views = workspaceViews({
   statusBadge,
   accountCards,
   washView,
+});
+const sessionUI = setupSessionUI({
+  state,
+  api,
+  esc,
+  modal,
+  field,
+  formTask,
+  refresh,
+  navigate,
+  showJob,
+  button,
 });
 const filesUI = setupFilesUI({
   state,

@@ -2590,3 +2590,29 @@ summary {
     overflow-wrap: anywhere;
   }
 }
+
+/* First-run sessions */
+.setup-card {
+  border-color: var(--primary);
+}
+.overview-pick {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.overview-pick input {
+  margin-top: 8px;
+}
+.overview-facts {
+  display: block;
+  margin: 8px 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.7;
+  font-variant-numeric: tabular-nums;
+}
+.session-card form > button {
+  margin-top: 18px;
+}

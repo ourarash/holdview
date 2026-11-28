@@ -51,6 +51,7 @@ def read_record(path):
 DEFAULT_SETTINGS = {
     "position_cap_pct": 15, "stock_sector_cap_pct": 40,
     "price_move_pct": 5, "max_review_days": 90,
+    "first_review_per_session": 5,
     "price_source": "local", "sec_user_agent": "", "default_agent": "codex", "timezone": "America/Los_Angeles",
 }
 DEFAULT_POLICY = """---

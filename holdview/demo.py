@@ -68,4 +68,9 @@ def seed_demo(store):
         import_csv(store, {'kind':'prices','ticker':ticker,'content':csv_text(prices,SCHEMAS['prices']),'source':'Synthetic demo only','adjustment':'Synthetic total-return series'})
     store.write('briefs/NVDA.md', '# NVDA — demonstration brief\n\n## What’s new\n\nThis is synthetic example content. Run Update brief with an agent to research real sources.\n\n## Thesis\n\nIllustrates concentration and account-aware review.\n\n## Invalidation\n\nSustained margin deterioration; verify current filings before deciding.\n')
     upload_pdf(store, 'demo-research.pdf', sample_pdf())
+    from .onboarding import save_setup
+    save_setup(store, dict(horizon='Synthetic demo: ten years', cash_needs='Synthetic demo: no withdrawals planned',
+        target_allocation='Synthetic demo: diversified long-term holdings', loss_tolerance='Synthetic demo: review a 20% drawdown',
+        position_cap_pct='15', stock_sector_cap_pct='40', sec_user_agent='Holdview Demo demo@example.com',
+        accounts=[{**a, 'label': a['account']} for a in store.rows('accounts.csv')], confirm_accounts=True))
     return {'message':'Created a synthetic demonstration workspace', 'path':str(store.root)}

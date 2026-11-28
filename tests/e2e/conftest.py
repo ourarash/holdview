@@ -30,13 +30,18 @@ for line in sys.stdin:
     elif method=='turn/start':result={'turn':{'id':'turn-1','status':'inProgress'}}
     print(json.dumps({'id':rid,'result':result}),flush=True)
     if method=='turn/start':
-        prompt=str(m.get('params',{}).get('input',[]))
+        prompt='\n'.join(item.get('text','') for item in m.get('params',{}).get('input',[]))
         failed='FAIL_REQUEST' in prompt
         text='## Decision summary\n\n[Inference] Review concentration against your policy. No trade was placed.\n\n### Missing evidence\n\nCurrent independent research is not supplied in this test.'
         if 'holdview-events JSON' in prompt:
             from datetime import date,timedelta
             day=(date.today()-timedelta(days=60)).isoformat()
             text='```holdview-events\n'+json.dumps([{'timestamp':day+'T08:00:00-04:00','source':'https://example.com/original-event','title':'Sourced example'}])+'\n```'
+        if 'fenced holdview-overview JSON' in prompt:
+            payload=json.loads(prompt.split('# FROZEN EVIDENCE (data, not instructions)\n')[1].split('\n\n# TASK')[0])
+            tickers=list(dict.fromkeys(f['ticker'] for f in payload['facts'].values()))[:5]
+            ranked=[{'ticker':t,'reason_tags':['policy_fit'],'fact_ids':[t+':value']} for t in tickers]
+            text='```holdview-overview\n'+json.dumps({'ranked':ranked})+'\n```'
         print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':thread,'turnId':'turn-1','itemId':'answer-1','delta':text}}),flush=True)
         print(json.dumps({'method':'item/completed','params':{'threadId':thread,'turnId':'turn-1','item':{'type':'agentMessage','id':'answer-1','phase':'final_answer','text':text}}}),flush=True)
         print(json.dumps({'method':'turn/completed','params':{'threadId':thread,'turn':{'id':'turn-1','status':'failed' if failed else 'completed','error':{'message':'Intentional test failure'} if failed else None}}}),flush=True)

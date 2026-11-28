@@ -460,7 +460,9 @@ def test_chart_comparison_settings_csv_and_actual_agent_evidence(browser_page,ap
     expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
     evidence=app['store'].records('reviews')
     frozen=next(r['body'] for r in evidence if r.get('kind')=='evidence')
-    assert '"comparison": {' in frozen and '"sma50": 20' in frozen
+    import json
+    pack=json.loads(frozen.split('```json\n',1)[1].split('```',1)[0])
+    assert pack['chart']['comparison']['ticker']=='SPY' and pack['chart']['periods']['sma50']==20
     page.reload()
     expect(page.get_by_label('Chart type',exact=True)).to_have_value('line')
     expect(page.get_by_label('Comparison ticker',exact=True)).to_have_value('SPY')
@@ -620,3 +622,40 @@ def test_plain_text_editor_find_replace_and_conflict_keeps_draft(browser_page,ap
     page.once('dialog',lambda dialog:dialog.accept())
     page.get_by_role('button',name='Cancel',exact=True).click()
     expect(page.get_by_role('dialog')).not_to_be_visible()
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_first_session_setup_baseline_overview_and_explicit_selection(browser_page,app):
+    from pathlib import Path
+    page=browser_page
+    fixture=Path(__file__).parents[1]/'fixtures'/'merrill'
+    files=[{'name':name,'content':(fixture/name).read_text(encoding='utf-8-sig')} for name in ('holdings.csv','lots.csv','activity.csv','realized.csv')]
+    app['api']('/api/import/merrill',{'files':files})
+    page.reload()
+    expect(page.locator('#mainContent')).to_contain_text('Baseline, nothing to compare yet')
+    expect(page.locator('#mainContent')).to_contain_text('Not yet reviewed')
+    page.get_by_role('button',name='Complete setup',exact=True).click()
+    for name,value in {'horizon':'Ten years','cash_needs':'No planned withdrawals','target_allocation':'Diversified long-term holdings','loss_tolerance':'Revisit after a 20% loss','sec_user_agent':'Test Owner test@example.com'}.items():
+        page.locator('#setupForm [name='+name+']').fill(value)
+    page.locator('#setupForm [name=account_0]').fill('Test taxable')
+    page.locator('#setupForm [name=confirm_accounts]').check()
+    page.get_by_role('button',name='Save setup',exact=True).click()
+    expect(page.get_by_role('button',name='Run portfolio overview',exact=True)).to_be_visible()
+    assert app['api']('/api/state')['setup']['ready']
+    page.get_by_role('button',name='Run portfolio overview',exact=True).click()
+    expect(page.locator('#overviewSelection')).to_be_visible(timeout=15000)
+    expect(page.locator('#mainContent')).to_contain_text('Figures verified against frozen data')
+    picks=page.locator('#overviewSelection [name=holding]')
+    for i in range(picks.count()):picks.nth(i).uncheck()
+    picks.first.check()
+    chosen=picks.first.get_attribute('value')
+    with page.expect_response(lambda r:r.url.endswith('/api/session') and r.request.method=='POST'):
+        page.get_by_role('button',name='Use selected holdings this session',exact=True).click()
+    expect(page.locator('#overviewSelection')).to_be_visible()
+    assert app['api']('/api/state')['portfolio']['session']['selected']==[chosen]
+    jobs=app['api']('/api/state')['jobs']
+    assert len(jobs)==1 and jobs[0]['kind']=='overview'
+    assert len(jobs[0]['models'])==1
+    page.reload()
+    expect(page.locator('#overviewSelection')).to_be_visible()
+    assert app['api']('/api/state')['portfolio']['session']['selected']==[chosen]

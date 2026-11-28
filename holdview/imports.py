@@ -197,7 +197,7 @@ def import_csv(store, data):
                 for row in rows:
                     key = row["broker"], row["account"]
                     old = accounts.get(key, {})
-                    accounts[key] = {"broker": key[0], "account": key[1], "account_type": row["account_type"], "as_of": row["as_of"], "transactions_from": old.get("transactions_from", ""), "transactions_through": old.get("transactions_through", ""), "lots_as_of": old.get("lots_as_of", "")}
+                    accounts[key] = {**old, "broker": key[0], "account": key[1], "account_type": row["account_type"], "as_of": row["as_of"], "transactions_from": old.get("transactions_from", ""), "transactions_through": old.get("transactions_through", ""), "lots_as_of": old.get("lots_as_of", "")}
                 for key in scopes:
                     if len({r["as_of"] for r in rows if (r["broker"], r["account"]) == key}) != 1 or len({r["account_type"] for r in rows if (r["broker"], r["account"]) == key}) != 1:
                         raise ValueError("Each account needs one as-of date and account type")
@@ -235,8 +235,9 @@ def import_csv(store, data):
             base = "snapshots/" + snapshot_id
             store.write(base + "-positions.csv", csv_text(positions, SCHEMAS["positions"]), immutable=True)
             store.write(base + "-lots.csv", csv_text(lots, SCHEMAS["lots"]), immutable=True)
-            store.write(base + "-accounts.csv", csv_text(list(accounts.values())), immutable=True)
-            store.put_rows("accounts.csv", list(accounts.values()))
+            account_fields = list(dict.fromkeys(k for a in accounts.values() for k in a))
+            store.write(base + "-accounts.csv", csv_text(list(accounts.values()), account_fields), immutable=True)
+            store.put_rows("accounts.csv", list(accounts.values()), account_fields)
             store.append("snapshots/index.csv", {"id": snapshot_id, "created": now(), "import_hash": identity})
         store.write("exports/" + identity + ".csv", text, immutable=True)
         store.append("exports/imports.csv", {"hash": identity, "kind": kind, "rows": str(len(rows)), "created": now(), "snapshot": snapshot_id})

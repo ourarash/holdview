@@ -22,6 +22,7 @@ from .remote import LOGIN_HEADER
 from .files import create_note, rename_file, reveal_file, capabilities as file_capabilities
 from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
+from .onboarding import setup_state, save_setup, session_state
 
 STATIC = Path(__file__).parent / "static"
 
@@ -60,13 +61,18 @@ class App:
 
     def state(self):
         p = portfolio(self.store)
-        return {"portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
+        return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
                 "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/setup':
+            return save_setup(s, data)
+        if route == '/api/session':
+            p = portfolio(s, raw=True)
+            return session_state(s, p['queue'], p['holdings'], restart=bool(data.get('restart')), selection=data.get('selection'))
         if route in {'/api/import/merrill/preview','/api/import/merrill'}:
             from .merrill_import import preview, import_pack
             return (preview if route.endswith('/preview') else import_pack)(s, data.get('files', []), data.get('activity_accounts'))

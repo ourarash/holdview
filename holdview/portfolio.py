@@ -83,9 +83,13 @@ def wash_checks(store, today=None):
 def portfolio(store, today=None, *, raw=False):
     today = today or store.today()
     snap = store.snapshot()
+    labels = {(a['broker'], a['account']): a for a in store.rows('accounts.csv')}
+    snap['accounts'] = [{**a, **labels.get((a['broker'], a['account']), {})} for a in snap['accounts']]
     previous = {"positions": store.positions_baseline(snap["positions"])}
     settings = store.settings()
     sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
+    if not settings.get('sec_user_agent'):
+        sectors = {}
     asset_types = {r['ticker']:r['asset_type'] for r in store.rows('asset-types.csv')}
     grouped = {}
     warnings = []
@@ -184,6 +188,9 @@ def portfolio(store, today=None, *, raw=False):
                 if abs(move) >= number(settings["price_move_pct"]):
                     changes.append({"ticker": row["ticker"], "kind": "price", "detail": f"Price moved {move:+.2f}% since prior snapshot", "account": row["account"]})
     changes += [{"ticker": r["ticker"], "kind": "removed_position", "detail": f"No longer in {r['account']}; check transactions", "account": r["account"]} for r in old_by_scope.values()]
+    baseline = not previous['positions']
+    if baseline:
+        changes = []
     if previous["positions"] and values_complete and all(r["price"] for r in previous["positions"]):
         old_values = defaultdict(Decimal)
         for row in previous["positions"]:
@@ -208,9 +215,9 @@ def portfolio(store, today=None, *, raw=False):
         review = next((r for r in reviews if r.get("ticker") == ticker and r.get("kind") == "review"), None)
         triggers = []
         event_keys = []
-        if not journal:
-            triggers.append("Never reviewed")
-        elif (today - date.fromisoformat(journal["date"])).days > int(settings["max_review_days"]):
+        reviewed_on = max(journal['date'] if journal else '', str(review.get('created', ''))[:10] if review else '')
+        never_reviewed = bool(h) and not reviewed_on
+        if reviewed_on and (today - date.fromisoformat(reviewed_on)).days > int(settings["max_review_days"]):
             triggers.append("Review age exceeded")
         if journal and journal["recheck"] <= today.isoformat():
             triggers.append("Re-check due")
@@ -218,7 +225,8 @@ def portfolio(store, today=None, *, raw=False):
         if h.get("asset_type") == "stock" and h.get("weight_total") is not None and h["weight_total"] > number(settings["position_cap_pct"]):
             triggers.append("Above position cap")
         for event in filings:
-            if event["ticker"] == ticker and (not journal or event["date"] > journal["date"] or event.get("first_seen", "") > journal["created"]):
+            cutoff = journal['date'] if journal else reviewed_on or (snap.get('created', '')[:10])
+            if event["ticker"] == ticker and event["date"] >= cutoff and (not journal or event["date"] > journal["date"] or event.get("first_seen", "") > journal["created"]):
                 triggers.append(event["form"] + " filed " + event["date"])
                 event_keys.append("filing:" + (event.get("accession") or event.get("url") or event["form"]+event["date"]))
         for event in calendar:
@@ -286,9 +294,16 @@ def portfolio(store, today=None, *, raw=False):
             if changed:
                 status = "awaiting_decision" if review and review.get("created", "") > journal["created"] and review.get("queue_state") == queue_state else "needs_review"
         queue.append({"ticker": ticker, "triggers": list(dict.fromkeys(triggers)), "status": status,
+                      "never_reviewed": never_reviewed,
                       "watchlist": ticker not in grouped, "price": current_price, "quote": quote, "review": review.get("path", "") if review else "",
                       "queue_state": queue_state})
+    from .onboarding import session_state
+    session = session_state(store, queue, holdings)
+    for q in queue:
+        q['backlog_selected'] = q['never_reviewed'] and q['ticker'] in session['selected']
+        q['needs_attention'] = bool(q['triggers']) or q['backlog_selected'] or (q['ticker'] in session['selected'] and q['status'] in {'awaiting_decision', 'review_ready', 'decided'})
     result = {"snapshot": {k: v for k, v in snap.items() if k not in {"positions", "lots"}}, "holdings": sorted(holdings, key=lambda h: h["value"], reverse=True),
+                'baseline': baseline, 'session': session,
                 "total": total, "stocks": stocks, "invested": invested, "values_complete": values_complete,
                 "sectors": [{"sector": s, "value": v, "weight_stocks": pct(v, stocks)} for s, v in sector_values.items()],
                 'classifications_complete':classifications_complete, "changes": changes, "queue": queue, "warnings": warnings, "wash_sales": wash_checks(store, today), "settings": settings}
@@ -363,10 +378,13 @@ def pretrade(store, data):
     stock_after = stock_before + (amount if action == "buy" else -amount) if asset_type == "stock" and stock_before is not None else stock_before
     before_stock_weight = pct(repriced_value, stock_before) if asset_type == "stock" else None
     after_stock_weight = pct(after, stock_after) if asset_type == "stock" else None
-    sector = holding.get("sector") or next((r["sector"] for r in store.rows("sectors.csv") if r["ticker"] == ticker), "unclassified")
+    sector = (holding.get("sector") or next((r["sector"] for r in store.rows("sectors.csv") if r["ticker"] == ticker), "unclassified")) if p['settings'].get('sec_user_agent') else 'unclassified'
     sector_cap = number(p["settings"]["stock_sector_cap_pct"])
     before_sector_weight = after_sector_weight = within_sector_cap = None
     sector_complete = p['classifications_complete'] and all(h["sector"] != "unclassified" for h in p["holdings"] if h["asset_type"] == "stock")
+    if not p['settings'].get('sec_user_agent'):
+        sector_complete = False
+        warnings.append('Sector checks are unavailable until an SEC contact is configured in setup')
     if asset_type == "stock" and sector != "unclassified" and stock_before is not None:
         sector_value = sum((number(h["value"]) for h in p["holdings"] if h["asset_type"] == "stock" and h["sector"] == sector), Decimal(0)) - old_value + repriced_value
         sector_after = sector_value + (amount if action == "buy" else -amount)
