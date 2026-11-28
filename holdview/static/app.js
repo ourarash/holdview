@@ -15,7 +15,7 @@ import { reviewerInspection } from "./reviewer-info.js";
 import { renderJobReviewers } from "./job-review.js";
 import { weeklyPanel, runRefresh } from "./weekly-ui.js";
 import { claimHelp } from "./claim-help.js";
-import { sourceLibrary } from "./source-prep.js";
+import { researchLibrary } from "./research-library.js";
 import {
   decisionForm,
   bindDecisionControls,
@@ -272,6 +272,10 @@ function renderView() {
 }
 document.addEventListener("change", (event) => {
   const name = event.target.name;
+  if (name === "research-pdf") {
+    state.selectedReports = [...document.querySelectorAll("input[name=research-pdf]:checked")].map((x) => x.value);
+    return;
+  }
   const filters = {
     journalTicker: "ticker",
     journalAction: "action",
@@ -329,36 +333,7 @@ function washView(ticker = "") {
   }</div>`;
 }
 function researchView() {
-  return (
-    sourceLibrary({ sources: state.data.web_sources, esc }) +
-    researchLibraryView()
-  );
-}
-function researchLibraryView() {
-  const docs = state.data.research;
-  const processed = new Set(
-    state.data.files
-      .filter((f) => f.path.startsWith("digests/"))
-      .map((f) => f.path),
-  );
-  return `<div class="card"><div class="card-header"><div><h2>Research library</h2><p class="card-subtitle">Original reports, briefs and source-backed research.</p></div><div class="button-row">${button("Upload PDFs", "upload-pdf")}${button("New brief", "brief", "", true)}</div></div><div class="file-list">${docs.map((d) => `<button class="file-card" data-file="${esc(d.path)}"><strong>▣ ${esc(d.name)}</strong><small>${d.pages} pages · ${esc(d.report_date || "Report date not recorded")}<br>Uploaded ${esc(new Date(d.uploaded).toLocaleDateString(undefined, { timeZone: state.data.portfolio.settings.timezone }))}</small></button>`).join("") || '<p class="muted">Add an original research PDF to read and cite.</p>'}</div>${docs.length ? `<div class="button-row" style="margin-top:18px">${button("Digest selected reports", "digest")}</div>` : ""}</div>${[
-    "briefs",
-    "digests",
-    "investigations",
-  ]
-    .map(
-      (folder) =>
-        `<div class="card"><h2>${folder[0].toUpperCase() + folder.slice(1)}</h2>${
-          state.data.files
-            .filter((f) => f.path.startsWith(folder + "/") && f.type === "md")
-            .map(
-              (f) =>
-                `<button class="triage-row" data-file="${esc(f.path)}">${esc(f.name)} <span>Read →</span></button>`,
-            )
-            .join("") || '<p class="muted">No saved ' + folder + " yet.</p>"
-        }</div>`,
-    )
-    .join("")}`;
+  return researchLibrary({state, esc, button});
 }
 function journalView() {
   const nav = `<nav class="ws-subtabs" aria-label="Journal views">${["entries", "scorecard"].map((mode) => `<button data-action="journal-mode" data-mode="${mode}" class="${(state.journalMode || "entries") === mode ? "active" : ""}">${mode === "entries" ? "Entries" : "Scorecard"}</button>`).join("")}</nav>`;
@@ -468,7 +443,7 @@ function jobActivity() {
     .sort((a, b) => b.created.localeCompare(a.created))
     .slice(0, 4);
   if (!jobs.length) return "";
-  return `<section class="card" aria-label="Research activity"><h2>Research activity</h2>${jobs.map((j) => `<div class="triage-row"><div><strong>${esc(j.ticker || "Portfolio")} · ${esc(j.kind)}</strong><small>${esc(j.status)} · ${esc(j.created.slice(0, 10))}</small></div>${button(["queued", "running"].includes(j.status) ? "View progress" : "View run", "show-job", `data-id="${esc(j.id)}"`)}</div>`).join("")}</section>`;
+  return `<section class="card" aria-label="Research activity"><h2>Research activity</h2>${jobs.map((j) => `<div class="triage-row"><div><strong>${esc(j.ticker || "Portfolio")} · ${esc(j.kind)}</strong><small>${esc(j.status)} · ${esc(new Date(j.created).toLocaleString(undefined, {dateStyle:"medium", timeStyle:"medium", timeZone:state.data.portfolio.settings.timezone}))} · ${esc(j.agent || "Saved review") + (j.model ? " · " + esc(j.model) : "")}</small></div>${button(["queued", "running"].includes(j.status) ? "View progress" : "View run", "show-job", `data-id="${esc(j.id)}"`)}</div>`).join("")}</section>`;
 }
 async function openJob(id) {
   const job = await api("/api/job?id=" + encodeURIComponent(id));
@@ -1275,6 +1250,7 @@ document.addEventListener("click", async (e) => {
   const t = e.target.closest("button,a");
   if (!t) return;
   try {
+    if (t.dataset.reviewPath) return navigate("ticker", t.dataset.reviewTicker, "review", t.dataset.reviewPath);
     if (t.dataset.chartTicker) return openTickerChart(t.dataset.chartTicker);
     if (t.dataset.holdingFilter) {
       if (["IRA", "taxable"].includes(t.dataset.holdingFilter)) {
@@ -1384,6 +1360,11 @@ document.addEventListener("click", async (e) => {
         "Review run details",
         `<pre>${esc(JSON.stringify({ ...record, body: undefined }, null, 2))}</pre>`,
       );
+      return;
+    }
+    if (a === "research-mode") {
+      state.researchMode = t.dataset.mode;
+      renderView();
       return;
     }
     if (a === "status-help") {

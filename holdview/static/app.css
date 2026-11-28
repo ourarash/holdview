@@ -3306,3 +3306,12 @@ dialog:has(#secContactForm) {
     max-width: 220px;
   }
 }
+
+/* Keep portfolio balances readable beside the agents dock. */
+.category-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+.category-card strong { font-size: clamp(17px, 1.8vw, 23px); overflow-wrap: anywhere; }
+.session-overview { margin-bottom: 18px; }
+.session-overview > summary { padding: 12px 0; color: var(--text-muted); cursor: pointer; }
+.research-pdf-row { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.research-pdf-row .file-card { flex: 1; min-width: 0; }
+.file-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

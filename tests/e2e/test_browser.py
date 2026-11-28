@@ -129,7 +129,10 @@ def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures
     page.reload()
     visual = page.get_by_role('region', name='Research diagrams', exact=True)
     expect(page.locator('#fileTree')).to_contain_text('NVDA · Merrill Stock Story · prepared source note')
-    expect(visual).to_contain_text('Additional saved research — not used by this review’s agents')
+    expect(visual.get_by_role('button', name='Post-review source')).to_be_visible()
+    visual.get_by_role('button', name='Post-review source').click()
+    expect(page.locator('#modal')).to_contain_text('not used by this review’s agents')
+    page.locator('#modal').evaluate('(dialog) => dialog.close()')
     expect(visual).to_contain_text('Synthetic uncertainty definition.')
     expect(visual.get_by_role('heading', name='Risk in the sources')).to_be_visible()
     expect(visual.get_by_role('heading', name='Where revenue comes from')).not_to_be_visible()
@@ -140,7 +143,7 @@ def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures
     page.get_by_role('button', name='Start review', exact=True).click()
     expect(page.locator('#jobStatus')).to_have_text('completed', timeout=15000)
     page.get_by_role('button', name='Open review', exact=True).click()
-    expect(visual).to_contain_text('Prepared source figures saved with this review')
+    expect(visual).to_contain_text('Saved with review')
     expect(visual).not_to_contain_text('Additional saved research')
     figures['beta']['value'] = '1.75'
     path = app['store'].path(source['context'].replace('-context.md', '-metadata.json'))
@@ -897,7 +900,7 @@ def test_portfolio_filters_weights_freshness_and_desktop_header(browser_page,app
     expect(page.locator('.holdings-table')).not_to_contain_text('VTI')
     page.get_by_role('button',name='% of single stocks',exact=True).click()
     expect(page.locator('.holdings-table th')).to_contain_text(['Ticker','Placement','Shares','Value','% of single stocks','Unrealized gain'])
-    page.get_by_role('button',name='IRA',exact=True).click()
+    page.get_by_role('combobox',name='Balance account',exact=True).select_option('IRA')
     expect(page.locator('.holdings-table')).to_contain_text('NVDA')
     expect(page.locator('.sector-bars .cap-marker')).to_have_count(1)
     page.set_viewport_size({'width':390,'height':844})
@@ -971,6 +974,7 @@ def test_first_session_setup_baseline_overview_and_explicit_selection(browser_pa
     assert len(jobs)==1 and jobs[0]['kind']=='overview'
     assert len(jobs[0]['models'])==1
     page.reload()
+    page.get_by_text('Portfolio overview & session selection', exact=True).click()
     expect(page.locator('#overviewSelection')).to_be_visible()
     assert app['api']('/api/state')['portfolio']['session']['selected']==[chosen]
 
@@ -1218,3 +1222,22 @@ def test_review_pdf_citation_opens_named_source_at_the_cited_page(browser_page,a
     expect(page.locator('#pdfCanvas')).to_be_visible()
     expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
     expect(page.locator('#pdfTextLayer')).to_contain_text('Risks and invalidation')
+
+
+def test_compact_research_navigation_and_responsive_balances(browser_page, app):
+    page = browser_page
+    response = page.request.get(app['url'] + '/favicon.ico')
+    assert response.status == 200 and '<svg' in response.text()
+    page.goto(app['url'] + '/#view=portfolio')
+    expect(page.locator('[data-holding-filter="taxable"]')).to_have_count(0)
+    expect(page.locator('[data-holding-filter="IRA"]')).to_have_count(0)
+    page.set_viewport_size({'width':1100,'height':1000})
+    cards = page.locator('.category-card')
+    expect(cards.first).to_be_visible()
+    for box in cards.all():
+        assert box.evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
+    page.goto(app['url'] + '/#view=research')
+    expect(page.get_by_role('navigation', name='Research views')).to_be_visible()
+    page.get_by_role('button', name='Reviews', exact=True).click()
+    expect(page.get_by_role('heading', name='Saved reviews')).to_be_visible()
+    expect(page.get_by_role('heading', name='Digests', exact=True)).to_have_count(0)

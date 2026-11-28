@@ -277,11 +277,7 @@ export function reviewVisuals({
         >Read saved Stock Story</a
       >
     </div>
-    <p class="help review-visual-origin">
-      ${frozen ? "Prepared source figures saved with this review" : "Additional saved research — not used by this review’s agents"}
-      · captured ${date(source.captured?.slice(0, 10))}.
-      ${frozen ? "Each figure keeps its own data date." : "Run a new review with Stock Story checked to include it."}
-    </p>
+    <div class="help review-visual-origin"><button class="badge badge-neutral" data-action="status-help" data-label="${frozen ? "Saved with this review" : "Post-review source"}" data-help="${frozen ? "These prepared source figures were included in the review’s frozen evidence pack. Each figure keeps its own data date." : "Additional saved research — not used by this review’s agents. Run a new review with Stock Story checked to include it."}" title="Explain source timing">${frozen ? "Saved with review" : "Post-review source"} ⓘ</button> · captured ${date(source.captured?.slice(0, 10))}</div>
     <div class="review-visual-grid">
       <article class="review-figure">
         <h3>Risk in the sources</h3>

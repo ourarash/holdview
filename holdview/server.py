@@ -302,6 +302,8 @@ def make_server(app, port=0, *, remote_only=False):
                 if path.path == "/api/template":
                     kind = q.get("kind", ["positions"])[0]
                     return self.send(csv_text([], SCHEMAS[kind]), content_type="text/csv; charset=utf-8")
+                if path.path == "/favicon.ico":
+                    return self.send((STATIC / "favicon.svg").read_bytes(), content_type="image/svg+xml")
                 if path.path == "/":
                     return self.send((STATIC / "index.html").read_bytes(), content_type="text/html; charset=utf-8")
                 if path.path.startswith("/static/"):
