@@ -3377,3 +3377,33 @@ dialog:has(#secContactForm) {
 .brief-change-card p { margin:4px 0; }
 .brief-change-card summary { cursor:pointer; color:var(--text-muted); }
 .brief-diff { white-space:pre-wrap; overflow-wrap:anywhere; max-height:420px; overflow:auto; padding:14px; font:12px/1.7 var(--font-mono); }
+
+.sidebar-view-switch { display:flex; gap:3px; margin:0 2px 16px; padding:3px; border:1px solid var(--border); border-radius:8px; background:var(--surface-muted); }
+.sidebar-view-switch button { flex:1; font-size:12px; padding:4px; border:0; background:none; border-radius:5px; color:var(--text-muted); }
+.sidebar-view-switch button[aria-pressed=true] { background:var(--surface-card); color:var(--text-main); box-shadow:var(--shadow-card); }
+.tree-role-section { margin-bottom:20px; }
+.tree-role-section h3 { margin:0 8px 7px; color:var(--text-muted); font:600 10px/1.5 var(--font-ui); text-transform:uppercase; letter-spacing:.07em; }
+.tree-role-section summary { display:list-item; padding-block:3px; }
+.tree-company-link { padding:2px 4px; border:0; background:none; text-align:left; font-weight:600; }
+.tree-empty { margin:8px; font-size:12px; color:var(--text-muted); }
+.tree-role-section details > .sidebar-file-row,.tree-role-section details > details { margin-left:12px; }
+.sidebar-file-row .freshness-pill { max-width:83px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:10px; padding:2px 4px; flex-shrink:0; }
+.sidebar-file-row.is-older > .tree-file { opacity:.68; }
+.freshness-pill { display:inline-flex; align-items:center; gap:3px; background:none; border:1px solid var(--border); border-radius:5px; color:var(--text-muted); font:12px/1.5 var(--font-ui); padding:2px 7px; cursor:help; }
+.file-freshness-notice { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 12px; padding:10px 14px; margin:0 0 18px; background:var(--surface-note); border:1px solid var(--border); border-radius:8px; font:12px/1.6 var(--font-ui); color:var(--text-muted); }
+.file-freshness-notice > span { flex:1; min-width:160px; }
+.file-freshness-notice .pill-btn { font-size:12px; padding:4px 8px; }
+.library-review-row { gap:12px; }
+.review-entry { display:flex; justify-content:space-between; align-items:center; gap:18px; text-align:left; min-width:0; flex:1; border:0; background:none; padding:0; }
+.review-entry small { display:block; color:var(--text-muted); margin-top:5px; }
+.library-older { margin-top:16px; }
+.library-older > summary { color:var(--text-muted); cursor:pointer; }
+.pdf-card-content strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.research-pdf-row { flex-wrap:wrap; }
+.research-pdf-row .pdf-card-content { flex-basis:50%; }
+.older-files summary { color:var(--text-muted); font-size:11px; }
+@media(max-width:800px) { .library-review-row { flex-wrap:wrap; } }
+
+.tree-role-section details > summary { list-style:none; }
+.tree-role-section details > summary::before { content:""; display:inline-block; width:5px; height:5px; margin-right:7px; vertical-align:2px; border:solid var(--text-muted); border-width:0 1.4px 1.4px 0; transform:rotate(-45deg); }
+.tree-role-section details[open] > summary::before { transform:rotate(45deg); vertical-align:3px; }

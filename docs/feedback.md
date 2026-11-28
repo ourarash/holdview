@@ -2,7 +2,7 @@
 
 Nov 28, 2026 · Consolidated from code review, real Merrill Edge data imports, and live browser walkthroughs of `http://localhost:8788` (most recently `#view=ticker&ticker=ORCL&tab=review`, `Home`, `Portfolio`, `Research`, `+ Start`, and `Agents` dock).
 
-All **137 backend/HTTP tests** and **51 Chromium E2E tests** pass (`0` JS runtime errors in live browser inspection). Completed items are summarized at the bottom so agents know what is already shipped and do not rebuild or regress it.
+All **147 backend/HTTP tests** and **58 Chromium E2E tests** pass (`0` JS runtime errors in live browser inspection). Completed items are summarized at the bottom so agents know what is already shipped and do not rebuild or regress it.
 
 ---
 
@@ -202,3 +202,9 @@ CSV recipes are separate from the implementation gaps above.
   bytes. Verified by 137 backend/HTTP and 51 Chromium tests. The live Brief/setup,
   overview columns and PDF confirmation screen were checked in Chrome with no
   console errors. No real agent run or journal entry was created during these checks.
+
+- UI polish follow-up completed in [ui-polish-and-files.md](ui-polish-and-files.md):
+  compact Home/session navigation, remembered library routes, centered reading,
+  guarded brief Undo, company-grouped files, and date/provenance-based freshness.
+  Verified by 147 backend/HTTP and 58 Chromium tests; original PDFs, old reviews
+  and journal decisions remain preserved.

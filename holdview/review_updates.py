@@ -21,7 +21,7 @@ def retained_passes(store, path, ticker, rerun_roles):
         raise ValueError('this needs a review with all three saved passes; run a full review instead')
     retained = {r:t for r,t in passes.items() if r not in rerun_roles}
     contexts = {r: meta.get('retained_contexts', {}).get(r) or {k:meta.get(k) for k in
-                ('evidence','snapshot','attachments','agent_instructions','web_research','created')} for r in retained}
+                ('inputs_signature','policy_hash','evidence','snapshot','attachments','agent_instructions','web_research','created')} for r in retained}
     return {'passes':retained, 'contexts':contexts,
             'calls':{r:c for r,c in meta.get('agent_calls', {}).items() if r in retained},
             'models':[m for m in meta.get('agents', []) if m.get('role') in retained]}

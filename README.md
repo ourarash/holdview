@@ -91,7 +91,9 @@ re-enable skipped evidence types in **Settings**. The live checklist and **Copy
 instructions for Claude** use editable playbooks in `data/sources/`. You handle
 sign-in, site terms and every Download click; new site playbooks start in inbox-only mode.
 
-Home shows three prioritized evidence requests, with the rest under **More**.
+Home shows two compact prioritized evidence requests, with the rest under **More**.
+Session refresh/review actions sit above balances; the overview picker, account
+coverage and **What changed** remain expandable in context.
 New reviews can flag a close call or material disagreement, with a quoted passage
 you can inspect; those judgments also affect priority. For a specific research
 request, use **Use saved PDF** or check the matching item when confirming a PDF
@@ -104,6 +106,20 @@ retaining the original context for unchanged analyses. **Refresh all** updates
 holding/watchlist/SPY prices and available SEC data; **Review all flagged** runs
 up to five holding reviews using remembered defaults. Journal has **Entries |
 Scorecard** tabs.
+
+The Files sidebar defaults to **By role**: Companies, Research & Notes, and
+Policy & Setup. **Folders** shows the available files by disk folder. Older
+versions stay under **Older**; the footer exposes data files and archived versions.
+Use **Report details** on a PDF to assign its tickers/date and, when known, publisher
+and report series. Original bytes and citation paths stay unchanged. Age, relevant
+input changes, new evidence and superseding versions have separate quiet badges;
+hover or click for the reason and exact dates. Unknown publication dates stay unknown.
+
+Ticker headers have **Previous/Next holding** controls using the session or the
+Portfolio filter you came from. **E** edits an open brief/policy document; **F**
+toggles reading focus. Shortcuts respect typing and browser modifiers. Existing
+briefs updated by an agent show **Expand diff**, **Undo update**, and **Looks good**.
+Undo refuses to overwrite later edits and preserves the agent version too.
 
 Watchlist rows show dated quotes and trigger status, with edit/remove, sorting
 and bulk refresh. Holdings sort by ticker, value, weight or gain; the journal

@@ -33,11 +33,11 @@ export function setupReadingControls({state,balances,navigate,editFile,showError
   document.addEventListener('keydown',e=>{
     if(e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing || document.querySelector('dialog[open]') || e.target.closest('input,textarea,select,[contenteditable="true"],.ProseMirror')) return;
     const reading=state.view==='pdf' || state.view==='file' || state.view==='ticker' && ['brief','review'].includes(state.tab);
-    if(e.key.toLowerCase()==='f' && reading) {e.preventDefault();toggleFocus();}
+    if(e.key.toLowerCase()==='f' && (reading || before)) {e.preventDefault();toggleFocus();}
     if(e.key.toLowerCase()==='e') {
       const path=state.view==='ticker' && state.tab==='brief'?`briefs/${state.ticker}.md`:state.view==='file'?state.file:'';
       if(state.data.files.some(f=>f.path===path && f.editable)) {e.preventDefault();editFile(path).catch(showError);}
     }
   });
-  return {prepare,step,stepper,toggleFocus};
+  return {prepare,step,stepper,toggleFocus,focusLabel:()=>before?'Exit focus':'Focus view'};
 }

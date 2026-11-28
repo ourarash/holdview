@@ -28,6 +28,7 @@ from .evidence_requests import requests_view, skip_request, reset_type, rerun_da
 from .inbox import Inbox
 from .evidence_matches import confirm_saved_source, confirmed_sources
 from .brief_changes import changes_view, change_detail, resolve_change
+from .file_catalog import catalog as file_catalog
 from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
 
 STATIC = Path(__file__).parent / "static"
@@ -77,7 +78,7 @@ class App:
         raw = portfolio(self.store, raw=True)
         p = out(raw)
         evidence = requests_view(self.store, raw)
-        return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "brief_changes": changes_view(self.store), "research": self.store.rows("research/index.csv"),
+        return {'setup': setup_state(self.store), "portfolio": p, "files": file_catalog(self.store), "brief_changes": changes_view(self.store), "research": self.store.rows("research/index.csv"),
                 "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
@@ -136,6 +137,9 @@ class App:
             return inspect_csv(data["content"], int(data.get("skip_rows", 0)))
         if route == "/api/import":
             return import_csv(s, data)
+        if route == "/api/research/details":
+            from .report_details import update_report
+            return update_report(s,data)
         if route == "/api/research/upload":
             try:
                 content = base64.b64decode(data["data"], validate=True)
@@ -325,7 +329,18 @@ def make_server(app, port=0, *, remote_only=False):
                     target = app.store.path(relative)
                     if key == 'archive':
                         return self.send(target.read_bytes(), content_type='application/octet-stream', headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(target.name)})
-                    return self.send(target.read_bytes(), content_type='text/html; charset=utf-8', headers={
+                    from html import escape
+                    from urllib.parse import urlencode
+                    info=next((f for f in file_catalog(app.store) if f['path']==source['context']),None)
+                    notice=''
+                    if info and info['freshness_label']:
+                        link='/#'+urlencode({'view':'file','path':source['context']})
+                        notice=f'<aside style="padding:12px;margin:12px auto;max-width:65ch;border:1px solid #aaa;border-radius:8px;font:14px/1.6 system-ui">{escape(info["freshness_reason"])} <a href="{escape(link,quote=True)}" target="_blank" rel="noopener">Open source details →</a></aside>'
+                    document=target.read_text()
+                    # Add display-only notice/reading measure; never rewrite the saved capture.
+                    style='<style>body p{max-width:65ch;margin-inline:auto;line-height:1.75}body li{max-width:65ch;line-height:1.75}body table{display:block;max-width:100%;overflow-x:auto}</style>'
+                    document=document.replace('<body>','<body>'+notice+style,1) if '<body>' in document else notice+style+document
+                    return self.send(document.encode(), content_type='text/html; charset=utf-8', headers={
                         'Content-Security-Policy': "sandbox allow-popups allow-popups-to-escape-sandbox allow-downloads; default-src 'none'; style-src 'unsafe-inline'; img-src data:"})
                 if path.path == "/api/files/info":
                     relative = q["path"][0]

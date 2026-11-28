@@ -1,3 +1,5 @@
+import {fileTree} from "./file-tree.js";
+
 // Proseview's row actions/context-menu pattern, adapted to Holdview documents.
 export function setupFilesUI({
   state,
@@ -98,11 +100,26 @@ export function setupFilesUI({
       }
     };
   }
+  function reportDetails(file) {
+    const report=state.data.research.find(r=>r.path===file.path);
+    if(!report) throw Error('Choose an indexed research PDF.');
+    modal('Report details',`<form id="reportDetails"><p>${esc(report.name)}</p><p class="help">Use details printed in the document. Leave unknown values blank. This changes the library labels, never the original PDF.</p><label class="form-field">Ticker(s)<input name="tickers" value="${esc(report.tickers || file.tickers?.join(',') || '')}" placeholder="For example: ORCL"></label><label class="form-field">Report date<input name="report_date" type="date" value="${esc(report.report_date || '')}"></label><details><summary>Publisher and report series <span class="muted">optional</span></summary><p class="help">Used to compare like-for-like reports. Different report series stay separate.</p><label class="form-field">Publisher<input name="provider" value="${esc(report.provider || '')}" placeholder="For example: CFRA"></label><label class="form-field">Report series / type<input name="report_type" value="${esc(report.report_type || '')}" placeholder="For example: Stock Report"></label></details><label class="setup-confirm"><input name="confirmed" type="checkbox" required> I checked these details against the report.</label><button class="primary-pill" type="submit">Save report details</button><p class="form-error" role="alert" hidden></p></form>`);
+    const form=$('#reportDetails');
+    form.onsubmit=async e=>{
+      e.preventDefault();const submit=form.querySelector('[type=submit]');submit.disabled=true;
+      try {
+        await api('/api/research/details',{...Object.fromEntries(new FormData(form)),path:file.path,hash:report.hash,confirmed:form.elements.confirmed.checked});
+        $('#modal').close();await refresh();toast('Report details saved; PDF unchanged');
+      } catch(error) {const node=form.querySelector('.form-error');node.hidden=false;node.textContent=error.message;}
+      finally {submit.disabled=false;}
+    };
+  }
   function openMenu(file, button, point) {
     close();
     anchor = button;
     button.setAttribute("aria-expanded", "true");
     const actions = [["Open", () => openFile(file.path)]];
+    if (file.report) actions.push(["Report details…",()=>reportDetails(file)]);
     if (file.editable) actions.push(["Edit", () => editFile(file.path)]);
     actions.push(["Mention in chat", () => attach({ path: file.path })]);
     if (file.type !== "pdf")
@@ -179,52 +196,10 @@ export function setupFilesUI({
   }
   function render() {
     close();
-    const reports = new Map(state.data.research.map((r) => [r.path, r]));
-    for (const source of state.data.web_sources || [])
-      reports.set(source.context, {
-        name: source.name + " · prepared source note",
-      });
-    const files = state.data.files.filter(
-      (f) => !f.path.includes("evidence-") && !f.path.includes("history-"),
-    );
-    const internal = (f) =>
-      f.type === "csv" ||
-      ["CLAUDE.md", "settings.md", "DEMO.md"].includes(f.path) ||
-      /^(snapshots|exports|prices|filings)\//.test(f.path);
-    const visible = files.filter((f) => state.showDataFiles || !internal(f));
-    const groups = {};
-    for (const f of visible) {
-      const group = internal(f)
-        ? "Workspace data"
-        : f.path === "AGENTS.md"
-          ? "Policy"
-          : !f.path.includes("/")
-            ? "Notes"
-            : {
-                research: "Research",
-                briefs: "Briefs",
-                notes: "Notes",
-                reviews: "Reviews",
-                digests: "Digests",
-                chats: "Conversations",
-                journal: "Journal",
-                investigations: "Investigations",
-                signals: "Signals",
-                sources: "Site playbooks",
-              }[f.path.split("/")[0]] || "Notes";
-      (groups[group] ??= []).push(f);
-    }
-    $("#fileTree").innerHTML = Object.entries(groups)
-      .map(
-        ([group, rows]) =>
-          `<details ${["Research", "Briefs", "Notes", "Policy"].includes(group) ? "open" : ""}><summary>${esc(group)}<span class="tree-folder-count">${rows.length}</span></summary>${rows
-            .map((f) => {
-              const name = reports.get(f.path)?.name || f.name;
-              return `<div class="sidebar-file-row"><button class="tree-file" data-file="${esc(f.path)}" title="${esc(name)}"><span class="tree-file-name">${esc(name)}</span><span class="tree-tag">${f.type.toUpperCase()}</span></button><button type="button" class="sidebar-row-more" data-file-menu="${esc(f.path)}" aria-label="More actions for ${esc(name)}" aria-haspopup="menu" aria-expanded="false">…</button></div>`;
-            })
-            .join("")}</details>`,
-      )
-      .join("");
+    state.expandedFileGroups ??= new Map();
+    for(const group of document.querySelectorAll('#fileTree details[data-tree-key]')) state.expandedFileGroups.set(group.dataset.treeKey,group.open);
+    state.sidebarMode ??= localStorage.getItem('holdview-sidebar-mode') || 'role';
+    $('#fileTree').innerHTML=fileTree({files:state.data.files,state,esc});
     $("#workspaceLabel").textContent = state.data.workspace.split("/").pop();
     $("#workspaceLabel").title = state.data.workspace;
     if (!$("#showDataFiles")) {
@@ -237,11 +212,29 @@ export function setupFilesUI({
       };
       $(".sidebar-footer").append(b);
     }
+    $("#showDataFiles").hidden = state.sidebarMode === 'folders';
+    if(!$('#showOlderFiles')) {
+      const b=document.createElement('button');b.id='showOlderFiles';b.className='sidebar-footer-link';
+      b.onclick=()=>{
+        state.showOlder=!state.showOlder;
+        for(const node of document.querySelectorAll('#fileTree details.older-files')) {
+          node.open=state.showOlder;
+          if(state.showOlder) for(let parent=node.parentElement.closest('details');parent;parent=parent.parentElement.closest('details'))parent.open=true;
+        }
+        render();
+      };
+      $('.sidebar-footer').append(b);
+    }
+    const older=state.data.files.filter(f=>f.older && f.group!=='data').length;
+    $('#showOlderFiles').hidden = !older || state.sidebarMode === 'folders';
+    $('#showOlderFiles').textContent = `${state.showOlder?'Fold':'Show'} older (${older})`;
     $("#showDataFiles").textContent = state.showDataFiles
       ? "Hide data files"
       : "Show data files";
   }
   $("#fileTree").addEventListener("click", (e) => {
+    const mode=e.target.closest('[data-sidebar-mode]');
+    if(mode) {e.preventDefault();state.sidebarMode=mode.dataset.sidebarMode;localStorage.setItem('holdview-sidebar-mode',state.sidebarMode);render();return;}
     const b = e.target.closest("[data-file-menu]");
     if (!b) return;
     e.preventDefault();
@@ -277,5 +270,5 @@ export function setupFilesUI({
       ].focus();
     }
   });
-  return { render, newNote };
+  return { render, reportDetails, newNote };
 }

@@ -15,6 +15,7 @@ from .evidence_requests import PROMPT as EVIDENCE_PROMPT, ingest_requests, mark_
 from .review_updates import retained_passes
 from .decision_context import decision_contexts
 from .brief_changes import save_brief
+from .file_catalog import input_signature
 from .evidence_matches import confirmed_sources
 
 REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
@@ -106,7 +107,7 @@ class Jobs:
         text = json.dumps(payload, default=str, ensure_ascii=False, separators=(',', ':'))
         if len(text) > 350_000:
             raise ValueError("Fact pack is too large. Select specific PDF pages and a ticker.")
-        provenance = {"snapshot": p["snapshot"]["id"], "brief_hash": digest(brief), "policy_hash": digest(policy),
+        provenance = {"inputs_signature": input_signature(self.store,ticker), "snapshot": p["snapshot"]["id"], "brief_hash": digest(brief), "policy_hash": digest(policy),
                       'policy_status': payload['policy_status'],
                       "attachments": [{k: v for k, v in e.items() if k != "text"} for e in evidence]}
         if ticker:

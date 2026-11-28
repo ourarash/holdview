@@ -45,7 +45,7 @@ export function setupRouting({
         navigate(
           "ticker",
           route.ticker,
-          ["review", "brief", "chart", "lots", "journal"].includes(route.tab)
+          ["review", "brief", "chart", "lots", "journal", "files"].includes(route.tab)
             ? route.tab
             : "review",
           route.review || "",

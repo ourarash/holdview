@@ -48,7 +48,8 @@ def upload_pdf(store, name, data, report_date="", *, tickers=None, source_url=""
         with path.open("xb") as f:
             f.write(data)
         row = {"path": rel, "name": filename, "hash": checksum, "pages": str(pages), "uploaded": now(), "report_date": report_date, "tickers": ",".join(dict.fromkeys(symbols)), "source_url":source_url, "captured":captured}
-        store.append("research/index.csv", row)
+        rows=store.rows('research/index.csv')+[row]
+        store.put_rows('research/index.csv',rows,list(dict.fromkeys(k for item in rows for k in item)))
         return {**row, "duplicate": False}
 
 
@@ -138,4 +139,10 @@ def save_edit(store, path, body, expected_hash):
         if previous:
             store.write("reviews/history-" + uid() + ".md", markdown_record({"kind": "file_history", "original": path, "hash": digest(previous)}, previous), immutable=True)
         store.write(path, body)
+        if path.startswith('briefs/') and previous != body:
+            import json
+            edits_path=store.path('briefs/edits.json')
+            edits=json.loads(edits_path.read_text()) if edits_path.exists() else {}
+            edits[path]={'hash':digest(body),'updated':now()}
+            store.write('briefs/edits.json',json.dumps(edits))
     return {"path": path, "hash": digest(body)}

@@ -165,7 +165,8 @@ def overview_pack(store):
     # Account IDs are needed for per-account facts but avoid duplicating setup tables.
     payload['policy_status'] = {k: payload['policy_status'][k] for k in ('ready', 'policy_known', 'policy_missing', 'caps_confirmed', 'sec_ready')}
     text = json.dumps(payload, default=str, ensure_ascii=False, separators=(',', ':'))
-    return text, {'snapshot': p['snapshot']['id'], 'policy_hash': digest(payload['policy']), 'facts': facts}
+    from .file_catalog import input_signature
+    return text, {'inputs_signature':input_signature(store), 'snapshot': p['snapshot']['id'], 'policy_hash': digest(payload['policy']), 'facts': facts}
 
 
 def verify_overview(answer, facts, *, allow_policy_fit=True):

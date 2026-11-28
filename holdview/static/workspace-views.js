@@ -119,6 +119,7 @@ export function workspaceViews({
       ["chart", "Chart & indicators"],
       ["lots", "Lots & tax"],
       ["journal", "Journal"],
+      ["files", "Files"],
     ]
       .map(
         ([k, v]) =>

@@ -11,7 +11,7 @@ def test_review_labels_citation_spacing_and_library_routes(browser_page, app):
     store=app['store'];page=browser_page
     store.write('reviews/facts-synthetic.md','# Saved facts')
     store.write('reviews/review-NVDA-polish.md',markdown_record({'kind':'review','ticker':'NVDA','created':now(),'evidence':'reviews/facts-synthetic.md','agents':[{'role':role,'agent':'codex','model':'synthetic-model'} for role in ['bull','bear','risk']]},'## Decision summary\n\nA saved quote.[^snapshot]\n\n## Independent agent passes\n\n### Bull\n\nA position.'))
-    page.goto(app['url']+'/#view=research&tab=reviews')
+    page.goto(app['url']+'/#view=research&tab=reviews');page.reload()
     rows=page.locator('#mainContent')
     expect(rows).to_contain_text('codex · synthetic-model')
     expect(rows).not_to_contain_text('Agent not recorded')
@@ -45,7 +45,7 @@ def test_home_actions_stay_visible_and_stepper_keeps_portfolio_filter(browser_pa
     page.set_viewport_size({'width':1440,'height':900})
     expect(page.get_by_role('region',name='Weekly session')).to_be_visible()
     refresh=page.get_by_role('button',name='Refresh all',exact=True)
-    assert refresh.bounding_box()['y']<600
+    expect(refresh).to_be_in_viewport()
     snapshot=page.get_by_role('heading',name='Portfolio snapshot',exact=True)
     assert refresh.bounding_box()['y']<snapshot.bounding_box()['y']
     expect(page.locator('.wf-strip')).to_have_count(0)
@@ -76,6 +76,11 @@ def test_home_actions_stay_visible_and_stepper_keeps_portfolio_filter(browser_pa
     assert page.locator('#appShell').get_attribute('class')==before
     page.locator('.ProseMirror').press('ControlOrMeta+s')
     expect(page.locator('#modal')).not_to_be_visible()
+    page.locator('body').press('f')
+    expect(page.get_by_role('button',name='Exit focus',exact=True)).to_be_visible()
+    page.get_by_role('navigation',name='Main views').get_by_role('button',name=re.compile('^Home')).click()
+    page.locator('body').press('f')
+    assert page.locator('#appShell').get_attribute('class')==before
 
 
 def test_caught_up_is_session_scoped_and_does_not_hide_pending_evidence(browser_page, app):
@@ -119,3 +124,70 @@ def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, 
     card.get_by_role('button',name='Looks good',exact=True).click()
     expect(card).to_have_count(0)
     assert store.path('briefs/NVDA.md').read_bytes()==updated
+
+
+def test_role_sidebar_older_files_folders_and_explainable_freshness(browser_page,app):
+    from datetime import timedelta
+    from holdview.store import markdown_record,now
+    store=app['store'];page=browser_page
+    old=(store.today()-timedelta(days=120)).isoformat()
+    store.write('reviews/review-NVDA-older.md',markdown_record({'kind':'review','ticker':'NVDA','created':old},'Original older review.'))
+    store.write('reviews/review-NVDA-latest.md',markdown_record({'kind':'review','ticker':'NVDA','created':now()},'Latest saved review.'))
+    store.write('briefs/TEST.md',markdown_record({'kind':'brief','ticker':'TEST','created':old},'# TEST\n\nResearch before buying.'))
+    page.reload()
+    tree=page.locator('#fileTree')
+    expect(tree.get_by_role('region',name='Companies',exact=True)).to_be_visible()
+    expect(tree.get_by_role('region',name='Research & Notes',exact=True)).to_be_visible()
+    expect(tree.get_by_role('region',name='Policy & Setup',exact=True)).to_be_visible()
+    expect(tree.get_by_role('button',name='Open TEST workspace',exact=True)).to_be_visible()
+    expect(page.get_by_role('button',name='Investment policy',exact=True)).to_have_count(1)
+    expect(tree.locator('[data-file="reviews/review-NVDA-older.md"]')).not_to_be_visible()
+    page.get_by_role('button',name=re.compile('Show older')).click()
+    expect(tree.locator('[data-file="reviews/review-NVDA-older.md"]')).to_be_visible()
+    title=tree.locator('[data-file="reviews/review-NVDA-older.md"]').get_attribute('title')
+    assert title=='reviews/review-NVDA-older.md'
+    page.get_by_role('button',name='Open TEST workspace',exact=True).click()
+    page.get_by_role('button',name='Files',exact=True).click()
+    badge=page.locator('#tickerContent').get_by_role('button',name='Explain Review due',exact=True)
+    expect(badge).to_have_attribute('title',re.compile(old))
+    badge.click()
+    expect(page.get_by_role('dialog')).to_contain_text(old)
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.locator('#tickerContent [data-file="briefs/TEST.md"]').click()
+    expect(page.get_by_role('complementary',name='Document freshness')).to_contain_text(old)
+    page.get_by_role('button',name='Folders',exact=True).click()
+    page.reload()
+    expect(page.get_by_role('button',name='Folders',exact=True)).to_have_attribute('aria-pressed','true')
+    expect(tree.locator('summary').filter(has_text='snapshots')).to_be_visible()
+    page.get_by_role('button',name='By role',exact=True).click()
+
+
+def test_pdf_details_assign_a_company_without_changing_original(browser_page,app):
+    page=browser_page;store=app['store'];report=store.rows('research/index.csv')[0]
+    original=store.path(report['path']).read_bytes()
+    page.goto(app['url']+'/#view=research&tab=sources');page.reload()
+    row=page.locator('.research-pdf-row').filter(has_text=report['name'])
+    row.get_by_role('button',name='Details',exact=True).click()
+    form=page.locator('#reportDetails')
+    form.locator('[name=tickers]').fill('ORCL')
+    form.locator('[name=report_date]').fill('2026-11-21')
+    form.get_by_text('Publisher and report series',exact=False).click()
+    form.locator('[name=provider]').fill('CFRA')
+    form.locator('[name=report_type]').fill('Stock Report')
+    form.locator('[name=confirmed]').check()
+    form.get_by_role('button',name='Save report details',exact=True).click()
+    expect(form).not_to_be_visible()
+    tree=page.locator('#fileTree')
+    tree.get_by_role('button',name='Open ORCL workspace',exact=True).click()
+    page.get_by_role('button',name='Files',exact=True).click()
+    expect(page.locator('#tickerContent')).to_contain_text(report['name'])
+    page.reload()
+    expect(page).to_have_url(re.compile('ticker=ORCL&tab=files'))
+    assert store.path(report['path']).read_bytes()==original
+
+
+def test_policy_settings_entry_keeps_the_watch_folder_controls_accessible(browser_page):
+    page=browser_page
+    page.get_by_role('button',name='Settings',exact=True).click()
+    expect(page.get_by_label('Watched folder',exact=True)).to_be_visible()
+    expect(page.get_by_role('button',name='Edit workspace settings',exact=True)).to_be_visible()

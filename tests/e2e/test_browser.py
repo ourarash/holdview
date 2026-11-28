@@ -128,7 +128,7 @@ def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures
     page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=review')
     page.reload()
     visual = page.get_by_role('region', name='Research diagrams', exact=True)
-    expect(page.locator('#fileTree')).to_contain_text('NVDA · Merrill Stock Story · prepared source note')
+    expect(page.locator('#fileTree')).to_contain_text('NVDA · Merrill Stock Story · Nov 28')
     expect(visual.get_by_role('button', name='Post-review source')).to_be_visible()
     visual.get_by_role('button', name='Post-review source').click()
     expect(page.locator('#modal')).to_contain_text('not used by this review’s agents')

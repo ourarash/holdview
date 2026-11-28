@@ -1,6 +1,6 @@
 # Holdview — UI/UX Polish Wave & Role-Based File Explorer Plan
 
-Nov 28, 2026 · Follow-up to [feedback.md](feedback.md) after the live walkthrough of `http://localhost:8788` (126 backend/HTTP tests and 47 Chromium E2E tests passing, 0 console/HTTP errors). Interactive visual reference: [mock-ui-polish.html](mock-ui-polish.html).
+Nov 28, 2026 · Follow-up to [feedback.md](feedback.md) after the live walkthrough of `http://localhost:8788` (original baseline: 126 backend/HTTP tests and 47 Chromium E2E tests; completed pass: 147 backend/HTTP and 58 Chromium tests). Interactive visual reference: [mock-ui-polish.html](mock-ui-polish.html).
 
 Goal: bring Holdview's everyday feel up to **Proseview's** standard—calm, book-like, keyboard-friendly, and immediately scannable—while fixing the file explorer's structure and calmly flagging outdated/superseded files.
 
@@ -34,7 +34,7 @@ Proseview's Overview feels serene because it has 3 clear blocks (*Progress*, *Pi
 - **Merge `This session` (`Refresh all` / `Review all flagged`) into the `Session queue` card header.**
 - **Fold `Downloads inbox` and `Account coverage` into a quiet status bar on `Portfolio snapshot`** (expanding cleanly only when new files wait in Downloads or an account is stale).
 - **Remove the 4 redundant quick tiles on Home**—they duplicate `+ Start` and the top nav directly above them.
-- **Target Home flow (4 blocks max):** `Before you decide` *(only when open)* → `Portfolio snapshot` → `Session queue` → collapsed `Recent runs`.
+- **Target Home flow (4 blocks max):** `Before you decide` *(only with pending requests)* → `Session queue` → `Portfolio snapshot` → collapsed `Recent runs`.
 
 ### 2. Proseview `<` / `>` Holding Stepper & Reading Shortcuts
 - Add **`‹` / `›` Prev / Next holding arrows** in the Ticker Workspace header (stepping through the active session queue or current Portfolio filter, just like Proseview's scene stepper) so you can move through 3–5 holdings without bouncing back to `Home`.
@@ -72,7 +72,7 @@ Provide a compact view switcher at the top of the `Files` sidebar: **`By role`**
 
 In **`By role`** mode, always render **4 fixed sections in predictable order**:
 
-1. **Holdings** *(Proseview `manuscript/` equivalent — your active subjects)*
+1. **Companies** *(includes research-only tickers; Proseview `manuscript/` equivalent — your active subjects)*
    - One collapsible folder per ticker that has documents (active session holdings sorted first, then alphabetical):
      - `ORCL`
        - `Brief` *(if present)*
@@ -103,15 +103,15 @@ Keep immutable disk filenames unchanged so links and citations never break, but 
 
 ### Calm Staleness & Outdated-File Indicators (Deterministic Rules, Zero Guessing)
 
-Compute each file's freshness state deterministically on the backend (returning `freshness: "current" | "aging" | "stale" | "superseded"` + a short plain-English `freshness_reason` string):
+Compute each file's freshness state deterministically on the backend (returning `freshness: "current" | "unknown" | "aging" | "stale" | "changed" | "new_evidence" | "superseded"` + a short plain-English `freshness_reason` string):
 
 | File role | Marked `superseded` | Marked `stale` / `aging` |
 | --- | --- | --- |
-| **Holding Review** | A newer saved review exists for the same ticker | Built on an older snapshot than current, OR a newer SEC filing / attached PDF arrived after the review date, OR age > `max_review_days` (default 90d) |
-| **Portfolio Overview** | A newer overview exists | Snapshot differs from current snapshot |
+| **Holding Review** | A newer review with the same purpose exists, or an explicit targeted update replaces it | Changed relevant broker/policy inputs; age > `max_review_days`. Newer published reports/filings/captures are a separate `new_evidence` flag, preserving retained pass dates. |
+| **Portfolio Overview** | A newer overview exists | Relevant saved input signatures differ; snapshot ID changes alone do not count |
 | **Holding Brief** | — | Older than `max_review_days` (90d), OR a newer SEC 10-Q/10-K/8-K or newer PDF for that ticker arrived after the brief's last update |
-| **Research PDF / Web Capture** | A newer report from the same publisher/source exists for the same ticker (when dates are recorded) | Report date > 180d (`aging`) or > 365d (`stale`); if report date is unknown, show `Date unknown` quietly (never guess age from upload date!) |
-| **Digest** | A newer session digest exists | Age > 30d (collapsed under `Older`) |
+| **Research PDF / Web Capture** | A newer report from the same known ticker/publisher/report series exists (or a newer capture of the same source/kind) | Report date > 180d (`aging`) or > 365d (`stale`); if report date is unknown, show `Date unknown` quietly (never guess age from upload date!) |
+| **Digest** | A newer digest of the same source set exists | Age > 30d (collapsed under `Older`) |
 
 **Calm UI treatment (never loud red alarms):**
 - **In the sidebar & list badges:**
@@ -134,12 +134,24 @@ Compute each file's freshness state deterministically on the backend (returning 
 
 - Brief Change Card: exact original restoration, later-edit/hash guards, preserved agent revisions, explicit acceptance, and a separate proposal on concurrent edits. Verified by 140 backend/HTTP and 55 Chromium tests.
 
+- Role-based files and freshness: Companies / Research & Notes / Policy & Setup,
+  persistent Folders mode, original context-menu actions, older-version folds,
+  holding Files tables, and optional explicit PDF details. Freshness compares
+  Decimal-normalized relevant inputs, publication dates, and exact capture
+  instants; legacy retained passes keep their original provenance. Unknown report
+  dates stay unknown, and different publishers/report series do not supersede
+  each other. Displays have quiet summaries with exact dated explanations on
+  hover/click and direct update/latest-version actions. All originals/citation
+  paths remain unchanged. Verified by 147 backend/HTTP and 58 Chromium tests.
+  Live Chrome inspection confirmed session actions above the fold, no file-table
+  overflow, and no JS console errors. Settings still opens watched-folder controls.
+
 ## Verification Checklist
 - [x] `Research → Reviews` shows actual reviewer agents/models (not `"Agent not recorded"`).
 - [x] `Saved facts` links in review prose have a leading space; Journal/Research sub-tabs sync with the URL hash.
 - [x] Home uses four anchors with session actions before balances, two compact evidence rows, preserved overview/What changed, and a session-scoped caught-up state. Pending evidence and new triggers remain visible.
 - [x] Ticker Workspace has a filter/session holding stepper surviving reload, guarded E/F shortcuts, centered long-form reading and quiet routine badges.
 - [x] Brief updates show a diff, guarded Undo and Looks good/Dismiss card surviving reload. Concurrent edits save an independent proposal; Undo preserves both versions.
-- [ ] Sidebar defaults to fixed 3+1 **By role** hierarchy (`Holdings` grouped by ticker → `Research & Notes` → `Policy & Setup`, plus `Folders` toggle and footer drawers); raw `chats/` no longer clutter the file tree; filenames render as clean human titles.
-- [ ] Backend computes deterministic `freshness` (`current` / `aging` / `stale` / `superseded`) + `freshness_reason` without guessing unknown PDF report dates; superseded reviews/overviews auto-fold under `▸ Older (n)`; stale files show a calm muted tag in the sidebar, hovering any outdated/older/unknown badge explains why with exact dates, and opening an outdated file shows a 1-click refresh/latest-version notice.
-- [ ] All unit/HTTP (`pytest -q`) and Chromium browser E2E tests (`pytest -m e2e_browser`) pass.
+- [x] Sidebar defaults to fixed 3+1 **By role** hierarchy (`Companies` grouped by recorded ticker → `Research & Notes` → `Policy & Setup`, plus `Folders` toggle and footer drawers); raw `chats/` no longer clutter the file tree; filenames render as clean human titles.
+- [x] Backend computes deterministic `freshness` (`current` / `unknown` / `aging` / `stale` / `changed` / `new_evidence` / `superseded`) + `freshness_reason` without guessing unknown PDF report dates; superseded reviews/overviews auto-fold under `▸ Older (n)`; stale files show a calm muted tag in the sidebar, hovering any outdated/older/unknown badge explains why with exact dates, and opening an outdated file shows a 1-click refresh/latest-version notice.
+- [x] All unit/HTTP (`pytest -q`) and Chromium browser E2E tests (`pytest -m e2e_browser`) pass.

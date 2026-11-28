@@ -1,3 +1,5 @@
+import { holdingFiles } from "./holding-files.js";
+import { freshnessNotice } from "./file-freshness.js";
 import { briefChangeCard } from "./brief-change-ui.js";
 import { setupReadingControls } from "./reading-controls.js";
 import { setupEvidenceSources } from "./evidence-source-ui.js";
@@ -401,7 +403,7 @@ async function loadTickerTab() {
         r.ticker === state.ticker &&
         (!state.reviewPath || r.path === state.reviewPath),
     );
-    target.innerHTML = reviewView({
+    target.innerHTML = freshnessNotice(state.data.files.find(f=>f.path===review?.path),{esc,button}) + reviewView({
       review,
       sources: state.data.web_sources,
       evidence: evidencePanel({data:state.data, esc, button, money, ticker:state.ticker}),
@@ -423,9 +425,11 @@ async function loadTickerTab() {
       const pending=state.data.brief_changes?.find(c=>c.path===f.path);
       const change=pending ? await api('/api/brief/change?id='+encodeURIComponent(pending.id)) : null;
       if (state.tab !== "brief" || f.path !== `briefs/${state.ticker}.md`) return;
-      target.innerHTML = `<div class="card">${briefChangeCard(change,{esc,button})}<div class="button-row">${button('Focus view','focus')}${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}</div><div class="markdown reading-sheet">${markdown(data.content)}</div></div>`;
+      target.innerHTML = `<div class="card">${freshnessNotice(f,{esc,button})}${briefChangeCard(change,{esc,button})}<div class="button-row">${button(reading.focusLabel(),'focus')}${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}</div><div class="markdown reading-sheet">${markdown(data.content)}</div></div>`;
     } else
       target.innerHTML = `<div class="card"><h2>Your ${esc(state.ticker)} research note</h2><p>A brief is a saved explanation of the business: what it does, recent results, reasons you might own it, the main risks, and what would make you reconsider.</p><p><strong>What happens next:</strong> choose sources and an AI agent in the next window. Click <b>Start brief</b> there to have the agent research ${esc(state.ticker)} and save a source-linked note in this tab. You can edit the note and update it as new information arrives.</p><p class="help">A holding review uses Bull, Bear and Risk agents to help with a decision today. A brief uses one agent to keep the research in one place.</p>${button("Choose sources & create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>`;
+  } else if (state.tab === "files") {
+    target.innerHTML=holdingFiles({files:state.data.files,ticker:state.ticker,esc,button});
   } else if (state.tab === "lots") {
     const h = state.data.portfolio.holdings.find(
       (h) => h.ticker === state.ticker,
@@ -954,7 +958,7 @@ async function openFile(path) {
   router.write({ view: "file", path });
   $(".main-area").scrollTop = 0;
   $("#mainContent").innerHTML =
-    `<div class="card document-reading"><div class="card-header"><h2>${esc(path)}</h2>${button("Focus view", "focus")}${data.editable ? button("Edit", "edit", `data-path="${esc(path)}"`) : ""}</div>${path.endsWith(".md") ? `<div class="markdown reading-sheet">${markdown(data.content)}</div>` : `<pre style="overflow:auto">${esc(data.content)}</pre>`}<details class="metadata"><summary>Content fingerprint</summary>${data.hash}</details></div>`;
+    freshnessNotice(state.data.files.find(f=>f.path===path),{esc,button})+`<div class="card document-reading"><div class="card-header"><h2 title="${esc(path)}">${esc(state.data.files.find(f=>f.path===path)?.title || path)}</h2>${button(reading.focusLabel(), "focus")}${data.editable ? button("Edit", "edit", `data-path="${esc(path)}"`) : ""}</div>${path.endsWith(".md") ? `<div class="markdown reading-sheet">${markdown(data.content)}</div>` : `<pre style="overflow:auto">${esc(data.content)}</pre>`}<details class="metadata"><summary>Content fingerprint</summary>${data.hash}</details></div>`;
 }
 async function editFile(path) {
   const data = await api("/api/file?path=" + encodeURIComponent(path));
@@ -1028,7 +1032,7 @@ async function openPdf(path, page = 1, citation = null) {
   state.pdfPages = result.pages;
   state.page = Math.max(1, Math.min(state.pdf.numPages, state.page));
   $("#mainContent").innerHTML =
-    `<div class="card-header" style="margin-bottom:14px"><div><div class="button-row">${button("← Back", "pdf-back")}<strong>${esc(doc.name)}</strong><span class="badge badge-neutral">${doc.pages} pages · original document</span></div><div class="button-row" style="margin-top:12px">${button("Focus view", "focus")}${button("+ Add page to agent", "pdf-attach-page")}${button("+ Add whole PDF", "pdf-attach-doc")}<a class="pill-btn" href="/api/file?path=${encodeURIComponent(path)}" target="_blank" rel="noopener">Open separately ↗</a></div></div></div><div class="pdf-toolbar">${button("‹ Prev", "pdf-prev")}<label>Page <input class="pdf-page-input" id="pdfPageInput" type="number" min="1" max="${doc.pages}" value="${state.page}" aria-label="PDF page"></label><span>/ ${doc.pages}</span>${button("Next ›", "pdf-next")}<span id="printedPageLabel" class="help"></span><div class="button-row pdf-tools-end"><input id="pdfSearch" placeholder="Find in whole PDF…" aria-label="Find in whole PDF"><select id="pdfZoom" aria-label="PDF zoom"><option value="fit">Fit width</option>${[75, 100, 125, 150, 200].map((x) => `<option value="${x}">${x}%</option>`).join("")}</select></div></div><div id="pdfSearchResults" class="pdf-search-results" hidden></div><aside id="pdfCitationNotice" class="pdf-citation-notice" aria-label="Citation annotation" hidden></aside><div id="pdfStage" class="pdf-stage"><div id="pdfSheet" class="pdf-sheet"><canvas id="pdfCanvas"></canvas><div id="pdfQuoteOverlay" class="pdf-quote-overlay" aria-hidden="true"></div><div id="pdfTextLayer" class="textLayer"></div></div></div><div id="pdfSelection" class="selection-bar" hidden></div>`;
+    freshnessNotice(state.data.files.find(f=>f.path===path),{esc,button})+`<div class="card-header" style="margin-bottom:14px"><div><div class="button-row">${button("← Back", "pdf-back")}<strong>${esc(doc.name)}</strong><span class="badge badge-neutral">${doc.pages} pages · original document</span></div><div class="button-row" style="margin-top:12px">${button(reading.focusLabel(), "focus")}${button("+ Add page to agent", "pdf-attach-page")}${button("+ Add whole PDF", "pdf-attach-doc")}<a class="pill-btn" href="/api/file?path=${encodeURIComponent(path)}" target="_blank" rel="noopener">Open separately ↗</a></div></div></div><div class="pdf-toolbar">${button("‹ Prev", "pdf-prev")}<label>Page <input class="pdf-page-input" id="pdfPageInput" type="number" min="1" max="${doc.pages}" value="${state.page}" aria-label="PDF page"></label><span>/ ${doc.pages}</span>${button("Next ›", "pdf-next")}<span id="printedPageLabel" class="help"></span><div class="button-row pdf-tools-end"><input id="pdfSearch" placeholder="Find in whole PDF…" aria-label="Find in whole PDF"><select id="pdfZoom" aria-label="PDF zoom"><option value="fit">Fit width</option>${[75, 100, 125, 150, 200].map((x) => `<option value="${x}">${x}%</option>`).join("")}</select></div></div><div id="pdfSearchResults" class="pdf-search-results" hidden></div><aside id="pdfCitationNotice" class="pdf-citation-notice" aria-label="Citation annotation" hidden></aside><div id="pdfStage" class="pdf-stage"><div id="pdfSheet" class="pdf-sheet"><canvas id="pdfCanvas"></canvas><div id="pdfQuoteOverlay" class="pdf-quote-overlay" aria-hidden="true"></div><div id="pdfTextLayer" class="textLayer"></div></div></div><div id="pdfSelection" class="selection-bar" hidden></div>`;
   $("#pdfPageInput").onchange = () =>
     changePdfPage(Number($("#pdfPageInput").value));
   $("#pdfZoom").onchange = () => {
@@ -1295,6 +1299,7 @@ document.addEventListener("click", async (e) => {
       $("#modal").close();
       return;
     }
+    if (t.dataset.settingsPanel) return inboxUI.action("inbox-settings",t);
     if (t.dataset.file) {
       $("#modal").close();
       return await openFile(t.dataset.file);
@@ -1351,7 +1356,9 @@ document.addEventListener("click", async (e) => {
       $("#modal").open
     )
       $("#modal").close();
-    if (a === 'brief-undo' || a === 'brief-accept') {
+    if (a === 'research-sources') return navigate('research','','sources');
+    if (a === 'report-details') { filesUI.reportDetails(state.data.files.find(f=>f.path===t.dataset.path)); return; }
+    if (a === 'brief-undo'  || a === 'brief-accept') {
       await api('/api/brief/change/resolve',{id:t.dataset.id,hash:t.dataset.hash,action:a==='brief-undo'?'undo':'accept'});
       await refresh(); toast(a==='brief-undo'?'Previous brief restored; updated version preserved':'Update acknowledged'); return;
     }

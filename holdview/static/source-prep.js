@@ -1,11 +1,12 @@
+import {freshnessBadge} from "./file-freshness.js";
 const readerUrl = (source) =>
   "/api/research/reader?path=" + encodeURIComponent(source.reader);
 const captureDate = (source) =>
   source.captured?.slice(0, 10) || "date unavailable";
 
-export function sourceLibrary({ sources, esc }) {
+export function sourceLibrary({ sources, esc, files=[] }) {
   if (!sources?.length) return "";
-  return `<section class="card"><h2>Saved web research</h2><p class="help">Dated captures prepared before a review. Each section keeps its own data date.</p>${sources.map((source) => `<article class="saved-web-source"><div><strong>${esc(source.name)}</strong><small>Captured ${esc(captureDate(source))} · ${esc(source.ticker)}</small></div>${source.available ? `<a class="pill-btn" href="${readerUrl(source)}" target="_blank" rel="noopener">Read source summary</a>` : '<span class="badge badge-warn">Capture files unavailable</span>'}</article>`).join("")}</section>`;
+  return `<section class="card"><h2>Saved web research</h2><p class="help">Dated captures prepared before a review. Each section keeps its own data date.</p>${sources.map((source) => `<article class="saved-web-source"><div><strong>${esc(source.name)}</strong><small>Captured ${esc(captureDate(source))} · ${esc(source.ticker)}</small></div>${freshnessBadge(files.find(f=>f.path===source.context),esc)}${source.available ? `<a class="pill-btn" href="${readerUrl(source)}" target="_blank" rel="noopener">Read source summary</a>` : '<span class="badge badge-warn">Capture files unavailable</span>'}</article>`).join("")}</section>`;
 }
 
 export function sourcePreparation({ sources, ticker, esc, workflow = "review" }) {
