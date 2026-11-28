@@ -48,7 +48,7 @@ export function reviewerInfo({ record, role, esc, button }) {
   const agentName =
     agent === "Not recorded" ? agent : agent[0].toUpperCase() + agent.slice(1);
   return `<details class="reviewer-info" data-info-key="${esc(role)}"><summary>Agent details</summary>
-    <dl><dt>Agent</dt><dd>${esc(agentName)}</dd><dt>Model</dt><dd>${esc(model)}</dd><dt>Reasoning</dt><dd>${esc(call ? call.effort || "CLI default · level not recorded" : "Not recorded")}</dd><dt>Web research</dt><dd>${call ? (call.web ? "Allowed" : "Disabled") : "Setting not recorded"}</dd></dl>
+    <dl><dt>Agent</dt><dd>${esc(agentName)}</dd><dt>Model</dt><dd>${esc(model)}</dd><dt>Reasoning</dt><dd>${esc(call ? call.effort || "CLI default · level not recorded" : "Not recorded")}</dd><dt>Web research</dt><dd>${call?.web_used === true ? "Used" : call ? (call.web ? "Allowed · use not recorded" : "Disabled") : "Setting not recorded"}</dd></dl>
     <p class="reviewer-purpose">${esc(purposes[role] || "Answer the requested research question.")}</p>
     ${record.focus ? `<details data-info-key="${esc(role)}-focus"><summary>Your research focus</summary><p>${esc(record.focus)}</p></details>` : ""}
     <details data-info-key="${esc(role)}-task"><summary>Task prompt</summary>${call?.task ? `<pre>${esc(call.task)}</pre>` : "<p>The exact task prompt was not saved for this older run.</p>"}</details>

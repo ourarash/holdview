@@ -138,7 +138,9 @@ class Jobs:
         job = {"id": ident, "kind": kind, "ticker": ticker, "agent": agent, "status": "queued", "created": now(),
                "text": "", "progress": [], "drafts": {}, "error": "", "path": "", "provenance": {**provenance, "evidence": frozen_path}, "models": []}
         if kind == 'review':
-            job.update(agent_calls={}, agent_instructions=INSTRUCTIONS, focus=str(data.get('question') or ''))
+            job.update(agent_calls={}, agent_instructions=INSTRUCTIONS, focus=str(data.get('question') or ''),
+                web_research={'allowed': bool(data.get('web', False)),
+                    'used': None if data.get('web') else False, 'observed_roles': []})
         job['policy_unknown'] = not json.loads(context)['policy_status']['policy_known']
         with self.lock:
             self.jobs[ident] = job
@@ -158,6 +160,7 @@ class Jobs:
                     'agent': '', 'text': record['body'], 'drafts': {}, 'progress': [], 'error': '',
                     'models': record.get('agents', []), 'agent_calls': record.get('agent_calls', {}),
                     'agent_instructions': record.get('agent_instructions', ''), 'focus': record.get('focus', ''),
+                    'web_research': record.get('web_research'),
                     'provenance': {key: record.get(key) for key in ('snapshot', 'attachments', 'evidence')}}
         raise ValueError("Job is no longer active. Saved results remain in the workspace.")
 
@@ -179,12 +182,17 @@ class Jobs:
             with self.lock:
                 job['agent_calls'][role] = {'agent': provider, 'requested_model': requested_model,
                     'effort': requested_effort, 'web': bool(data.get('web', False)),
+                    'web_used': None if data.get('web') else False,
                     'task': prompt.partition('\n\n# TASK\n')[2]}
         def on_event(event):
             with self.lock:
                 if event.get("type") == "response.delta":
                     job["drafts"][role] = job["drafts"].get(role, "") + str(event.get("text", ""))
                 elif event.get("type") in {"activity.updated", "progress.delta"}:
+                    if job['kind'] == 'review' and event.get('type') == 'activity.updated' and event.get('activity', {}).get('kind') in {'webSearch', 'webFetch'}:
+                        job['web_research']['used'] = True
+                        job['agent_calls'][role]['web_used'] = True
+                        job['web_research']['observed_roles'] = sorted(set(job['web_research']['observed_roles']) | {role})
                     message = str(event.get("text") or event.get("activity", {}).get("kind", "Working"))
                     job["progress"] = (job["progress"] + [role + ": " + message])[-20:]
         result = self.runner.run(provider, prompt, model=requested_model,
@@ -337,7 +345,7 @@ class Jobs:
             meta = {"kind": kind, "ticker": ticker, "created": now(), **job["provenance"], "agents": job["models"], "sources_status": "attached; agent checking is not a guarantee", "proposal": job.get("proposal")}
             if kind == 'review':
                 meta['focus'] = str(data.get('question') or '')
-                meta.update(agent_calls=job['agent_calls'], agent_instructions=job['agent_instructions'])
+                meta.update(agent_calls=job['agent_calls'], agent_instructions=job['agent_instructions'], web_research=job['web_research'])
             if kind == 'overview':
                 meta['ranked'] = job['ranked']
             if job['policy_unknown']:

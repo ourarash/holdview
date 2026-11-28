@@ -878,6 +878,42 @@ def test_review_is_scannable_without_losing_evidence_or_reviewer_detail(browser_
     assert next(r for r in store.records('reviews') if r['path']==path)['body']==body
 
 
+@pytest.mark.parametrize('web,status',[
+    ({'allowed':True,'used':True},'Web research used'),
+    ({'allowed':False,'used':False},'Web research off'),
+    ({'allowed':True,'used':None},'Web allowed · use not recorded'),
+    (None,'Web research not recorded'),
+])
+def test_review_basis_shows_documents_saved_context_and_honest_web_status(browser_page,app,web,status):
+    from holdview.store import markdown_record,now
+    store=app['store'];page=browser_page
+    source=store.rows('research/index.csv')[0]
+    evidence='reviews/evidence-basis.md'
+    store.write(evidence,'# Saved portfolio facts\n\nSynthetic evidence for this review.')
+    meta={'kind':'review','ticker':'NVDA','created':now(),'snapshot':store.snapshot()['id'],'evidence':evidence,
+          'attachments':[{**source,'page':1},{**source,'page':2}]}
+    if web is not None:meta['web_research']=web
+    body='## Decision summary\n\n[Inference] Consider the evidence before deciding. [Public filing](https://example.com/filing#first) and [Another section](https://example.com/filing#second).'
+    store.write('reviews/review-NVDA-basis.md',markdown_record(meta,body))
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    page.reload()
+    basis=page.get_by_role('region',name='Review basis',exact=True)
+    expect(basis).to_be_visible()
+    expect(basis).to_contain_text('1 attached document')
+    expect(basis).to_contain_text('Saved portfolio context')
+    expect(basis.locator('.review-web-status')).to_have_text(status)
+    assert basis.bounding_box()['y'] < page.locator('.review-takeaway').bounding_box()['y']
+    expect(basis.get_by_role('link',name='Public filing',exact=True)).to_be_hidden()
+    basis.get_by_text('View sources',exact=True).click()
+    expect(basis).to_contain_text('Pages 1, 2')
+    expect(basis.get_by_role('heading',name='Web sources cited (1)',exact=True)).to_be_visible()
+    expect(basis.get_by_role('link',name='Public filing',exact=True)).to_have_attribute('href','https://example.com/filing')
+    page.set_viewport_size({'width':390,'height':844})
+    assert basis.evaluate('(el) => el.scrollWidth <= el.clientWidth')
+    basis.get_by_role('button',name='Open saved portfolio context',exact=True).click()
+    expect(page.locator('#mainContent')).to_contain_text('Synthetic evidence for this review')
+
+
 def test_review_pdf_citation_opens_named_source_at_the_cited_page(browser_page,app):
     import io
     from pypdf import PdfWriter

@@ -1,4 +1,5 @@
 import { reviewerInfo, reviewerIdentity } from "./reviewer-info.js";
+import { reviewBasis } from "./review-basis.js";
 
 // Present saved review text without changing the agent's conclusions or citations.
 export function reviewView({ review, ticker, markdown, esc, button }) {
@@ -8,6 +9,7 @@ export function reviewView({ review, ticker, markdown, esc, button }) {
 
   const documentBody = document.createElement("div");
   documentBody.innerHTML = markdown(review.body);
+  const basis = reviewBasis({ review, content: documentBody, esc, button });
   // These references in older reviews point to a heading in the separate fact pack.
   if (review.evidence)
     for (const link of documentBody.querySelectorAll(
@@ -120,6 +122,7 @@ export function reviewView({ review, ticker, markdown, esc, button }) {
     })
     .join("");
   return `<section class="card review-view">${heading}
+    ${basis}
     ${policyNote ? '<aside class="review-policy-note">Your investing goals aren’t set yet. This review can assess the investment, but can’t judge how it fits your plans.</aside>' : ""}
     <section class="review-takeaway" aria-label="Review takeaway"><h3>Takeaway</h3><div class="markdown">${takeaway?.outerHTML || "<p>No takeaway was provided. Read the full report below.</p>"}</div></section>
     ${roleCards ? `<section aria-label="Three perspectives"><h3 class="review-section-label">Three perspectives</h3><div class="review-perspectives">${roleCards}</div></section>` : ""}

@@ -1,5 +1,6 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
+import pytest
 
 from holdview.workflows import Jobs
 
@@ -65,6 +66,28 @@ def test_group_is_bounded_and_preserves_conversation(demo):
     assert len(runner.prompts)==3
     assert 'Unique response' in runner.prompts[1]
     jobs.close()
+
+
+@pytest.mark.parametrize('allowed,report_activity,expected',[(False,False,False),(True,False,None),(True,True,True)])
+def test_review_distinguishes_web_permission_from_observed_use_and_persists_it(demo,allowed,report_activity,expected):
+    class WebRunner(RecordingRunner):
+        def run(self,agent,prompt,**kwargs):
+            if report_activity:
+                kwargs['on_event']({'type':'activity.updated','activity':{'kind':'webSearch','status':'completed'}})
+            return super().run(agent,prompt,**kwargs)
+    jobs=Jobs(demo,WebRunner())
+    result=wait(jobs,jobs.submit('review',{'ticker':'NVDA','agent':'codex','web':allowed})['id'])
+    assert result['status']=='completed',result['error']
+    assert result['web_research']['allowed'] is allowed
+    assert result['web_research']['used'] is expected
+    assert set(result['web_research']['observed_roles'])==({'bull','bear','risk','synthesis'} if report_activity else set())
+    assert all(call['web_used'] is expected for call in result['agent_calls'].values())
+    saved=next(record for record in demo.records('reviews') if record['path']==result['path'])
+    assert saved['web_research']==result['web_research']
+    jobs.close()
+    restarted=Jobs(demo,RecordingRunner())
+    assert restarted.get(result['id'])['web_research']==result['web_research']
+    restarted.close()
 
 
 def test_group_profiles_recipients_and_saved_followup(demo):

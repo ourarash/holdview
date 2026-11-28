@@ -347,3 +347,17 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
 - Validation: 95 backend/HTTP and 29 Chromium tests passed. The real ORCL source
   link opened the original PDF at page 36; the completed run reopened after a
   server restart. No owner decision or trade was recorded.
+
+### Review source summary
+- [x] Show a compact Based on summary above the takeaway: unique attached
+  documents, saved portfolio context and web-research status. View sources lists
+  document dates/page ranges and deduplicated external pages cited in the review.
+- [x] Save observed web-tool use separately from permission to use the web.
+  Allowed without an observed event stays unknown; older runs remain unknown
+  unless supported by recorded evidence. Cited links do not establish tool use.
+- The ORCL run's web-use note was added from live activity observed during the
+  session, with that origin stated explicitly. Its original file was backed up
+  privately and its review text is unchanged. Exact searches were not retained.
+- Validation: 98 backend/HTTP and 33 Chromium tests passed, including all four
+  web-status cases and a mobile source list. The real ORCL review displays four
+  attached documents and web research used.
