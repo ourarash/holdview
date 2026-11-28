@@ -27,6 +27,15 @@ def test_native_merrill_pack_preview_and_confirm_without_mapping(browser_page,ap
     expect(page.locator('#tickerContent')).to_contain_text('CMA-Edge')
     expect(page.locator('#tickerContent')).to_contain_text('$8.00')
     expect(page.locator('#tickerContent')).to_contain_text('$4.34')
+    before=len(app['store'].rows('snapshots/index.csv'))
+    page.get_by_role('button',name='Home',exact=False).first.click()
+    page.locator('.snapshot-card [data-action=import]').click()
+    page.locator('#csvFile').set_input_files([source/name for name in ('holdings.csv','lots.csv','activity.csv','activity-overlap.csv','realized.csv')])
+    expect(page.get_by_role('heading',name='Already imported',exact=True)).to_be_visible()
+    expect(page.locator('#importPreview')).to_contain_text('Nothing will be added or counted twice')
+    expect(page.get_by_role('button',name='Confirm & import',exact=True)).to_have_count(0)
+    assert len(app['store'].rows('snapshots/index.csv'))==before
+
 
 
 @pytest.mark.parametrize('app',[False],indirect=True)

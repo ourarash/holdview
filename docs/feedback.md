@@ -290,3 +290,12 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   original bytes. PDFs requiring an actual password still stop the import.
 - Validation: 90 backend/HTTP tests passed; the preceding account-view change
   passed all 26 Chromium tests.
+
+### Import preview wording
+- A repeat-only selection now says Already imported and offers no import action;
+  it does not display an empty file table or imply that holdings will be added.
+- Identical source activity is labeled Possible duplicate activity and explicitly
+  distinguished from importing the same file twice. Unclassified holdings use
+  plain stock/fund-label wording with the category lookup action identified.
+- Validation: 90 backend/HTTP and 26 Chromium tests passed, including a repeat
+  native-pack preview that leaves snapshot count unchanged.
