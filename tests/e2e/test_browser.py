@@ -1318,3 +1318,32 @@ def test_guided_checklist_updates_when_download_arrives_and_copies_scoped_instru
     expect(prompt).not_to_contain_text('Get: positions')
     expect(prompt).to_contain_text('Get: lots')
     assert not app['api']('/api/state')['portfolio']['holdings'], 'A received file has not been imported yet'
+
+
+def test_brief_explains_the_result_and_remembers_its_own_choices(browser_page,app):
+    page=browser_page
+    page.goto(app['url']+'/#view=ticker&ticker=MSFT&tab=brief')
+    content=page.locator('#tickerContent')
+    expect(content).to_contain_text('A brief is a saved explanation of the business')
+    expect(content).to_contain_text('choose sources and an AI agent in the next window')
+    before=len(app['api']('/api/state')['jobs'])
+    content.get_by_role('button',name='Choose sources & create brief',exact=True).click()
+    expect(page.locator('#modal')).to_contain_text('One AI agent')
+    expect(page.locator('#modal')).to_contain_text('After you click Start brief')
+    assert len(app['api']('/api/state')['jobs'])==before
+    page.get_by_text('Customize',exact=True).click()
+    page.get_by_role('button',name='Choose brief model',exact=True).click()
+    panel=page.locator('#workflowModel')
+    panel.get_by_role('radio').filter(has_text='Test quick').click()
+    panel.get_by_role('button',name='low',exact=True).click()
+    page.get_by_role('button',name='Choose brief model',exact=True).click()
+    page.locator('#workflowForm [name=web]').uncheck()
+    expect(page.locator('#workflowDefaultsSummary')).to_contain_text('test-quick · low')
+    page.get_by_role('button',name='Start brief',exact=True).click()
+    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    page.goto(app['url']+'/#view=ticker&ticker=MSFT&tab=brief');page.reload()
+    expect(content.get_by_role('button',name='Edit brief',exact=True)).to_be_visible()
+    page.get_by_role('button',name='Update brief',exact=True).click()
+    expect(page.locator('#workflowDefaultsSummary')).to_contain_text('test-quick · low')
+    expect(page.locator('#workflowForm [name=web]')).not_to_be_checked()
+    assert app['api']('/api/state')['review_defaults']['web'] is False

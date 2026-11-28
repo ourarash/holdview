@@ -3,7 +3,7 @@ import { renderChatModelOptions } from "./proseview-model-picker.js";
 // The same provider-reported choices used by the chat and Group dock.
 export function mountModelPicker(
   root,
-  { api, agent, label = "workflow", model = "", effort = "" },
+  { api, agent, label = "workflow", model = "", effort = "", onChange = () => {} },
 ) {
   let provider = agent,
     selection = { model, effort },
@@ -34,10 +34,12 @@ export function mountModelPicker(
         selection.effort =
           catalog.models.find((m) => m.id === id)?.default_effort || "";
         paint();
+        onChange();
       },
       chooseEffort(id) {
         selection.effort = id;
         paint();
+        onChange();
       },
     });
   }
@@ -75,6 +77,7 @@ export function mountModelPicker(
       panel.hidden = true;
       button.setAttribute("aria-expanded", "false");
       paint();
+      onChange();
     },
   };
 }

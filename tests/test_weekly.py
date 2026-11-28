@@ -28,3 +28,21 @@ def test_bounded_weekly_reviews_finish_separately_and_remember_reviewers(demo):
     assert len([r for r in demo.records('reviews') if r['kind']=='review']) == 2
     assert WeeklyReviews(demo, jobs).list()[0]['status'] == 'completed'
     jobs.close()
+
+
+def test_brief_preferences_survive_restart_without_changing_review_defaults(demo):
+    from holdview.server import App
+    from test_workflows import wait
+    app=App(demo,RecordingRunner())
+    before=app.state()['review_defaults']
+    options={'kind':'brief','ticker':'MSFT','agent':'codex','model':'chosen-brief-model','effort':'high','web':False,'question':'Do not remember this question'}
+    job=app.post('/api/jobs',dict(options))
+    assert wait(app.jobs,job['id'])['status']=='completed'
+    expected={k:options[k] for k in ('agent','model','effort','web')}
+    assert app.state()['brief_defaults']==expected
+    assert app.state()['review_defaults']==before
+    app.jobs.close()
+    reopened=App(demo,RecordingRunner())
+    assert reopened.state()['brief_defaults']==expected
+    assert reopened.state()['review_defaults']==before
+    reopened.jobs.close()

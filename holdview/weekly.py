@@ -13,14 +13,24 @@ from .web_sources import saved_web_sources
 PREFERENCE_KEYS = {'agent', 'model', 'effort', 'roles', 'role_models', 'role_efforts', 'web'}
 
 
+def workflow_defaults(store, kind='review'):
+    if kind not in {'review', 'brief'}:
+        raise ValueError('this needs review or brief defaults')
+    path = store.path(('reviews' if kind == 'review' else 'briefs') + '/defaults.json')
+    fallback = {'agent':'codex', 'roles':{r:'codex' for r in ('bull','bear','risk')}, 'web':False} if kind == 'review' else {'web':True}
+    return json.loads(path.read_text()) if path.exists() else fallback
+
+
 def review_defaults(store):
-    path = store.path('reviews/defaults.json')
-    return json.loads(path.read_text()) if path.exists() else {'agent': 'codex', 'roles': {r: 'codex' for r in ('bull', 'bear', 'risk')}, 'web': False}
+    return workflow_defaults(store, 'review')
 
 
-def save_defaults(store, data):
-    values = {k: v for k, v in data.items() if k in PREFERENCE_KEYS}
-    store.write('reviews/defaults.json', json.dumps(values))
+def save_defaults(store, data, kind='review'):
+    if kind not in {'review', 'brief'}:
+        raise ValueError('this needs review or brief defaults')
+    keys = PREFERENCE_KEYS if kind == 'review' else {'agent','model','effort','web'}
+    values = {k:v for k,v in data.items() if k in keys}
+    store.write(('reviews' if kind == 'review' else 'briefs') + '/defaults.json', json.dumps(values))
 
 
 def refresh_all(store):

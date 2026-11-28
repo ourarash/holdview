@@ -416,7 +416,7 @@ async function loadTickerTab() {
       if (state.tab !== "brief") return;
       target.innerHTML = `<div class="card"><div class="button-row">${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}</div><div class="markdown">${markdown(data.content)}</div></div>`;
     } else
-      target.innerHTML = `<div class="card"><h2>No brief yet</h2><p>A brief keeps the ongoing thesis, business facts and risks in one place. A review compares independent perspectives for a decision today. Research ${esc(state.ticker)} from your reports and source filings.</p>${button("Create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>`;
+      target.innerHTML = `<div class="card"><h2>Your ${esc(state.ticker)} research note</h2><p>A brief is a saved explanation of the business: what it does, recent results, reasons you might own it, the main risks, and what would make you reconsider.</p><p><strong>What happens next:</strong> choose sources and an AI agent in the next window. Click <b>Start brief</b> there to have the agent research ${esc(state.ticker)} and save a source-linked note in this tab. You can edit the note and update it as new information arrives.</p><p class="help">A holding review uses Bull, Bear and Risk agents to help with a decision today. A brief uses one agent to keep the research in one place.</p>${button("Choose sources & create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>`;
   } else if (state.tab === "lots") {
     const h = state.data.portfolio.holdings.find(
       (h) => h.ticker === state.ticker,

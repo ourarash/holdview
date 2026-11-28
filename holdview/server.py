@@ -23,7 +23,7 @@ from .files import create_note, rename_file, reveal_file, capabilities as file_c
 from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
 from .onboarding import setup_state, save_setup, session_state, save_sec_contact
-from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults
+from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults, workflow_defaults
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
 from .inbox import Inbox
 from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
@@ -78,7 +78,7 @@ class App:
         return {'setup': setup_state(self.store), "portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
                 "journal": self.store.journal(), 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
-                'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store),
+                'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
 
     def post(self, route, data):
@@ -203,8 +203,8 @@ class App:
         if route == "/api/jobs":
             kind = data.pop('kind')
             result = self.jobs.submit(kind, data)
-            if kind == 'review':
-                save_defaults(s, data)
+            if kind in {'review','brief'}:
+                save_defaults(s, data, kind)
             return result
         if route == "/api/jobs/stop":
             return self.jobs.stop(data["id"])
