@@ -1,0 +1,600 @@
+from datetime import date,timedelta
+import re
+
+import pytest
+from playwright.sync_api import expect
+
+pytestmark=pytest.mark.e2e_browser
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_empty_workspace_and_explicit_csv_import(browser_page,app,tmp_path):
+    page=browser_page
+    expect(page.get_by_role('heading',name='Your investment workspace')).to_be_visible()
+    page.get_by_role('button',name='Import positions or PDFs').click()
+    file=tmp_path/'positions.csv'
+    file.write_text('broker,account,account_type,as_of,ticker,asset_type,shares,price,cost_basis\nSchwab,Test account,taxable,2026-11-27,NFLX,stock,10,100,800\n')
+    page.locator('#csvFile').set_input_files(file)
+    expect(page.get_by_role('heading',name='Explicit column mapping')).to_be_visible()
+    page.get_by_role('button',name='Validate & import').click()
+    expect(page.get_by_role('heading',name='Portfolio snapshot')).to_be_visible()
+    expect(page.locator('#mainContent')).to_contain_text('$1,000')
+    assert app['api']('/api/state')['portfolio']['holdings'][0]['ticker']=='NFLX'
+
+
+def test_portfolio_lots_pretrade_and_confirmed_decision_survive_reload(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='NVDA',exact=True).click()
+    page.get_by_role('button',name='Lots & tax',exact=True).click()
+    expect(page.locator('#tickerContent')).to_contain_text('Personal taxable')
+    expect(page.locator('#tickerContent')).to_contain_text('reconciled',ignore_case=True)
+    page.get_by_role('button',name='Pre-trade check',exact=True).click()
+    page.locator('[name=account_key]').select_option(label='Merrill · Rollover IRA (IRA)')
+    page.locator('[name=shares]').fill('60')
+    page.get_by_role('button',name='Calculate before / after').click()
+    expect(page.locator('#pretradeResult')).to_contain_text('19.4%')
+    page.get_by_role('button',name='Close dialog').click()
+    page.get_by_role('button',name='Log decision',exact=True).click()
+    page.locator('[name=reason]').fill('Reviewed policy and long-term thesis')
+    page.locator('[name=invalidation]').fill('Persistent margin deterioration')
+    page.get_by_role('button',name='Confirm decision').click()
+    expect(page.locator('#mainContent')).to_contain_text('Reviewed policy and long-term thesis')
+    page.reload()
+    page.get_by_role('button',name='Journal',exact=True).first.click()
+    expect(page.locator('#mainContent')).to_contain_text('Persistent margin deterioration')
+    assert app['api']('/api/state')['journal'][0]['action']=='hold'
+
+
+def test_original_pdf_search_page_quote_and_context_identity(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='Research',exact=True).click()
+    page.locator('.file-card').filter(has_text='demo-research.pdf').click()
+    expect(page.locator('#pdfCanvas')).to_be_visible()
+    expect(page.locator('#pdfTextLayer')).to_contain_text('Demo research report')
+    page.get_by_role('textbox',name='Find in whole PDF').fill('margin decline')
+    expect(page.locator('#pdfSearchResults')).to_contain_text('1 matching pages')
+    page.locator('#pdfSearchResults button').click()
+    expect(page.locator('#pdfTextLayer')).to_contain_text('Risks and invalidation')
+    expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
+    expect(page.locator('#pdfTextLayer')).to_contain_text('A sustained margin decline')
+    page.locator('#pdfTextLayer').evaluate('''el=>{const span=[...el.querySelectorAll('span')].find(s=>s.textContent.includes('A sustained margin decline'));const r=document.createRange();r.selectNodeContents(span);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));}''')
+    expect(page.locator('#pdfSelection')).to_contain_text('Selected from p.2')
+    page.get_by_role('button',name='Ask agent about passage').click()
+    expect(page.locator('#agentContexts')).to_contain_text('p.2 · quote')
+    expect(page.locator('#chatInput')).to_have_value(re.compile('page 2'))
+    page.get_by_role('button',name='Close agents').click()
+    page.get_by_role('button',name='‹ Prev',exact=True).click()
+    expect(page.locator('#pdfSelection')).to_be_hidden()
+    # Attached quote keeps its original provenance after the viewer navigates.
+    expect(page.locator('#agentContexts')).to_contain_text('p.2 · quote')
+    page.get_by_role('button',name='Toggle agents').click()
+    page.get_by_role('button',name='Send',exact=True).click()
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
+
+
+def test_review_from_fake_cli_group_chat_and_policy_edit(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name=re.compile('^NVDA ')).first.click()
+    page.get_by_role('button',name='Run review',exact=True).click()
+    page.get_by_role('button',name='Start review',exact=True).click()
+    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    page.get_by_role('button',name='Open saved result').click()
+    expect(page.locator('#mainContent')).to_contain_text('Independent agent passes')
+    page.get_by_role('button',name='Investment policy',exact=True).click()
+    page.get_by_role('button',name='Edit',exact=True).click()
+    page.get_by_role('tab',name='Source',exact=True).click()
+    editor=page.get_by_role('textbox',name='File content')
+    editor.fill(editor.input_value()+'\nCash need: maintain one year of expenses.\n')
+    page.get_by_role('button',name='Save changes').click()
+    expect(page.locator('#mainContent')).to_contain_text('maintain one year of expenses')
+
+
+def test_phone_navigation_and_privacy(browser_page,app):
+    page=browser_page
+    page.set_viewport_size({'width':390,'height':844})
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    expect(page.get_by_role('heading',name='Portfolio',exact=True)).to_be_visible()
+    page.get_by_role('button',name='Privacy screen',exact=True).click()
+    expect(page.locator('#privacyOverlay')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(page.locator('#privacyOverlay')).to_be_hidden()
+
+
+def test_chart_indicators_data_table_and_bounded_group(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='NVDA',exact=True).click()
+    page.get_by_role('button',name='Chart & indicators').click()
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.locator('[name=indicator]').select_option('macd')
+    page.locator('#bb').check()
+    page.get_by_text('View chart data (300 rows)',exact=True).click()
+    expect(page.locator('#tickerContent')).to_contain_text('Synthetic demo only')
+    page.get_by_role('button',name='+ Start',exact=True).click()
+    page.get_by_role('button',name='Group discussion',exact=True).click()
+    expect(page.get_by_role('tab',name='Group',exact=True)).to_have_attribute('aria-selected','true')
+    page.get_by_label('Participant 2 agent',exact=True).select_option('codex')
+    page.locator('#groupInput').fill('Does concentration justify a trim while the thesis is intact?')
+    page.get_by_role('button',name='Send',exact=True).click()
+    expect(page.locator('#groupBody .markdown').filter(has_text='No trade was placed')).to_have_count(3,timeout=15000)
+    expect(page.locator('#groupBody')).to_contain_text('Recap')
+
+
+def test_pdf_upload_duplicate_and_agent_failure_visible(browser_page,app,tmp_path):
+    from holdview.demo import sample_pdf
+    page=browser_page
+    page.get_by_role('button',name='Research',exact=True).click()
+    page.get_by_role('button',name='Upload PDFs',exact=True).click()
+    report=tmp_path/'renamed-report.pdf';report.write_bytes(sample_pdf())
+    page.locator('[name=files]').set_input_files(report)
+    page.get_by_role('button',name='Add PDFs',exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    assert len(app['api']('/api/state')['research'])==1
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    page.locator('#chatInput').fill('FAIL_REQUEST')
+    page.get_by_role('button',name='Send',exact=True).click()
+    expect(page.locator('#chatLog')).to_contain_text('Intentional test failure',timeout=15000)
+
+
+def test_agent_tabs_keep_their_conversations_separate(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    page.locator('#chatInput').fill('Review my supplied portfolio facts')
+    page.get_by_role('button',name='Send',exact=True).click()
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
+    page.get_by_role('tab',name='Claude',exact=True).click()
+    expect(page.locator('#chatLog')).not_to_contain_text('Review my supplied portfolio facts')
+    page.get_by_role('tab',name='Codex',exact=True).click()
+    expect(page.locator('#chatLog')).to_contain_text('Review my supplied portfolio facts')
+
+
+def test_proseview_model_picker_keyboard_send_and_history(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    expect(page.locator('#agentModel,#agentWeb')).to_have_count(0)
+    page.get_by_role('button',name='Choose a model',exact=True).click()
+    picker=page.get_by_role('dialog',name='Choose a model',exact=True)
+    picker.get_by_role('radio',name=re.compile('^Test reasoner')).click()
+    picker.get_by_role('button',name='low',exact=True).click()
+    page.keyboard.press('Escape')
+    page.get_by_role('tab',name='Claude',exact=True).click()
+    expect(page.locator('#discussModelName')).to_have_text('Default')
+    page.get_by_role('tab',name='Codex',exact=True).click()
+    expect(page.locator('#discussModelName')).to_have_text('Test reasoner')
+    expect(page.locator('#discussModelEffort')).to_have_text('low')
+    page.locator('#chatInput').fill('Check my investment thesis')
+    page.locator('#chatInput').press('Shift+Enter')
+    page.locator('#chatInput').press('End')
+    page.locator('#chatInput').press('x')
+    expect(page.locator('#chatInput')).to_have_value('Check my investment thesis\nx')
+    with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/jobs')) as submitted:
+        page.locator('#chatInput').press('Enter')
+    assert submitted.value.post_data_json['model']=='test-reasoner'
+    assert submitted.value.post_data_json['effort']=='low'
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
+    expect(page.locator('#sendChat')).to_be_enabled()
+    page.reload()
+    expect(page.locator('#chatLog')).to_contain_text('Check my investment thesis')
+    expect(page.locator('#discussModelEffort')).to_have_text('low')
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    page.get_by_role('button',name='New conversation',exact=True).click()
+    expect(page.locator('#chatLog')).to_contain_text('What would you like to explore?')
+    page.get_by_role('button',name='Conversation history',exact=True).click()
+    page.locator('.agent-history-row').filter(has_text='Check my investment thesis').click()
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed')
+
+
+def test_send_to_group_profiles_targeted_followup_and_reopen(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    page.locator('#chatInput').fill('Review concentration using the supplied policy')
+    page.locator('#chatInput').press('Enter')
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
+    expect(page.locator('#sendChat')).to_be_enabled()
+    page.get_by_role('button',name='More send options',exact=True).click()
+    page.get_by_role('menuitem',name=re.compile('Send to Group')).click()
+    expect(page.get_by_role('tab',name='Group',exact=True)).to_have_attribute('aria-selected','true')
+    expect(page.locator('#groupBody')).to_contain_text('From Codex · 2 messages')
+    assert app['api']('/api/conversations?kind=group')['conversations']==[]
+    page.get_by_role('button',name=re.compile('Participants')).click()
+    page.get_by_role('dialog',name='Group participants',exact=True).get_by_label('Participant 2 agent',exact=True).select_option('codex')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.get_by_role('button',name='Model for Second opinion',exact=True).click()
+    picker=page.get_by_role('dialog',name='Choose Second opinion model',exact=True)
+    picker.get_by_role('radio',name='Test quick',exact=True).click()
+    expect(picker.get_by_role('button',name='high',exact=True)).to_be_disabled()
+    picker.get_by_role('button',name='low',exact=True).click()
+    page.keyboard.press('Escape')
+    page.get_by_role('button',name='Add files to Group',exact=True).click()
+    page.get_by_role('dialog').get_by_role('button',name=re.compile('demo-research.pdf')).click()
+    expect(page.locator('#groupSourceContext')).to_contain_text('demo-research.pdf')
+    with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/jobs')) as submitted:
+        page.locator('#groupInput').press('Enter')
+    payload=submitted.value.post_data_json
+    assert len(payload['history'])==2
+    assert payload['participants'][1]['model']=='test-quick'
+    assert payload['participants'][1]['effort']=='low'
+    assert len(payload['attachments'])==1
+    expect(page.locator('#groupBody .markdown').filter(has_text='No trade was placed')).to_have_count(4,timeout=15000)
+    expect(page.locator('#groupSendBtn')).to_be_enabled()
+    page.get_by_label('Group message recipient',exact=True).select_option('2')
+    page.locator('#groupInput').fill('What evidence would change your answer?')
+    page.locator('#groupInput').press('Enter')
+    expect(page.locator('#groupBody .markdown').filter(has_text='No trade was placed')).to_have_count(5,timeout=15000)
+    expect(page.locator('#groupSendBtn')).to_be_enabled()
+    saved=app['api']('/api/conversations?kind=group')['conversations']
+    assert len(saved)==1
+    assert len(saved[0]['messages'])==8
+    page.get_by_role('button',name='New conversation',exact=True).click()
+    page.get_by_role('button',name='Conversation history',exact=True).click()
+    page.locator('.agent-history-row').first.click()
+    expect(page.locator('#groupBody')).to_contain_text('What evidence would change your answer?')
+    expect(page.locator('#groupBody .chat-message-card')).to_have_count(8)
+    page.get_by_role('tab',name='Codex',exact=True).click()
+    expect(page.locator('#chatLog .chat-message-card')).to_have_count(2)
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_search_keyless_chart_provider_failure_and_cached_fallback(browser_page,app):
+    from holdview.imports import import_csv,SCHEMAS
+    from holdview.store import csv_text
+    page=browser_page;requests=[];offline=False
+    rows=[]
+    for i in range(300):
+        day=(date(2024,1,1)+timedelta(days=i)).isoformat()
+        rows.append(dict(date=day,open='100',high='102',low='99',close='101',volume='1000',adjusted_close='101'))
+    def provider(route):
+        data=route.request.post_data_json;requests.append(data)
+        if data['ticker']=='BAD' or offline:
+            route.fulfill(status=400,json={'error':'Yahoo Finance is unavailable for this test symbol'});return
+        import_csv(app['store'],{'kind':'prices','ticker':data['ticker'],'source':'yahoo','content':csv_text(rows,SCHEMAS['prices']),'source_details':{'currency':'USD'}})
+        route.fulfill(json={'cached':False})
+    page.route('**/api/prices/refresh',provider)
+    def search(ticker):
+        page.get_by_role('button',name='Search',exact=True).click()
+        page.get_by_role('textbox',name='Search',exact=True).fill(ticker)
+        page.get_by_role('textbox',name='Search',exact=True).press('Enter')
+    search('nvda')
+    expect(page.get_by_role('heading',name='NVDA',exact=True)).to_be_visible()
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    expect(page.locator('#technicalFacts')).to_contain_text('Technical facts')
+    expect(page.locator('#chartReadout')).to_contain_text('Vol')
+    assert requests[0]=={'ticker':'NVDA','source':'yahoo','interval':'1d','use_cache':True}
+    assert len(page.locator('#chartMount canvas').all())>=4 # Separate price and volume panes.
+    page.get_by_role('button',name='3M',exact=True).click()
+    expect(page.get_by_role('button',name='3M',exact=True)).to_have_class(re.compile('active'))
+    search('BAD')
+    expect(page.locator('#tickerContent')).to_contain_text('Yahoo Finance is unavailable')
+    expect(page.locator('#chartMount canvas')).to_have_count(0)
+    offline=True;search('NVDA')
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    expect(page.locator('#tickerContent')).to_contain_text('Showing saved prices')
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_candle_intervals_keep_intraday_timestamps_daily_baselines_and_overlays(browser_page,app):
+    from datetime import datetime,timezone
+    from holdview.imports import import_csv,SCHEMAS
+    from holdview.store import csv_text,now
+    page=browser_page;requested=[]
+    daily=[dict(date=(date(2024,1,1)+timedelta(days=i)).isoformat(),open='100',high='102',low='99',close='101',volume='1000',adjusted_close='101') for i in range(300)]
+    def provider(route):
+        data=route.request.post_data_json;interval=data.get('interval','1d');requested.append(interval)
+        if interval in {'1m','5m','15m','1h'}:
+            step={'1m':60,'5m':300,'15m':900,'1h':3600}[interval]
+            start=int(datetime(2024,1,2,14,30,tzinfo=timezone.utc).timestamp())
+            bars=[{**daily[0],'date':datetime.fromtimestamp(start+i*step,timezone.utc).isoformat(),'timestamp':str(start+i*step),'adjusted_close':''} for i in range(4)]
+            base=f'prices/cache/yahoo/{interval}/NVDA'
+            app['store'].put_rows(base+'.csv',bars,SCHEMAS['prices']+['timestamp'])
+            app['store'].put_rows(base+'-source.csv',[dict(source='yahoo',interval=interval,timezone='America/New_York',currency='USD',fetched=now())])
+        else:import_csv(app['store'],dict(kind='prices',ticker='NVDA',source='yahoo',content=csv_text(daily,SCHEMAS['prices'])))
+        route.fulfill(json={'cached':False})
+    page.route('**/api/prices/refresh',provider)
+    page.get_by_role('button',name='Search',exact=True).click()
+    page.get_by_role('textbox',name='Search',exact=True).fill('NVDA')
+    page.get_by_role('textbox',name='Search',exact=True).press('Enter')
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    baseline=app['store'].path('prices/NVDA.csv').read_bytes()
+    app['api']('/api/journal',dict(ticker='NVDA',action='hold',reason='Chart marker fixture',recheck='2027-12-01'))
+    entries=app['store'].rows('journal/decisions.csv');entries[0]['date']='2024-01-02';app['store'].put_rows('journal/decisions.csv',entries)
+    app['store'].put_rows('filings/events.csv',[dict(ticker='NVDA',date='2024-01-02',form='8-K',url='https://example.com/filing')])
+    page.evaluate('''() => {
+        const library = window.LightweightCharts;
+        window.LightweightCharts = {...library, createChart(...args) {
+            const chart = library.createChart(...args);
+            window.chartUnderTest = chart;
+            return chart;
+        }};
+    }''')
+    page.locator('#sma200').check()
+    page.get_by_label('Candle interval',exact=True).select_option('1h')
+    expect(page.locator('#tickerContent')).to_contain_text('Hourly')
+    expect(page.locator('#chartReadout')).to_contain_text('EST')
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    expect(page.locator('#sma200')).to_be_checked()
+    expect(page.locator('#chartMount')).to_have_attribute('data-marker-count','2')
+    assert len(app['api']('/api/prices?ticker=NVDA&source=yahoo&interval=1h')['rows'])==4
+    assert app['store'].path('prices/NVDA.csv').read_bytes()==baseline
+    page.wait_for_function('chartUnderTest.timeScale().getVisibleLogicalRange()?.from >= -0.01')
+    before=page.evaluate('chartUnderTest.timeScale().getVisibleLogicalRange()')
+    page.set_viewport_size({'width':960,'height':1000})
+    page.wait_for_function('chartUnderTest.options().width === document.querySelector("#chartMount").clientWidth')
+    assert page.evaluate('chartUnderTest.timeScale().getVisibleLogicalRange()')==pytest.approx(before)
+    page.set_viewport_size({'width':1440,'height':1000})
+    page.get_by_label('Candle interval',exact=True).select_option('1m')
+    expect(page.locator('#tickerContent')).to_contain_text('1-minute')
+    expect(page.get_by_role('button',name='1D',exact=True)).to_have_attribute('aria-pressed','true')
+    page.get_by_label('Candle interval',exact=True).select_option('1wk')
+    expect(page.locator('#tickerContent')).to_contain_text('Weekly')
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    expect(page.locator('#chartMount')).to_have_attribute('data-marker-count','2')
+    page.get_by_label('Candle interval',exact=True).select_option('1mo')
+    expect(page.locator('#tickerContent')).to_contain_text('Monthly')
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    expect(page.locator('#chartMount')).to_have_attribute('data-marker-count','2')
+    assert app['store'].path('prices/NVDA.csv').read_bytes()==baseline
+    assert requested==['1d','1h','1m','1wk','1mo']
+
+
+def test_pretrade_proposal_survives_decision_and_prefills_actual_fill(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='NVDA',exact=True).click()
+    page.get_by_role('button',name='Pre-trade check',exact=True).click()
+    page.locator('[name=account_key]').select_option(label='Schwab · Personal taxable (taxable)')
+    page.locator('[name=shares]').fill('10')
+    page.locator('[data-lot=N1]').fill('10')
+    page.get_by_role('button',name='Calculate before / after').click()
+    page.get_by_role('button',name='Record your decision',exact=True).click()
+    expect(page.locator('#decisionProposal')).to_contain_text('N1: 10')
+    expect(page.locator('#journalForm [name=action]')).to_have_value('trim')
+    expect(page.locator('#decisionBaselines')).to_contain_text('SPY: $598')
+    page.locator('[name=reason]').fill('Reduce concentration using this checked lot')
+    page.get_by_role('button',name='Confirm decision',exact=True).click()
+    expect(page.locator('.proposal-summary')).to_contain_text('N1: 10')
+    saved=app['api']('/api/state')['journal'][0]
+    assert saved['proposal']['shares']=='10'
+    assert saved['proposal']['calculation']['realized_gain']==680
+    page.reload()
+    expect(page.locator('.proposal-summary')).to_be_visible()
+    page.get_by_role('button',name='Record actual fill',exact=True).click()
+    expect(page.locator('#fillForm [name=shares]')).to_have_value('10')
+    expect(page.locator('#fillForm [name=price]')).to_have_value('148')
+    expect(page.locator('#fillForm [name=account]')).to_have_value('Schwab / Personal taxable')
+
+
+def test_watchlist_management_quotes_sort_and_bulk_refresh(browser_page,app):
+    page=browser_page
+    day=app['store'].today().isoformat()
+    app['store'].put_rows('prices/NFLX.csv',[dict(date=day,close='140')])
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='Refresh watchlist',exact=True).click()
+    row=page.locator('.watchlist-table tr').filter(has_text='NFLX')
+    expect(row).to_contain_text('$140.00')
+    row.get_by_role('button',name='Edit',exact=True).click()
+    page.locator('#watchForm [name=trigger_kind]').select_option('price_above')
+    page.locator('#watchForm [name=trigger_value]').fill('130')
+    page.get_by_role('button',name='Save ticker',exact=True).click()
+    expect(row).to_contain_text('Trigger hit')
+    row.get_by_role('button',name='Remove',exact=True).click()
+    expect(page.locator('.watchlist-table')).not_to_contain_text('NFLX')
+    page.get_by_role('button',name='+ Add ticker',exact=True).click()
+    page.locator('#watchForm [name=ticker]').fill('MSFT')
+    page.get_by_role('button',name='Save ticker',exact=True).click()
+    expect(page.locator('.watchlist-table')).to_contain_text('MSFT')
+    page.get_by_label('Sort holdings',exact=True).select_option('ticker')
+    page.get_by_label('Holdings sort direction',exact=True).select_option('asc')
+    expect(page.locator('.holdings-table tbody tr').first).to_contain_text('CASH')
+
+
+def test_fulltext_search_pdf_routes_and_browser_back(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='Search',exact=True).click()
+    page.get_by_role('textbox',name='Search',exact=True).fill('sustained margin decline')
+    page.locator('.search-hit').filter(has_text='demo-research.pdf').click()
+    expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
+    page.reload()
+    expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
+    page.go_back()
+    expect(page.locator('.holdings-table')).to_be_visible()
+    page.route('**/api/symbols?*',lambda route:route.fulfill(json={'results':[{'ticker':'NVDA','name':'NVIDIA Corporation','exchange':'NMS'}]}))
+    page.get_by_role('button',name='Search',exact=True).click()
+    page.get_by_role('tab',name='Symbols & companies',exact=True).click()
+    page.get_by_role('textbox',name='Search',exact=True).fill('Nvidia')
+    expect(page.locator('.search-hit')).to_contain_text('NVIDIA Corporation')
+
+
+def test_chart_comparison_settings_csv_and_actual_agent_evidence(browser_page,app):
+    import csv
+    page=browser_page
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='NVDA',exact=True).click()
+    page.get_by_role('button',name='Chart & indicators',exact=True).click()
+    expect(page.locator('#agentContexts')).to_contain_text('Chart · 1d')
+    page.get_by_label('Comparison ticker',exact=True).fill('SPY')
+    page.locator('#chartCompareForm').get_by_role('button',name='Apply',exact=True).click()
+    expect(page.get_by_label('Chart display',exact=True)).to_have_value('percent')
+    expect(page.get_by_label('Price scale',exact=True)).to_be_disabled()
+    page.get_by_label('Chart type',exact=True).select_option('line')
+    page.locator('.indicator-settings summary').click()
+    page.get_by_label('sma50 period',exact=True).fill('20')
+    page.get_by_role('button',name='Apply indicators',exact=True).click()
+    expect(page.locator('#technicalFacts')).to_contain_text('SMA 20')
+    page.locator('summary').filter(has_text='View chart data').click()
+    with page.expect_download() as downloaded:
+        page.get_by_role('button',name='Download chart CSV',exact=True).click()
+    with open(downloaded.value.path()) as source:
+        rows=list(csv.DictReader(source))
+    assert rows[-1]['sma50'] and rows[-1]['rsi'] and rows[-1]['macd']
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    page.locator('#chatInput').fill('Explain this chart and comparison')
+    with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/jobs')) as submitted:
+        page.get_by_role('button',name='Send',exact=True).click()
+    payload=submitted.value.post_data_json
+    assert payload['chart']['periods']['sma50']==20
+    assert payload['chart']['display']['comparison']=='SPY'
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
+    evidence=app['store'].records('reviews')
+    frozen=next(r['body'] for r in evidence if r.get('kind')=='evidence')
+    assert '"comparison": {' in frozen and '"sma50": 20' in frozen
+    page.reload()
+    expect(page.get_by_label('Chart type',exact=True)).to_have_value('line')
+    expect(page.get_by_label('Comparison ticker',exact=True)).to_have_value('SPY')
+
+
+@pytest.mark.parametrize('app',[False],indirect=True)
+def test_chart_auto_refresh_stops_on_navigation_and_mobile_settings_fit(browser_page,app):
+    from holdview.imports import import_csv,SCHEMAS
+    from holdview.store import csv_text
+    page=browser_page;requests=[]
+    rows=[dict(date=(date(2024,1,1)+timedelta(days=i)).isoformat(),open='100',high='102',low='99',close='101',volume='1000',adjusted_close='101') for i in range(240)]
+    def provider(route):
+        data=route.request.post_data_json;requests.append(data)
+        import_csv(app['store'],dict(kind='prices',ticker=data['ticker'],source='yahoo',content=csv_text(rows,SCHEMAS['prices'])))
+        route.fulfill(json={'cached':False})
+    page.route('**/api/prices/refresh',provider)
+    page.clock.install()
+    page.get_by_role('button',name='Search',exact=True).click()
+    page.get_by_role('textbox',name='Search',exact=True).fill('NVDA')
+    page.get_by_role('textbox',name='Search',exact=True).press('Enter')
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.get_by_label('Auto refresh chart',exact=True).check()
+    with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/prices/refresh')) as refreshed:
+        page.clock.fast_forward(300001)
+    assert refreshed.value.post_data_json['interval']=='1d'
+    expect(page.locator('#chartAutoStatus')).to_contain_text('every 5 min')
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.set_viewport_size({'width':390,'height':844})
+    page.locator('.indicator-settings summary').click()
+    panel=page.locator('#indicatorSettings').bounding_box()
+    assert panel['x'] >= 0 and panel['x']+panel['width'] <= 390
+    page.get_by_label('sma50 period',exact=True).fill('20')
+    page.get_by_role('button',name='Apply indicators',exact=True).click()
+    expect(page.locator('#technicalFacts')).to_contain_text('SMA 20')
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    count=len(requests);page.clock.fast_forward(300001)
+    assert len(requests)==count
+
+
+def test_event_discovery_confirmation_and_per_role_model_picker(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='+ Start',exact=True).click()
+    page.get_by_role('button',name='Event study',exact=True).click()
+    page.locator('#eventDiscovery [name=ticker]').fill('NVDA')
+    page.locator('#eventDiscovery [name=question]').fill('Guidance reductions')
+    page.get_by_role('button',name='Find past events',exact=True).click()
+    expect(page.locator('#eventCandidates tr')).to_have_count(1,timeout=15000)
+    expect(page.locator('#eventCandidates [name=source]')).to_have_value('https://example.com/original-event')
+    page.get_by_role('button',name='Confirm dates & calculate',exact=True).click()
+    expect(page.locator('#eventResults')).to_contain_text('non-overlapping episodes')
+    expect(page.locator('#eventResults table')).to_contain_text('NVDA')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='NVDA',exact=True).click()
+    page.get_by_role('button',name='Run review',exact=True).click()
+    page.get_by_role('button',name='Choose bull model',exact=True).click()
+    panel=page.locator('#workflowModel-bull')
+    panel.get_by_role('radio').filter(has_text='Test quick').click()
+    panel.get_by_role('button',name='low',exact=True).click()
+    page.get_by_role('button',name='Choose bull model',exact=True).click()
+    with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/jobs')) as submitted:
+        page.get_by_role('button',name='Start review',exact=True).click()
+    assert submitted.value.post_data_json['role_models']['bull']=='test-quick'
+    assert submitted.value.post_data_json['role_efforts']['bull']=='low'
+    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+
+
+def test_file_menus_rename_pdf_title_and_rich_editor_preserves_markdown(browser_page,app):
+    page=browser_page
+    report=app['store'].rows('research/index.csv')[0]
+    row=page.locator('#fileTree [data-file]').filter(has_text='demo-research.pdf')
+    expect(row).to_be_visible()
+    assert not row.inner_text().startswith(report['hash'][:12])
+    expect(page.locator('#fileTree')).not_to_contain_text('index.csv')
+    row.click(button='right')
+    page.get_by_role('menuitem',name='Rename report…',exact=True).click()
+    page.get_by_role('textbox',name='New filename',exact=True).fill('Readable report title.pdf')
+    page.get_by_role('button',name='Rename',exact=True).click()
+    expect(page.locator('#fileTree')).to_contain_text('Readable report title.pdf')
+    assert app['store'].rows('research/index.csv')[0]['path']==report['path']
+    page.get_by_role('button',name='New note',exact=True).click()
+    page.get_by_role('textbox',name='Note filename',exact=True).fill('thesis.md')
+    page.get_by_role('button',name='Create note',exact=True).click()
+    expect(page.locator('.ProseMirror')).to_be_visible()
+    save_box=page.get_by_role('button',name='Save changes',exact=True).bounding_box()
+    dialog_box=page.get_by_role('dialog').bounding_box()
+    assert save_box['y']+save_box['height'] <= dialog_box['y']+dialog_box['height']
+    page.get_by_role('tab',name='Source',exact=True).click()
+    source=page.get_by_role('textbox',name='File content',exact=True)
+    source.fill('# Thesis\n\n_Keep this formatting_\n\nLast paragraph.\n')
+    page.get_by_role('tab',name='Rich text',exact=True).click()
+    paragraph=page.locator('.ProseMirror p').last
+    paragraph.click();page.keyboard.press('End');page.keyboard.type(' Extra evidence.')
+    page.get_by_role('button',name='Save changes',exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    assert '_Keep this formatting_' in app['store'].path('notes/thesis.md').read_text()
+    assert 'Extra evidence.' in app['store'].path('notes/thesis.md').read_text()
+    page.locator('#fileTree [data-file="notes/thesis.md"]').click(button='right')
+    page.get_by_role('menuitem',name='Rename…',exact=True).click()
+    page.get_by_role('textbox',name='New filename',exact=True).fill('NVDA thesis.md')
+    page.get_by_role('button',name='Rename',exact=True).click()
+    expect(page.locator('#fileTree')).to_contain_text('NVDA thesis.md')
+    assert app['store'].path('notes/NVDA thesis.md').exists()
+
+
+def test_portfolio_filters_weights_freshness_and_desktop_header(browser_page,app):
+    page=browser_page
+    header=page.locator('.workspace-header').bounding_box()
+    actions=page.locator('.workspace-header .toolbar-actions').bounding_box()
+    assert header['height'] < 80
+    assert header['x']+header['width']-actions['x']-actions['width'] < 25
+    expect(page.locator('.account-freshness')).to_contain_text('Schwab')
+    expect(page.locator('.allocation-legend')).to_contain_text('NVDA')
+    expect(page.get_by_role('progressbar',name='Decisions completed')).to_have_attribute('aria-valuenow','0')
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='ETFs & Cash',exact=True).click()
+    expect(page.locator('.holdings-table')).not_to_contain_text('NVDA')
+    expect(page.locator('.holdings-table')).to_contain_text('VTI')
+    page.get_by_role('button',name='Single stocks',exact=True).click()
+    expect(page.locator('.holdings-table')).not_to_contain_text('VTI')
+    page.get_by_role('button',name='% of single stocks',exact=True).click()
+    expect(page.locator('.holdings-table th')).to_contain_text(['Ticker','Placement','Shares','Value','% of single stocks','Unrealized gain'])
+    page.get_by_role('button',name='IRA',exact=True).click()
+    expect(page.locator('.holdings-table')).to_contain_text('NVDA')
+    expect(page.locator('.sector-bars .cap-marker')).to_have_count(1)
+    page.set_viewport_size({'width':390,'height':844})
+    assert page.locator('.workspace-header').bounding_box()['height'] < 115
+
+
+def test_plain_text_editor_find_replace_and_conflict_keeps_draft(browser_page,app):
+    page=browser_page
+    page.get_by_role('button',name='New note',exact=True).click()
+    page.get_by_role('textbox',name='Note filename',exact=True).fill('plain.txt')
+    page.get_by_role('button',name='Create note',exact=True).click()
+    editor=page.get_by_role('textbox',name='File content',exact=True)
+    editor.fill('Alpha\nBeta * literal')
+    page.get_by_role('button',name='Find and replace',exact=True).click()
+    page.get_by_role('textbox',name='Find text',exact=True).fill('Alpha')
+    page.get_by_role('textbox',name='Replace with',exact=True).fill('Gamma')
+    page.get_by_role('button',name='Next',exact=True).click()
+    page.get_by_role('button',name='Replace',exact=True).click()
+    page.get_by_role('button',name='Save changes',exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    assert app['store'].path('notes/plain.txt').read_text()=='Gamma\nBeta * literal'
+    page.locator('#fileTree [data-file="notes/plain.txt"]').click(button='right')
+    page.get_by_role('menuitem',name='Edit',exact=True).click()
+    editor=page.get_by_role('textbox',name='File content',exact=True)
+    editor.fill('My unsaved draft')
+    app['store'].write('notes/plain.txt','External edit')
+    page.get_by_role('button',name='Save changes',exact=True).click()
+    expect(page.locator('#editorError')).to_contain_text('changed since you opened')
+    expect(editor).to_have_text('My unsaved draft')
+    assert app['store'].path('notes/plain.txt').read_text()=='External edit'
+    page.once('dialog',lambda dialog:dialog.dismiss())
+    page.get_by_role('button',name='Cancel',exact=True).click()
+    expect(editor).to_be_visible()
+    page.once('dialog',lambda dialog:dialog.accept())
+    page.get_by_role('button',name='Cancel',exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()

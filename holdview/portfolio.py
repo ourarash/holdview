@@ -1,0 +1,363 @@
+"""Deterministic portfolio math. Unknown data stays unknown."""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
+import json
+
+from .quotes import latest_quote
+from .store import digest
+
+
+def number(value, default=None):
+    if value in (None, ""):
+        if default is not None:
+            return Decimal(str(default))
+        raise ValueError("This needs a numeric value")
+    try:
+        result = Decimal(str(value))
+        if not result.is_finite():
+            raise InvalidOperation
+        return result
+    except InvalidOperation:
+        raise ValueError("Invalid numeric value") from None
+
+
+def out(value):
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {k: out(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [out(v) for v in value]
+    return value
+
+
+def pct(value, total):
+    return value / total * 100 if total else Decimal(0)
+
+
+def long_term_date(acquired):
+    acquired = date.fromisoformat(acquired)
+    try:
+        anniversary = acquired.replace(year=acquired.year + 1)
+    except ValueError:
+        anniversary = acquired.replace(year=acquired.year + 1, day=28)
+    return anniversary + timedelta(days=1)
+
+
+def wash_checks(store, today=None):
+    today = today or store.today()
+    transactions = store.rows("transactions.csv")
+    accounts = store.rows("accounts.csv")
+    missing = [a["account"] for a in accounts if not a["transactions_from"] or not a["transactions_through"]]
+    unknown_loss = [t for t in transactions if t["action"] == "sell" and t["realized_gain"] == ""]
+    checks = []
+    for sale in transactions:
+        if sale["action"] != "sell" or sale["realized_gain"] == "" or number(sale["realized_gain"]) >= 0:
+            continue
+        # IRA purchases matter; loss-sale tax treatment starts with a taxable sale.
+        acct = next((a for a in accounts if a["account"] == sale["account"] and a["broker"] == sale["broker"]), {})
+        if acct.get("account_type") != "taxable":
+            continue
+        sold = date.fromisoformat(sale["date"])
+        start, end = sold - timedelta(days=30), sold + timedelta(days=30)
+        matches = [t for t in transactions if t["ticker"] == sale["ticker"] and t["action"] in {"buy", "drip"} and start.isoformat() <= t["date"] <= end.isoformat()]
+        complete = bool(accounts) and all(a["transactions_from"] and a["transactions_from"] <= start.isoformat() and a["transactions_through"] >= min(today, end).isoformat() for a in accounts)
+        checks.append({"ticker": sale["ticker"], "sale": sale, "through": end.isoformat(), "open": today <= end,
+                       "matches": matches, "coverage_complete": complete,
+                       "status": "Potential wash sale" if matches else "Window open" if today <= end else "No exact-ticker match in complete imported window" if complete else "No match in available history"})
+    return {"checks": checks, "missing_accounts": missing, "unknown_loss_sales": len(unknown_loss),
+            "scope": "Exact ticker only; substantially identical securities and unimported accounts are not checked."}
+
+
+def portfolio(store, today=None):
+    today = today or store.today()
+    snap = store.snapshot()
+    previous = {"positions": store.positions_baseline(snap["positions"])}
+    settings = store.settings()
+    sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
+    grouped = {}
+    warnings = []
+    quotes = {}
+    for row in snap["positions"]:
+        ticker = row["ticker"]
+        quote = latest_quote(store, ticker, {"price": row["price"], "as_of": row["as_of"]}) if row["asset_type"] not in {"cash", "money_market"} else None
+        if quote:
+            quotes[ticker] = quote
+        price = number(quote["price"]) if quote and quote["price"] is not None else number(row["price"]) if row["price"] else None
+        shares = number(row["shares"])
+        value = shares * price if price is not None else None
+        basis = number(row["cost_basis"]) if row["cost_basis"] else None
+        as_of = quote["as_of"] if quote else row["as_of"]
+        g = grouped.setdefault(ticker, {"ticker": ticker, "asset_type": row["asset_type"], "shares": Decimal(0), "value": Decimal(0), "cost_basis": Decimal(0), "basis_complete": True, "value_complete": True, "accounts": [], "lots": [], "sector": sectors.get(ticker, {}).get("sector", "unclassified"), "price": price, "price_as_of": as_of, "quote": quote})
+        if g["asset_type"] != row["asset_type"]:
+            warnings.append(f"{ticker}: inconsistent asset type between accounts")
+        g["shares"] += shares
+        if value is None:
+            g["value_complete"] = False
+            warnings.append(f"{ticker} / {row['account']}: price missing; portfolio weights are incomplete")
+        else:
+            g["value"] += value
+        if basis is None:
+            g["basis_complete"] = False
+        else:
+            g["cost_basis"] += basis
+        if price is not None and (g["price"] is None or as_of > g["price_as_of"]):
+            g["price"], g["price_as_of"], g["quote"] = price, as_of, quote
+        account_lots = [dict(l) for l in snap["lots"] if (l["broker"], l["account"], l["ticker"]) == (row["broker"], row["account"], ticker)]
+        account = next((a for a in snap["accounts"] if (a["broker"], a["account"]) == (row["broker"], row["account"])), {})
+        match = sum((number(l["shares"]) for l in account_lots), Decimal(0)) == shares if account_lots else None
+        lot_fresh = bool(account.get("lots_as_of")) and account.get("lots_as_of") == row["as_of"]
+        if match is False:
+            warnings.append(f"{ticker} / {row['account']}: lots do not match position shares")
+        if account_lots and not lot_fresh:
+            warnings.append(f"{ticker} / {row['account']}: lot date differs from positions date")
+        for lot in account_lots:
+            lt = long_term_date(lot["acquired"])
+            lot.update(shares=number(lot["shares"]), cost_basis=number(lot["cost_basis"]),
+                       gain=number(lot["shares"]) * price - number(lot["cost_basis"]) if price is not None else None,
+                       term="IRA" if row["account_type"] == "IRA" else "long" if today >= lt else "short",
+                       long_term_on=lt.isoformat(), days_to_long_term=max(0, (lt - today).days),
+                       reconciled=match is True and lot_fresh)
+            g["lots"].append(lot)
+        g["accounts"].append({**row, "shares": shares, "value": value, "price": price, "price_as_of": as_of, "imported_price": row["price"], "cost_basis": basis, "lots_match": match, "lots_fresh": lot_fresh})
+    holdings = list(grouped.values())
+    total = sum((h["value"] for h in holdings), Decimal(0))
+    stocks = sum((h["value"] for h in holdings if h["asset_type"] == "stock"), Decimal(0))
+    invested = sum((h["value"] for h in holdings if h["asset_type"] not in {"cash", "money_market"}), Decimal(0))
+    values_complete = bool(holdings) and all(h["value_complete"] for h in holdings)
+    sector_values = defaultdict(Decimal)
+    for h in holdings:
+        h["weight_total"] = pct(h["value"], total) if values_complete else None
+        h["weight_stocks"] = pct(h["value"], stocks) if h["asset_type"] == "stock" and values_complete else None
+        h["weight_invested"] = pct(h["value"], invested) if h["asset_type"] not in {"cash", "money_market"} and values_complete else None
+        h["gain"] = h["value"] - h["cost_basis"] if h["basis_complete"] and h["value_complete"] else None
+        if h["asset_type"] == "stock":
+            sector_values[h["sector"]] += h["value"]
+    old_by_scope = {(r["broker"], r["account"], r["ticker"]): r for r in previous["positions"]}
+    changes = []
+    for row in snap["positions"]:
+        old = old_by_scope.pop((row["broker"], row["account"], row["ticker"]), None)
+        if old is None:
+            changes.append({"ticker": row["ticker"], "kind": "new_position", "detail": f"New in {row['account']}", "account": row["account"]})
+        else:
+            delta = number(row["shares"]) - number(old["shares"])
+            if delta:
+                changes.append({"ticker": row["ticker"], "kind": "shares", "detail": f"Shares changed by {delta:+}; confirm against transactions/corporate actions", "account": row["account"]})
+            if row["price"] and old["price"] and number(old["price"]):
+                move = (number(row["price"]) / number(old["price"]) - 1) * 100
+                if abs(move) >= number(settings["price_move_pct"]):
+                    changes.append({"ticker": row["ticker"], "kind": "price", "detail": f"Price moved {move:+.2f}% since prior snapshot", "account": row["account"]})
+    changes += [{"ticker": r["ticker"], "kind": "removed_position", "detail": f"No longer in {r['account']}; check transactions", "account": r["account"]} for r in old_by_scope.values()]
+    if previous["positions"] and values_complete and all(r["price"] for r in previous["positions"]):
+        old_values = defaultdict(Decimal)
+        for row in previous["positions"]:
+            old_values[row["ticker"]] += number(row["shares"]) * number(row["price"])
+        old_total = sum(old_values.values(), Decimal(0))
+        for h in holdings:
+            if h["ticker"] in old_values and old_total:
+                shift = pct(h["value"], total) - pct(old_values[h["ticker"]], old_total)
+                if abs(shift) >= Decimal("0.01"):
+                    changes.append({"ticker": h["ticker"], "kind": "weight", "detail": f"Weight shifted {shift:+.2f} percentage points of total portfolio", "account": "All accounts"})
+    journals = store.journal()
+    reviews = store.records("reviews")
+    watchlist = store.rows("watchlist.csv")
+    filings = store.rows("filings/events.csv")
+    calendar = store.rows("calendar.csv")
+    queue = []
+    for ticker in sorted(set(grouped) | {w["ticker"] for w in watchlist}):
+        h = grouped.get(ticker, {})
+        if h.get("asset_type") in {"cash", "money_market"}:
+            continue
+        journal = next((j for j in journals if j["ticker"] == ticker), None)
+        review = next((r for r in reviews if r.get("ticker") == ticker and r.get("kind") == "review"), None)
+        triggers = []
+        event_keys = []
+        if not journal:
+            triggers.append("Never reviewed")
+        elif (today - date.fromisoformat(journal["date"])).days > int(settings["max_review_days"]):
+            triggers.append("Review age exceeded")
+        if journal and journal["recheck"] <= today.isoformat():
+            triggers.append("Re-check due")
+        triggers += [c["detail"] for c in changes if c["ticker"] == ticker and c["kind"] == "price"]
+        if h.get("asset_type") == "stock" and h.get("weight_total") is not None and h["weight_total"] > number(settings["position_cap_pct"]):
+            triggers.append("Above position cap")
+        for event in filings:
+            if event["ticker"] == ticker and (not journal or event["date"] > journal["date"] or event.get("first_seen", "") > journal["created"]):
+                triggers.append(event["form"] + " filed " + event["date"])
+                event_keys.append("filing:" + (event.get("accession") or event.get("url") or event["form"]+event["date"]))
+        for event in calendar:
+            if event["ticker"] != ticker:
+                continue
+            days = (date.fromisoformat(event["date"]) - today).days
+            if 0 <= days <= 7:
+                triggers.append("Earnings " + event["date"] + " (" + event["status"] + ")")
+                event_keys.append("earnings:" + event["date"] + ":" + event["status"] + ":" + event.get("confirmed_at", ""))
+            elif days < 0 and event["status"] == "reported" and (not journal or event["date"] > journal["date"] or event.get("confirmed_at", "") > journal["created"]):
+                triggers.append("Reported earnings " + event["date"])
+                event_keys.append("earnings:" + event["date"] + ":reported:" + event.get("confirmed_at", ""))
+        current_price = h.get("price")
+        quote = h.get("quote") or latest_quote(store, ticker)
+        if quote.get("price") is not None:
+            current_price = number(quote["price"])
+        if journal and journal.get("price") and current_price:
+            history = store.rows(f"prices/{ticker}.csv")
+            start = next((r for r in history if r["date"] == journal.get("price_as_of")), None)
+            finish = next((r for r in reversed(history) if r["date"] <= quote.get("as_of", "")), None)
+            if start and finish and start.get("adjusted_close") and finish.get("adjusted_close"):
+                initial = number(journal["price"])*number(start["adjusted_close"])/number(start["close"])
+                latest = current_price*number(finish["adjusted_close"])/number(finish["close"])
+                move = (latest/initial-1)*100 if initial else Decimal(0)
+                if abs(move) >= number(settings["price_move_pct"]):
+                    triggers.append(f"Price moved {move:+.2f}% since decision")
+        for trigger in ([journal] if journal else []) + [w for w in watchlist if w["ticker"] == ticker]:
+            kind, level = trigger.get("trigger_kind"), trigger.get("trigger_value")
+            if kind and level:
+                value = h.get("weight_total") if kind == "weight_above" else current_price
+                if value is not None and ((kind in {"price_above", "weight_above"} and value > number(level)) or (kind == "price_below" and value < number(level))):
+                    triggers.append("Journal/watchlist trigger hit")
+        status = "needs_review"
+        if review:
+            status = "awaiting_decision" if review.get("snapshot") == snap["id"] else "review_ready"
+        if journal and review and journal["created"] >= review.get("created", ""):
+            status = "decided"
+        if journal and not review and journal["date"] == today.isoformat():
+            status = "decided"
+        trigger_keys = list(event_keys)
+        for trigger in triggers:
+            if trigger == "Re-check due":
+                trigger_keys.append("recheck:" + today.isoformat())
+            elif trigger == "Review age exceeded":
+                trigger_keys.append("age:" + today.isoformat())
+            elif trigger.endswith("since decision"):
+                trigger_keys.append("decision-price:" + journal["id"])
+            else:
+                trigger_keys.append(trigger)
+        # Position changes are relevant even when a previous breach was acknowledged.
+        positions_key = digest(json.dumps([{k: v for k, v in r.items() if k not in {"as_of", "price"}}
+                                          for r in snap["positions"] if r["ticker"] == ticker], sort_keys=True))
+        queue_state = {"triggers": sorted(set(trigger_keys)), "positions": positions_key, "policy": digest(store.path("AGENTS.md").read_bytes())}
+        if journal:
+            acknowledged = journal.get("queue_state")
+            if acknowledged is not None:
+                changed = bool(set(trigger_keys) - set(acknowledged.get("triggers", []))) or positions_key != acknowledged.get("positions")
+                changed = changed or (acknowledged.get("policy") is not None and acknowledged["policy"] != queue_state["policy"])
+            else:
+                # Legacy entries lack an explicit trigger acknowledgement.
+                changed = any(e["ticker"] == ticker and (e["date"] > journal["date"] or e.get("confirmed_at", e.get("first_seen", "")) > journal["created"])
+                              for e in filings + calendar)
+                changed = changed or (journal["recheck"] <= today.isoformat() and journal["date"] < today.isoformat())
+                changed = changed or (today-date.fromisoformat(journal["date"])).days > int(settings["max_review_days"])
+            if changed:
+                status = "awaiting_decision" if review and review.get("created", "") > journal["created"] and review.get("queue_state") == queue_state else "needs_review"
+        queue.append({"ticker": ticker, "triggers": list(dict.fromkeys(triggers)), "status": status,
+                      "watchlist": ticker not in grouped, "price": current_price, "quote": quote, "review": review.get("path", "") if review else "",
+                      "queue_state": queue_state})
+    return out({"snapshot": {k: v for k, v in snap.items() if k not in {"positions", "lots"}}, "holdings": sorted(holdings, key=lambda h: h["value"], reverse=True),
+                "total": total, "stocks": stocks, "invested": invested, "values_complete": values_complete,
+                "sectors": [{"sector": s, "value": v, "weight_stocks": pct(v, stocks)} for s, v in sector_values.items()],
+                "changes": changes, "queue": queue, "warnings": warnings, "wash_sales": wash_checks(store, today), "settings": settings})
+
+
+def pretrade(store, data):
+    p = portfolio(store)
+    if not p["values_complete"] or not p["total"]:
+        raise ValueError("Pre-trade weights need complete position prices and a non-empty portfolio")
+    ticker = str(data.get("ticker", "")).upper()
+    action = str(data.get("action", "sell"))
+    if action not in {"buy", "sell"}:
+        raise ValueError("Choose buy or sell")
+    shares, price = number(data.get("shares")), number(data.get("price"))
+    if shares <= 0 or price <= 0:
+        raise ValueError("Shares and price must be positive")
+    broker, account = str(data.get("broker", "")), str(data.get("account", ""))
+    account_info = next((a for a in p["snapshot"]["accounts"] if a["broker"] == broker and a["account"] == account), None)
+    if not account_info:
+        raise ValueError("Choose an imported broker account")
+    holding = next((h for h in p["holdings"] if h["ticker"] == ticker), {"value": 0, "shares": 0, "accounts": [], "lots": []})
+    position = next((a for a in holding["accounts"] if a["broker"] == broker and a["account"] == account), None)
+    if action == "sell" and (not position or shares > number(position["shares"])):
+        raise ValueError("Not enough shares in the selected account")
+    cash_positions = [a for h in p["holdings"] if h["asset_type"] in {"cash", "money_market"} for a in h["accounts"] if a["broker"] == broker and a["account"] == account]
+    cash = sum((number(a["value"]) for a in cash_positions), Decimal(0)) if cash_positions else None
+    amount = shares * price
+    warnings = ["Uses the entered execution price; fees and slippage are excluded. Proceeds stay as cash in this account."]
+    if action == "buy" and cash is not None and amount > cash:
+        raise ValueError("The proposed purchase exceeds imported cash/money-market value")
+    if action == "buy" and cash is None:
+        warnings.append("Cash availability is unknown; no cash position was imported for this account")
+    gain = None
+    allocations = []
+    if action == "sell" and account_info["account_type"] == "taxable":
+        selected = data.get("lots") or []
+        if not selected:
+            warnings.append("Select exact lots to calculate realized gain; no disposal method has been assumed")
+        else:
+            total_selected = Decimal(0)
+            gain = Decimal(0)
+            seen_lots = set()
+            for requested in selected:
+                key = requested.get("lot_id")
+                if key in seen_lots:
+                    raise ValueError("Choose each lot only once")
+                seen_lots.add(key)
+                lot = next((l for l in holding["lots"] if l["broker"] == broker and l["account"] == account and l["lot_id"] == key), None)
+                qty = number(requested.get("shares"))
+                if not lot or not lot["reconciled"] or qty <= 0 or qty > number(lot["shares"]):
+                    raise ValueError("Selected lots must be reconciled, current and contain enough shares")
+                lot_gain = qty * price - qty / number(lot["shares"]) * number(lot["cost_basis"])
+                gain += lot_gain
+                total_selected += qty
+                allocations.append({"lot_id": key, "shares": float(qty), "gain": float(lot_gain), "term": lot["term"]})
+            if total_selected != shares:
+                raise ValueError("Selected lot shares must equal the proposed sale shares")
+    if account_info["account_type"] == "IRA":
+        warnings.append("No taxable capital gain on this internal IRA trade; distributions are outside this calculation")
+    # Mark all current positions in this ticker to the entered quote, then simulate the trade.
+    old_value = number(holding["value"])
+    repriced_value = number(holding["shares"]) * price
+    total = number(p["total"]) - old_value + repriced_value
+    after = repriced_value + (amount if action == "buy" else -amount)
+    before_weight, after_weight = pct(repriced_value, total), pct(after, total)
+    cap = number(p["settings"]["position_cap_pct"])
+    asset_type = holding.get("asset_type") or data.get("asset_type")
+    stock_before = number(p["stocks"]) - (old_value if asset_type == "stock" else 0) + (repriced_value if asset_type == "stock" else 0)
+    stock_after = stock_before + (amount if action == "buy" else -amount) if asset_type == "stock" else stock_before
+    before_stock_weight = pct(repriced_value, stock_before) if asset_type == "stock" else None
+    after_stock_weight = pct(after, stock_after) if asset_type == "stock" else None
+    sector = holding.get("sector") or next((r["sector"] for r in store.rows("sectors.csv") if r["ticker"] == ticker), "unclassified")
+    sector_cap = number(p["settings"]["stock_sector_cap_pct"])
+    before_sector_weight = after_sector_weight = within_sector_cap = None
+    sector_complete = all(h["sector"] != "unclassified" for h in p["holdings"] if h["asset_type"] == "stock")
+    if asset_type == "stock" and sector != "unclassified":
+        sector_value = sum((number(h["value"]) for h in p["holdings"] if h["asset_type"] == "stock" and h["sector"] == sector), Decimal(0)) - old_value + repriced_value
+        sector_after = sector_value + (amount if action == "buy" else -amount)
+        before_sector_weight, after_sector_weight = pct(sector_value, stock_before), pct(sector_after, stock_after)
+        within_sector_cap = after_sector_weight <= sector_cap if sector_complete or after_sector_weight > sector_cap else None
+        if after_sector_weight > sector_cap:
+            warnings.append(f"{sector} would be {after_sector_weight:.2f}% of single stocks, above the {sector_cap}% sector cap")
+    elif asset_type == "stock":
+        warnings.append("Sector cap cannot be checked: this stock has no sector classification")
+    elif not asset_type:
+        warnings.append("Single-stock and sector weights need the asset type for this new ticker")
+    if not sector_complete:
+        warnings.append("Some single stocks have no sector classification; sector exposure may be incomplete")
+    wash = wash_checks(store)
+    conflicts = [c for c in wash["checks"] if c["ticker"] == ticker and c["open"]] if action == "buy" else []
+    if gain is not None and any(a["gain"] < 0 for a in allocations):
+        txns = store.rows("transactions.csv")
+        cutoff = (store.today() - timedelta(days=30)).isoformat()
+        recent = [t for t in txns if t["ticker"] == ticker and t["action"] in {"buy", "drip"} and cutoff <= t["date"] <= store.today().isoformat()]
+        conflicts += [{"status": "Recent replacement purchase before proposed loss sale", "matches": recent}] if recent else []
+        warnings.append("Any loss lot opens a 30-day forward wash-sale window, even if other lots have gains")
+    if wash["missing_accounts"] or wash["unknown_loss_sales"]:
+        warnings.append("Wash-sale history is incomplete; a clear result cannot be established")
+    return out({"ticker": ticker, "action": action, "account": account, "broker": broker, "shares": shares, "price": price, "amount": amount,
+                "before_weight": before_weight, "after_weight": after_weight, "cap": cap, "within_cap": after_weight <= cap,
+                "before_stock_weight": before_stock_weight, "after_stock_weight": after_stock_weight,
+                "sector": sector, "sector_cap": sector_cap, "sector_complete": sector_complete,
+                "before_sector_weight": before_sector_weight, "after_sector_weight": after_sector_weight, "within_sector_cap": within_sector_cap,
+                "realized_gain": gain, "tax": "No taxable capital gain (IRA)" if account_info["account_type"] == "IRA" else "Tax rate not assumed",
+                "allocations": allocations, "wash_conflicts": conflicts, "warnings": warnings, "snapshot": p["snapshot"]["id"]})

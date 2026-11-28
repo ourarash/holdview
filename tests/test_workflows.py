@@ -1,0 +1,140 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from holdview.workflows import Jobs
+
+
+class RecordingRunner:
+    def __init__(self):
+        self.prompts=[]
+
+    def run(self,agent,prompt,**kwargs):
+        self.prompts.append(prompt)
+        kwargs['on_event']({'type':'response.delta','text':'Working on supplied evidence'})
+        return {'text':'## Decision summary\n\n[Inference] Review concentration before deciding.\n\nUnique response '+str(len(self.prompts)), 'agent':agent,'model':'test-model','thread_id':'test-thread'}
+
+
+def wait(jobs,ident):
+    for _ in range(200):
+        job=jobs.get(ident)
+        if job['status'] not in {'running','queued'}:
+            return job
+        time.sleep(.01)
+    raise AssertionError('Job did not finish')
+
+
+def test_independent_passes_share_frozen_evidence_and_synthesis_is_saved(demo):
+    runner=RecordingRunner()
+    jobs=Jobs(demo,runner)
+    job=jobs.submit('review',{'ticker':'NVDA','agent':'codex','roles':{'bull':'codex','bear':'claude','risk':'agy'}})
+    result=wait(jobs,job['id'])
+    assert result['status']=='completed', result
+    assert len(runner.prompts)==4
+    prefix=runner.prompts[0].split('# TASK')[0]
+    assert all(p.split('# TASK')[0]==prefix for p in runner.prompts)
+    assert all('Unique response' not in p for p in runner.prompts[:3])
+    assert 'Unique response' in runner.prompts[3]
+    assert demo.path(result['path']).exists()
+    assert demo.path(result['provenance']['evidence']).exists()
+    jobs.close()
+
+
+def test_group_is_bounded_and_preserves_conversation(demo):
+    runner=RecordingRunner(); jobs=Jobs(demo,runner)
+    result=wait(jobs,jobs.submit('group',{'ticker':'NVDA','question':'Trim or hold?','participants':['codex','claude'],'agent':'codex'})['id'])
+    assert result['status']=='completed'
+    assert len(runner.prompts)==3
+    assert 'Unique response' in runner.prompts[1]
+    jobs.close()
+
+
+def test_group_profiles_recipients_and_saved_followup(demo):
+    from holdview.server import App
+
+    class ProfileRunner(RecordingRunner):
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+
+        def run(self, agent, prompt, **kwargs):
+            self.calls.append((agent, kwargs['model'], kwargs['effort']))
+            return super().run(agent, prompt, **kwargs)
+
+    runner = ProfileRunner()
+    app = App(demo, runner)
+    profiles = [{'name': 'Analyst', 'agent': 'codex', 'model': 'first', 'effort': 'high'},
+                {'name': 'Challenger', 'agent': 'claude', 'model': 'second', 'effort': 'low'}]
+    source = [{'role': 'user', 'text': 'Source question'}, {'role': 'assistant', 'text': 'Source answer'}]
+    request = {'question': 'Second opinion?', 'participants': profiles, 'conversation_id': 'group-one', 'history': source}
+    result = wait(app.jobs, app.jobs.submit('group', request)['id'])
+    assert result['status'] == 'completed', result
+    assert runner.calls == [('codex', 'first', 'high'), ('claude', 'second', 'low'), ('codex', 'first', 'high')]
+    assert all('Source answer' in p for p in runner.prompts)
+    saved = app.conversations('group')[0]
+    assert len(saved['messages']) == 6
+    assert saved['participants'] == profiles
+    followup = {**request, 'question': 'Explain your disagreement', 'history': saved['messages'], 'recipients': [2]}
+    result = wait(app.jobs, app.jobs.submit('group', followup)['id'])
+    assert result['status'] == 'completed', result
+    assert len(result['turns']) == 1
+    assert runner.calls[-1] == ('claude', 'second', 'low')
+    conversations = app.conversations('group')
+    assert len(conversations) == 1
+    assert len(conversations[0]['messages']) == 8
+    assert conversations[0]['messages'][-1]['name'] == 'Challenger'
+    assert 'Second opinion?' in runner.prompts[-1]
+    app.jobs.close()
+
+
+def test_digest_uses_hash_dedup_and_refuses_reprocessing(demo):
+    import pytest
+    runner=RecordingRunner();jobs=Jobs(demo,runner)
+    report=demo.rows('research/index.csv')[0]
+    request={'agent':'codex','attachments':[{'path':report['path']}]}
+    result=wait(jobs,jobs.submit('digest',request)['id'])
+    assert result['status']=='completed'
+    with pytest.raises(ValueError,match='No new reports'):
+        jobs.submit('digest',request)
+    jobs.close()
+
+
+def test_failed_review_cancels_other_parallel_passes_promptly(demo):
+    import threading
+
+    class FailingRunner:
+        barrier = threading.Barrier(3)
+        cancelled = 0
+        lock = threading.Lock()
+
+        def run(self, agent, prompt, **kwargs):
+            self.barrier.wait(timeout=2)
+            if 'bull perspective' in prompt:
+                raise RuntimeError('Reviewer disconnected')
+            assert kwargs['cancel'].wait(timeout=2), 'Other review passes were not cancelled'
+            with self.lock:self.cancelled += 1
+            raise InterruptedError('Stopped peer review')
+
+    runner=FailingRunner();jobs=Jobs(demo,runner)
+    started=time.monotonic()
+    result=wait(jobs,jobs.submit('review',{'ticker':'NVDA','agent':'codex'})['id'])
+    assert result['status']=='failed'
+    assert 'Reviewer disconnected' in result['error']
+    assert runner.cancelled==2
+    assert time.monotonic()-started < 2
+    assert result['drafts']=={}
+    jobs.close()
+
+
+def test_structured_proposal_gets_calculated_independently(demo):
+    class ProposalRunner(RecordingRunner):
+        def run(self,agent,prompt,**kwargs):
+            result=super().run(agent,prompt,**kwargs)
+            if 'Synthesize these independent reviews' in prompt:
+                result['text'] += '\n```holdview-proposal\n{"ticker":"NVDA","action":"sell","broker":"Merrill","account":"Rollover IRA","shares":60,"price":148}\n```\n'
+            return result
+    jobs=Jobs(demo,ProposalRunner())
+    result=wait(jobs,jobs.submit('review',{'ticker':'NVDA','agent':'codex'})['id'])
+    assert result['status']=='completed',result
+    assert result['proposal']['after_weight'] < result['proposal']['before_weight']
+    assert 'Calculated proposal (code)' in result['text']
+    jobs.close()

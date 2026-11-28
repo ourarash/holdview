@@ -1,0 +1,85 @@
+"""Like Proseview: real CLI subprocess, disposable workspace and fake local agent CLI."""
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import time
+from urllib.request import Request, urlopen
+
+import pytest
+
+from holdview.demo import seed_demo
+from holdview.store import Store
+
+
+FAKE_CODEX = r'''#!/usr/bin/env python3
+import json,sys,uuid
+thread='test-'+uuid.uuid4().hex
+for line in sys.stdin:
+    m=json.loads(line)
+    if 'id' not in m:continue
+    method=m.get('method'); rid=m['id']
+    result={}
+    if method=='initialize':result={'userAgent':'Holdview test agent'}
+    elif method=='account/read':result={'account':{'type':'chatgpt'},'requiresOpenaiAuth':False}
+    elif method=='model/list':result={'data':[{'id':'test-reasoner','displayName':'Test reasoner','description':'Reasoning model from the test CLI','defaultReasoningEffort':'high','supportedReasoningEfforts':[{'reasoningEffort':'low','description':'Quick'},{'reasoningEffort':'high','description':'Thorough'}]},{'id':'test-quick','displayName':'Test quick','supportedReasoningEfforts':[{'reasoningEffort':'low','description':'Quick'}]}],'default':{'model':'test-reasoner','effort':'high','source':'Test CLI settings'}}
+    elif method=='thread/start':result={'thread':{'id':thread}}
+    elif method=='turn/start':result={'turn':{'id':'turn-1','status':'inProgress'}}
+    print(json.dumps({'id':rid,'result':result}),flush=True)
+    if method=='turn/start':
+        prompt=str(m.get('params',{}).get('input',[]))
+        failed='FAIL_REQUEST' in prompt
+        text='## Decision summary\n\n[Inference] Review concentration against your policy. No trade was placed.\n\n### Missing evidence\n\nCurrent independent research is not supplied in this test.'
+        if 'holdview-events JSON' in prompt:
+            from datetime import date,timedelta
+            day=(date.today()-timedelta(days=60)).isoformat()
+            text='```holdview-events\n'+json.dumps([{'timestamp':day+'T08:00:00-04:00','source':'https://example.com/original-event','title':'Sourced example'}])+'\n```'
+        print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':thread,'turnId':'turn-1','itemId':'answer-1','delta':text}}),flush=True)
+        print(json.dumps({'method':'item/completed','params':{'threadId':thread,'turnId':'turn-1','item':{'type':'agentMessage','id':'answer-1','phase':'final_answer','text':text}}}),flush=True)
+        print(json.dumps({'method':'turn/completed','params':{'threadId':thread,'turn':{'id':'turn-1','status':'failed' if failed else 'completed','error':{'message':'Intentional test failure'} if failed else None}}}),flush=True)
+'''
+
+
+@pytest.fixture
+def app(tmp_path, request):
+    workspace=tmp_path/'workspace'
+    store=Store(workspace)
+    if getattr(request,'param',True):seed_demo(store)
+    bindir=tmp_path/'bin';bindir.mkdir()
+    agent=bindir/'codex';agent.write_text(FAKE_CODEX);agent.chmod(0o755)
+    port_file=tmp_path/'port'
+    env={**os.environ,'PATH':str(bindir)+os.pathsep+os.environ.get('PATH',''),'PYTHONUNBUFFERED':'1'}
+    proc=subprocess.Popen([sys.executable,'-m','holdview','--data',str(workspace),'serve','--port','0','--no-browser','--port-file',str(port_file)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    deadline=time.monotonic()+20
+    while not port_file.exists() and time.monotonic()<deadline:
+        if proc.poll() is not None:raise AssertionError(proc.communicate())
+        time.sleep(.05)
+    assert port_file.exists(),'App failed to boot'
+    url='http://127.0.0.1:'+port_file.read_text()
+    for _ in range(100):
+        try:
+            with urlopen(url+'/api/health',timeout=1):break
+        except OSError:time.sleep(.05)
+    def api(path,data=None):
+        req=Request(url+path,data=json.dumps(data).encode() if data is not None else None,headers={'Content-Type':'application/json'})
+        with urlopen(req,timeout=15) as response:return json.load(response)
+    yield {'url':url,'workspace':workspace,'store':store,'api':api}
+    proc.terminate()
+    try:proc.communicate(timeout=5)
+    except subprocess.TimeoutExpired:proc.kill();proc.communicate()
+
+
+@pytest.fixture
+def browser_page(page,app):
+    page.set_viewport_size({'width':1440,'height':1000})
+    # External market refreshes are exercised separately with recording adapters.
+    page.route('**/api/prices/refresh-all',lambda route:route.fulfill(json={'results':{},'errors':{},'quotes':{}}))
+    errors=[]
+    page.on('pageerror',lambda e:errors.append(str(e)))
+    page.goto(app['url'])
+    page.get_by_role('button',name='Home',exact=False).first.wait_for()
+    yield page
+    assert not errors,errors

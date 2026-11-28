@@ -1,0 +1,62 @@
+export function setupRouting({
+  state,
+  navigate,
+  openPdf,
+  openFile,
+  showError,
+}) {
+  let restoring = false,
+    last = "";
+  function write(route, replace = false) {
+    if (restoring) return;
+    const params = new URLSearchParams(
+      Object.entries(route).filter(
+        ([, value]) => value !== "" && value != null,
+      ),
+    );
+    const hash = "#" + params.toString();
+    if (location.hash !== hash)
+      history[replace ? "replaceState" : "pushState"](null, "", hash);
+    last = hash;
+    localStorage.setItem("holdview-route", hash);
+  }
+  async function restore() {
+    const hash =
+      location.hash || localStorage.getItem("holdview-route") || "#view=home";
+    const route = Object.fromEntries(new URLSearchParams(hash.slice(1)));
+    restoring = true;
+    try {
+      document.querySelector("#modal")?.close();
+      if (route.view === "file" && route.path) await openFile(route.path);
+      else if (route.view === "pdf" && route.path)
+        await openPdf(route.path, Number(route.page) || 1);
+      else if (
+        route.view === "ticker" &&
+        /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(route.ticker || "")
+      )
+        navigate(
+          "ticker",
+          route.ticker,
+          ["review", "brief", "chart", "lots", "journal"].includes(route.tab)
+            ? route.tab
+            : "review",
+        );
+      else
+        navigate(
+          ["home", "portfolio", "research", "journal"].includes(route.view)
+            ? route.view
+            : "home",
+        );
+      history.replaceState(null, "", hash);
+      last = hash;
+    } catch (e) {
+      showError(e);
+    } finally {
+      restoring = false;
+    }
+  }
+  window.addEventListener("popstate", () => {
+    if (location.hash !== last) restore();
+  });
+  return { write, restore };
+}

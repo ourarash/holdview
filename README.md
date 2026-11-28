@@ -1,0 +1,228 @@
+# Holdview
+
+A personal, local investment research and decision workspace. Import holdings,
+read original research PDFs, ask Codex / Claude / Antigravity, review opposing
+cases, check proposed trades, and keep your reasons in an append-only journal.
+
+Python + plain browser JavaScript. No frontend build step, database, hosted
+backend, or model API key. Agent connections use your signed-in local CLIs.
+
+## Run
+
+```bash
+uv sync --extra claude --extra dev
+uv run --extra claude holdview --data data serve
+```
+
+The app opens at **http://127.0.0.1:8788**. `--no-browser` leaves it in the
+background; `--port 8790` chooses another port. Python 3.11+ is required.
+Without uv: `python -m pip install -e '.[claude,dev]'`, then use `holdview`.
+
+The initial private workspace in `data/` contains the three original research
+PDFs found in `arifin`. No actual broker positions were available, so none were
+invented. The `data/` directory and environment files are excluded from git.
+No cloud backup or git-crypt setup is performed automatically.
+
+To try the portfolio flow with visibly marked synthetic data, use a separate,
+empty workspace:
+
+```bash
+uv run holdview --data /tmp/holdview-demo demo
+uv run --extra claude holdview --data /tmp/holdview-demo serve --port 8789
+```
+
+## First session
+
+Use **Search (⌘K) → type NVDA → Enter** for a real chart. Yahoo Finance
+is the default and needs no account or API key. **Interval** chooses candles:
+1m, 5m, 15m, 1H, 1D, 1W or 1M. The adjacent range buttons choose how much history
+is visible. Minute data covers recent days/weeks, hourly data the recent year,
+and daily/weekly/monthly charts five years where available. Minute caches last
+one minute, hourly caches five minutes, and daily caches 15 minutes;
+**Refresh prices** checks the ticker and comparison immediately. **Auto refresh**
+checks every minute for intraday charts or every five minutes for daily/longer
+charts while the chart is visible. Leaving the chart stops its timer. Failed
+refreshes preserve cached prices; this is polling, not a streaming quote feed.
+Yahoo's public endpoint can be unavailable or
+rate-limited; its use here is for this personal research workspace.
+
+Intraday candle history stays separate from daily history used by event studies
+and scorecards. The latest available dated quote revalues imported holdings and
+lots and supplies journal baselines, including tickers you don't own. Original
+broker snapshots remain unchanged. Quote source/time and market status appear on
+the chart; older import prices are used when newer market quotes are unavailable.
+The header refresh button updates holdings, watchlist and SPY prices together.
+
+Weekly/monthly candles aggregate adjusted daily OHLCV. Charts support candles or
+lines, linear/logarithmic price scales, percentage performance, and a comparison
+ticker such as SPY or QQQ on a shared percentage scale. Indicator periods are
+editable; periods count candles in the selected interval. Intraday axes/readouts
+use exchange time. Journal/filing markers map to the selected candle interval.
+Expand **View chart data** to inspect or download OHLCV and computed indicators.
+Chart choices survive reload. Chat/Group and reviews started from a chart receive
+its visible candles, indicator settings/values and comparison data in their frozen
+evidence. Very large windows explicitly include their last 500 visible candles.
+
+1. Open **Investment policy** and fill in your horizon, cash needs, targets and
+   loss tolerance. The numeric caps in its YAML frontmatter are used by code;
+   explanatory policy text is supplied to every agent. Other thresholds and the
+   timezone are in **Settings** (default: `America/Los_Angeles`).
+2. Use **+ Start → Import**. Import positions first, then lots and transactions.
+   A known Holdview CSV imports directly. Otherwise select exact source columns
+   and supply account metadata explicitly. Broker-specific auto-detection is
+   deliberately pending real broker exports.
+3. Open **Research** to read original PDFs, search the whole document, jump to
+   pages, select a passage, or attach a file/page/quote to the agent dock.
+4. Open a ticker and run **Review**, or start a brief on a ticker you do not own.
+   You choose each reviewer. Web research is an explicit checkbox. Nothing
+   starts automatically.
+5. Use **Pre-trade check** for exact account/lot math. **Log decision** records
+   your choice; **Record actual fill** appends execution later. A checked proposal carries its
+   quantity, account, price, exact lots and before/after calculation into the
+   decision; fills start with those proposed values. No order is sent.
+
+Watchlist rows show dated quotes and trigger status, with edit/remove, sorting
+and bulk refresh. Holdings sort by ticker, value, weight or gain; the journal
+filters by ticker, action and date. Workspace URLs support browser Back/Forward
+and restoring tickers, tabs, documents and PDF pages after reload. Search finds
+text inside local Markdown, notes and PDFs. **Symbols & companies** separately
+searches Yahoo; workspace search terms stay local.
+
+**+ Start → Event study** accepts an event description. An agent proposes sourced,
+timezone-aware dates; review/edit/select those rows before confirming calculation.
+Manual sourced rows also work. Ticker and SPY history are loaded when calculating.
+**Research transcript** explicitly requests an original company-IR transcript,
+its call date/fiscal period, and a sourced summary; unavailable transcripts are
+reported as missing. Review/brief/research dialogs use the same provider-reported
+model picker as chat, with separate model and effort choices for each reviewer.
+
+The agent dock follows Proseview: Codex, Claude, Agy and Group tabs, a compact
+model/effort picker, **+** for source files, and new/history conversation actions.
+Chat and Group can use read-only web research. Each Group participant has a
+provider and model choice; address everyone or one participant. **Send → Send to
+Group** carries a completed chat into a new discussion. Saved conversations can
+be reopened from the history icon. Nothing runs until you send a message.
+
+Missing prices, lots, realized-sale data or transaction coverage are displayed
+as unavailable. A "source attached" label is not a verification guarantee.
+
+## CSV inputs
+
+Templates are downloadable from the Import dialog. Details and examples:
+[docs/import-formats.md](docs/import-formats.md).
+
+- Positions: broker, account, IRA/taxable, as-of date, ticker, asset type, shares,
+  price and **total** cost basis.
+- Lots: account, stable lot ID, acquisition date, shares and **total** lot basis.
+  Each lots import replaces the included account's full lot list. Provide its
+  as-of date so code can check freshness and share reconciliation.
+- Transactions: explicit action, stable transaction ID, date and amounts.
+  Record the complete covered date interval. Overlapping history is deduplicated
+  by transaction ID; gaps and conflicting IDs stop the import.
+- Prices: daily OHLCV and optional split/dividend-adjusted close. Nominal OHLC
+  stays on disk for execution-price baselines. Yahoo’s split-adjusted history is
+  first converted back using its reported splits. Charts normalize OHLC to adjusted
+  close when the whole series has adjustment data; otherwise they explicitly
+  label it unadjusted. Event-study endpoints and scorecards require adjustment
+  data so splits do not appear as investment losses.
+
+Right-click a sidebar file, or use **…**, for Open, Edit where supported, Mention
+in chat, Download, Copy path/relative path, Reveal in Finder, duplication and
+applicable rename actions. PDF renaming changes the display title while keeping
+original paths and page citations stable. Fixed workspace files keep their roles.
+**Show data files** reveals the normally hidden caches and bookkeeping CSVs.
+
+**+ → New note**, or **+ Start → New note**, creates Markdown or plain-text notes.
+The editor reuses Proseview's ProseMirror stack and Markdown-preserving save
+logic, with formatting, lists, links, undo/redo, find/replace, word count and
+⌘/Ctrl-S. Use **Source** for YAML frontmatter. Saves preserve dated revisions,
+check for concurrent edits, and keep your draft visible when a save conflicts.
+
+## Agents and data providers
+
+Sign in using your normal `codex`, `claude`, and `agy` CLIs before starting.
+Claude also needs the optional `claude-agent-sdk` dependency (`--extra claude`).
+All three connections reuse Proseview's transports. Turns run read-only in a
+scratch directory with the selected evidence supplied explicitly. The app saves
+briefs, digests, reviews and chat transcripts; agents do not edit workspace files.
+User-specified model IDs are passed through; when a CLI does not report its
+resolved model, provenance says so rather than inventing a model name.
+
+Agent reviews run three independent passes and a synthesis. Group chat is
+bounded to one turn per selected participant plus a recap on a specific question.
+Results, partial progress and errors are visible, and active turns can be stopped.
+Saved results survive restarting the server; an interrupted job is not resumed.
+
+Optional environment variables (set them **before** starting the server):
+
+```bash
+export TIINGO_API_KEY='your-token'
+export FMP_API_KEY='your-token'
+export SEC_USER_AGENT='Your name your-email@example.com'
+```
+
+Keys are read on the server and never sent to the browser. `.env` files are not
+loaded automatically. Yahoo charts and CSV price imports work without provider keys. Provider
+plan coverage, credentials and availability can still reject a refresh; existing
+cached data is preserved. SEC filings use the official submissions API and a
+visible fixed SIC-to-sector mapping in `sic-sectors.csv`.
+
+Upcoming earnings dates are entered with an original source URL and a
+confirmed/estimated/reported label. Dates within seven days appear in the queue.
+No paid calendar subscription is required for this manual path.
+
+## Command line
+
+```bash
+holdview --data data init
+holdview --data data import positions.csv --kind positions
+holdview --data data import report.pdf
+holdview --data data status
+holdview --data data brief --ticker NFLX --agent codex --web
+holdview --data data review --ticker NFLX --agent claude --web
+holdview --data data digest --agent codex --attach research/report.pdf
+holdview --data data group 'Does this evidence invalidate the thesis?' \
+  --ticker NFLX --participants codex,claude --agent codex
+holdview --data data journal NFLX --action hold --reason 'Thesis reaffirmed' \
+  --invalidation 'Persistent margin deterioration' --recheck 2027-02-27
+```
+
+Use the actual stored relative PDF path from the sidebar for `--attach`.
+For explicitly mapped CSVs, use `--mapping mapping.json`, plus `--broker`,
+`--account`, `--account-type`, `--as-of`, `--coverage-start` and `--coverage-end`
+as appropriate. `--skip-rows` explicitly skips a broker preamble.
+
+## Phone access
+
+```bash
+holdview --data data serve --remote
+```
+
+This reuses Proseview's Tailscale HTTPS setup and identity gate. Tailscale must
+already be signed in and HTTPS enabled; the app does not reconfigure your
+network. An existing Tailscale serve on port 443 must be stopped separately.
+Imports remain desktop-only. Live phone connectivity has not been verified in
+this build; responsive layouts are covered by browser tests.
+
+## Tests
+
+Like Proseview, E2E tests start the actual CLI in a subprocess with a disposable
+workspace. A stand-in `codex` executable exercises the real JSON-RPC transport;
+no live subscriptions or financial accounts are used by automated tests.
+
+```bash
+uv run --extra dev python -m playwright install chromium
+uv run --extra dev pytest -q
+uv run --extra dev pytest -m e2e_browser -q --browser chromium \
+  --tracing retain-on-failure
+```
+
+The browser suite covers import/mapping, portfolio and lots, pre-trade math,
+journal persistence, original PDF rendering/search/quotes, agent errors, review
+and group flows, keyless charts and cache fallback, file menus, rich/plain-text
+editing, save conflicts, portfolio filters, policy edits and phone navigation.
+GitHub Actions runs both test tiers and retains failure traces.
+
+See [implementation status](docs/implementation-status.md) for requirement
+coverage and remaining dependencies, and [third-party notices](THIRD_PARTY.md)
+for the reused Proseview code and bundled browser libraries.

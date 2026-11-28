@@ -1,0 +1,854 @@
+import { renderChatModelOptions } from "./proseview-model-picker.js";
+
+// Proseview's dock, composer, model controls and Group surfaces, wired to
+// Holdview's file-backed research jobs rather than manuscript editing.
+export function setupAgentUI(host) {
+  const {
+    state,
+    api,
+    esc,
+    markdown,
+    modal,
+    toast,
+    refresh,
+    pollJob,
+    renderContexts,
+  } = host;
+  const $ = (s) => document.querySelector(s),
+    $$ = (s) => [...document.querySelectorAll(s)];
+  const names = { codex: "Codex", claude: "Claude", agy: "Agy" };
+  const fresh = (model = "", effort = "") => ({
+    id: crypto.randomUUID(),
+    history: [],
+    messages: [],
+    busy: false,
+    draft: "",
+    model,
+    effort,
+    job: "",
+    title: "",
+  });
+  const chats = Object.fromEntries(Object.keys(names).map((a) => [a, fresh()]));
+  let group = {
+    ...fresh(),
+    participants: [
+      { name: "Analyst", agent: "codex", model: "", effort: "" },
+      { name: "Challenger", agent: "claude", model: "", effort: "" },
+    ],
+    source: null,
+  };
+  let active = "codex",
+    modelTarget = null,
+    restored = false;
+  const catalogs = {},
+    catalogRequests = {};
+  const panel = $(".agent-dock");
+  const current = () => (active === "group" ? group : chats[active]);
+  function hidePopovers() {
+    for (const id of [
+      "discussModelPicker",
+      "discussSendMenu",
+      "discussContextPicker",
+    ])
+      $("#" + id).hidden = true;
+    $$(".group-model-picker").forEach((e) => (e.hidden = true));
+    $$(
+      ".discuss-model-chip,.discuss-send-more-btn,.discuss-context-button",
+    ).forEach((e) => e.setAttribute("aria-expanded", "false"));
+    modelTarget = null;
+  }
+  function messageCard(message, groupMessage = false) {
+    const user = message.role === "user";
+    const name = user
+      ? "Me"
+      : message.name || names[message.agent] || "Assistant";
+    const body = user
+      ? `<div class="message-text">${esc(message.text)}</div>`
+      : `<div class="markdown">${markdown(message.text)}</div>`;
+    return `<article class="chat-message-card ${groupMessage ? "group-turn-card " : ""}${user ? "user is-user" : ""}"><header class="chat-message-header ${groupMessage ? "group-turn-head" : ""}"><span class="chat-message-name">${esc(name)}</span><span class="message-state">${esc(message.status || "")}</span></header>${body}</article>`;
+  }
+  function renderChat() {
+    const conversation = chats[active];
+    if (!conversation) return;
+    $("#chatLog").innerHTML =
+      conversation.messages.map((m) => messageCard(m)).join("") ||
+      `<div class="discuss-empty"><strong>What would you like to explore?</strong><span>Ask ${names[active]} about your portfolio, a holding, or the research you’re reading.</span></div>`;
+    $("#sendChat").disabled = conversation.busy;
+    $("#chatLog").setAttribute("aria-busy", String(conversation.busy));
+    $("#agentStatus").textContent = conversation.busy ? "Working" : "Ready";
+    $("#discussTurnStatus").hidden = !conversation.busy;
+    $("#discussTurnState").textContent =
+      conversation.progress || "Reading the supplied evidence";
+    updateModelChip();
+    updateContextLabel();
+  }
+  function updateContextLabel() {
+    $("#discussSees").textContent = state.ticker || "Portfolio";
+    $("#discussSees").title =
+      "Prompt context: policy, snapshot" +
+      (state.ticker ? ", " + state.ticker : "") +
+      (state.attachments.length
+        ? ", " + state.attachments.length + " attached sources"
+        : "");
+  }
+  function switchTab(agent) {
+    if (![...Object.keys(names), "group"].includes(agent)) return;
+    if (active === "group") group.draft = $("#groupInput").value;
+    else chats[active].draft = $("#chatInput").value;
+    hidePopovers();
+    active = agent;
+    state.agent = agent;
+    $$("[role=tab][data-agent]").forEach((b) => {
+      const on = b.dataset.agent === agent;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+    $("#agentChatPane").hidden = agent === "group";
+    $("#sceneGroupPane").hidden = agent !== "group";
+    if (agent === "group") {
+      $("#groupInput").value = group.draft;
+      renderGroup();
+    } else {
+      $("#chatInput").value = chats[agent].draft;
+      renderChat();
+    }
+  }
+  function openGroup() {
+    $("#appShell").classList.remove("dock-closed");
+    switchTab("group");
+    $("#groupInput").focus();
+  }
+  async function loadCatalog(agent) {
+    if (catalogs[agent]) return catalogs[agent];
+    if (!catalogRequests[agent])
+      catalogRequests[agent] = api(
+        "/api/agents/models?agent=" + encodeURIComponent(agent),
+      )
+        .then((r) => (catalogs[agent] = r.catalog))
+        .finally(() => delete catalogRequests[agent]);
+    return catalogRequests[agent];
+  }
+  function fallbackCatalog(agent) {
+    return {
+      agent,
+      models: [],
+      default: {
+        model: "",
+        label: "Default",
+        effort: "",
+        source: names[agent] + " CLI settings",
+      },
+    };
+  }
+  function modelLabel(agent, selection) {
+    const catalog = catalogs[agent],
+      row = catalog?.models.find((m) => m.id === selection.model);
+    return selection.model
+      ? row?.label || selection.model
+      : catalog?.default.label || "Default";
+  }
+  function updateModelChip() {
+    if (active === "group") return;
+    const selection = chats[active],
+      catalog = catalogs[active];
+    $("#discussModelName").textContent = modelLabel(active, selection);
+    const effort =
+      selection.effort ||
+      (selection.model
+        ? catalog?.models.find((m) => m.id === selection.model)?.default_effort
+        : catalog?.default.effort) ||
+      "";
+    $("#discussModelEffort").textContent = effort;
+    $("#discussModelSeparator").hidden = !effort;
+    const chip = $("#discussModelChip");
+    chip.dataset.inherited = String(!selection.model && !selection.effort);
+    chip.disabled = selection.busy;
+    chip.setAttribute("aria-label", "Choose a model");
+    chip.title = selection.model
+      ? "Model pinned to this conversation"
+      : "Follow " + names[active] + " CLI settings";
+  }
+  function modelPanelHtml(prefix) {
+    return `<div class="discuss-model-picker-head"><strong>Model</strong><span>Applies from your next message</span></div><div id="${prefix}List" class="discuss-model-list" role="radiogroup" aria-label="Model"></div><div class="discuss-model-effort-head"><strong>Reasoning effort</strong><span id="${prefix}Desc"></span></div><div id="${prefix}Efforts" class="discuss-model-efforts" role="group" aria-label="Reasoning effort"></div><p id="${prefix}Foot" class="discuss-model-foot"></p>`;
+  }
+  async function openModelPicker(target = null) {
+    const isGroup = target !== null,
+      selection = isGroup ? group.participants[target] : chats[active],
+      agent = isGroup ? selection.agent : active;
+    if ((isGroup ? group : selection).busy) return;
+    const element = isGroup
+      ? $("#groupModelPicker" + target)
+      : $("#discussModelPicker");
+    const opening = element.hidden;
+    hidePopovers();
+    if (!opening) return;
+    modelTarget = { target, selection, agent };
+    // Repainting options detaches the clicked button. Keep its original click
+    // inside the popup so the document's outside-click handler does not close it.
+    element.onclick = (event) => event.stopPropagation();
+    element.hidden = false;
+    const chip = isGroup
+      ? $("#groupModelChip" + target)
+      : $("#discussModelChip");
+    chip.setAttribute("aria-expanded", "true");
+    const prefix = isGroup ? "groupModel" + target : "discussModel";
+    if (isGroup) element.innerHTML = modelPanelHtml(prefix);
+    else {
+      $("#discussModelList").innerHTML =
+        '<p class="help">Loading models from ' + names[agent] + "…</p>";
+    }
+    let note = "";
+    try {
+      await loadCatalog(agent);
+    } catch (error) {
+      note = error.message + " Follow CLI settings to continue.";
+    }
+    if (modelTarget?.selection !== selection) return;
+    function paint() {
+      const catalog = catalogs[agent] || fallbackCatalog(agent);
+      renderChatModelOptions({
+        catalog,
+        selection,
+        agentLabel: names[agent],
+        list: $("#" + prefix + "List"),
+        efforts: $("#" + prefix + "Efforts"),
+        description: $("#" + prefix + (isGroup ? "Desc" : "EffortDesc")),
+        foot: $("#" + prefix + "Foot"),
+        note,
+        chooseModel(id) {
+          selection.model = id;
+          const row = catalog.models.find((m) => m.id === id);
+          selection.effort = id ? row?.default_effort || "" : "";
+          paint();
+          if (isGroup) updateGroupModelChip(target);
+          else updateModelChip();
+        },
+        chooseEffort(id) {
+          selection.effort = id;
+          paint();
+          if (isGroup) updateGroupModelChip(target);
+          else updateModelChip();
+        },
+      });
+    }
+    paint();
+    if (isGroup) updateGroupModelChip(target);
+    else updateModelChip();
+  }
+  function updateGroupModelChip(i) {
+    const p = group.participants[i],
+      el = $("#groupModelChip" + i);
+    if (el) {
+      el.querySelector(".discuss-model-name").textContent = modelLabel(
+        p.agent,
+        p,
+      );
+      el.title =
+        p.name + " · " + names[p.agent] + (p.effort ? " · " + p.effort : "");
+      el.disabled = group.busy;
+    }
+  }
+  function renderGroupModels() {
+    $("#groupModelControls").innerHTML = group.participants
+      .map(
+        (p, i) =>
+          `<div class="group-model-control"><button id="groupModelChip${i}" type="button" class="discuss-model-chip group-model-chip" data-agent-action="group-model" data-seat="${i}" aria-label="Model for ${esc(p.name)}" aria-haspopup="dialog" aria-expanded="false" ${group.busy ? "disabled" : ""}><span>${esc(p.name)}</span><span class="discuss-model-sep">·</span><span class="discuss-model-name">${esc(modelLabel(p.agent, p))}</span><span class="discuss-model-caret">▾</span></button><div id="groupModelPicker${i}" class="discuss-model-picker group-model-picker" role="dialog" aria-label="Choose ${esc(p.name)} model" hidden></div></div>`,
+      )
+      .join("");
+  }
+  function participantPicker() {
+    return `<div class="group-participant-picker">${group.participants
+      .map(
+        (p, i) =>
+          `<label class="group-participant-choice">Participant ${i + 1}<input data-profile-name="${i}" aria-label="Participant ${i + 1} name" value="${esc(p.name)}" maxlength="60" ${group.busy ? "disabled" : ""}><select data-profile-agent="${i}" aria-label="Participant ${i + 1} agent" ${group.busy ? "disabled" : ""}>${Object.keys(
+            names,
+          )
+            .map(
+              (a) =>
+                `<option value="${a}" ${a === p.agent ? "selected" : ""}>${names[a]}</option>`,
+            )
+            .join("")}</select></label>`,
+      )
+      .join(
+        "",
+      )}</div><label class="group-participant-count">Participants <select id="groupCount" aria-label="Number of participants" ${group.busy ? "disabled" : ""}><option value="2" ${group.participants.length === 2 ? "selected" : ""}>2 assistants</option><option value="3" ${group.participants.length === 3 ? "selected" : ""}>3 assistants</option></select></label>`;
+  }
+  function renderGroup() {
+    const target = $("#groupTargetSelect"),
+      previous = target.value;
+    target.innerHTML =
+      '<option value="all">Group (all participants)</option>' +
+      group.participants
+        .map((p, i) => `<option value="${i + 1}">${esc(p.name)} only</option>`)
+        .join("");
+    target.value = [...target.options].some((o) => o.value === previous)
+      ? previous
+      : "all";
+    $("#groupHeaderSummary").textContent = group.participants
+      .map((p) => p.name + " · " + names[p.agent])
+      .join(" / ");
+    $("#agentStatus").textContent = group.busy ? "Working" : "Ready";
+    $("#groupStop").hidden = !group.busy;
+    $("#groupSendBtn").disabled = group.busy;
+    $("#groupConnectionStatus").textContent = group.busy
+      ? group.progress || "Participants are reading the same evidence"
+      : "One turn per invited participant, then a recap.";
+    const source = group.source
+      ? `<details class="group-turn-card chat-message-card is-context"><summary>From ${esc(group.source.agent)} · ${group.source.messages.length} messages</summary>${group.source.messages.map((m) => messageCard(m, true)).join("")}</details>`
+      : "";
+    const empty = `<div class="discuss-empty group-empty"><strong>What should we discuss?</strong><span>Choose participants, then type a message or choose a discussion starter.</span>${participantPicker()}<div class="group-preset-cards"><button type="button" class="group-preset-card" data-agent-action="preset" data-preset="second"><strong>Second opinion</strong><small>Evaluate the existing answer and preserve disagreements.</small></button><button type="button" class="group-preset-card" data-agent-action="preset" data-preset="thesis"><strong>Test the thesis</strong><small>Challenge the strongest case for holding this investment.</small></button><button type="button" class="group-preset-card" data-agent-action="preset" data-preset="risk"><strong>Portfolio fit</strong><small>Discuss concentration, account placement and the trade-offs.</small></button></div></div>`;
+    $("#groupBody").innerHTML =
+      source +
+      (group.messages.length
+        ? group.messages.map((m) => messageCard(m, true)).join("")
+        : empty);
+    $("#groupSourceContext").hidden = false;
+    $("#groupSourceContext").innerHTML = $("#agentContexts").innerHTML;
+    renderGroupModels();
+  }
+  function busyTab(agent, busy) {
+    const tab = $(`[role=tab][data-agent="${agent}"]`);
+    if (tab) {
+      tab.classList.toggle("is-running", busy);
+      tab.title = busy ? "Working in background" : "";
+    }
+  }
+  async function submitChat(event) {
+    event.preventDefault();
+    const agent = active;
+    if (agent === "group") return;
+    const conversation = chats[agent],
+      question = $("#chatInput").value.trim();
+    if (!question || conversation.busy) return;
+    hidePopovers();
+    const history = [...conversation.history];
+    conversation.history.push({ role: "user", text: question });
+    conversation.messages.push({ role: "user", text: question });
+    const reply = { role: "assistant", agent, status: "running", text: "" };
+    conversation.messages.push(reply);
+    conversation.title ||= question.slice(0, 90);
+    conversation.busy = true;
+    conversation.draft = "";
+    $("#chatInput").value = "";
+    renderChat();
+    busyTab(agent, true);
+    try {
+      const job = await api("/api/jobs", {
+        kind: "chat",
+        agent,
+        conversation_id: conversation.id,
+        title: conversation.title,
+        model: conversation.model,
+        effort: conversation.effort,
+        web: true,
+        ticker: state.view === "ticker" ? state.ticker : "",
+        chart:
+          state.view === "ticker" && state.tab === "chart"
+            ? state.chartContext
+            : null,
+        question,
+        attachments: state.attachments.map((a) => ({ ...a })),
+        history,
+      });
+      conversation.job = job.id;
+      const result = await pollJob(job.id, (j) => {
+        reply.text = j.error || j.text || j.drafts.answer || "";
+        reply.status = j.status;
+        conversation.progress = j.progress.at(-1) || "";
+        if (active === agent) {
+          renderChat();
+          $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
+        }
+      });
+      if (result.status === "completed")
+        conversation.history.push({
+          role: "assistant",
+          agent,
+          text: result.text,
+        });
+      await refresh(false);
+    } catch (error) {
+      reply.text = error.message;
+      reply.status = "failed";
+    } finally {
+      conversation.busy = false;
+      busyTab(agent, false);
+      if (active === agent) renderChat();
+    }
+  }
+  function selectedRecipients(question) {
+    const selected = $("#groupTargetSelect").value;
+    if (selected !== "all") return [Number(selected)];
+    const mentioned = [];
+    group.participants.forEach((p, i) => {
+      const handles = [p.name.replace(/[^\w-]/g, ""), p.agent];
+      if (
+        handles.some(
+          (h) =>
+            h &&
+            new RegExp(
+              "(?:^|\\s)@" +
+                h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+                "(?=$|[\\s.,;:!?])",
+              "i",
+            ).test(question),
+        )
+      )
+        mentioned.push(i + 1);
+    });
+    return mentioned.length
+      ? mentioned
+      : group.participants.map((_, i) => i + 1);
+  }
+  async function submitGroup(event) {
+    event.preventDefault();
+    const question = $("#groupInput").value.trim();
+    if (!question || group.busy) return;
+    hidePopovers();
+    const session = group,
+      recipients = selectedRecipients(question);
+    const history = [
+      ...(session.source?.messages || []),
+      ...session.history,
+    ].slice(-30);
+    session.messages.push({ role: "user", text: question });
+    session.history.push({ role: "user", text: question });
+    session.title ||= question.slice(0, 90);
+    session.busy = true;
+    session.draft = "";
+    $("#groupInput").value = "";
+    const replies = recipients.map((seat) => ({
+      role: "assistant",
+      agent: session.participants[seat - 1].agent,
+      name: session.participants[seat - 1].name,
+      seat,
+      status: "waiting",
+      text: "",
+    }));
+    if (recipients.length > 1)
+      replies.push({
+        role: "assistant",
+        agent: session.participants[0].agent,
+        name: "Recap",
+        status: "waiting",
+        text: "",
+      });
+    session.messages.push(...replies);
+    renderGroup();
+    busyTab("group", true);
+    try {
+      const job = await api("/api/jobs", {
+        kind: "group",
+        agent: session.participants[0].agent,
+        conversation_id: session.id,
+        title: session.title,
+        web: true,
+        ticker: state.view === "ticker" ? state.ticker : "",
+        chart:
+          state.view === "ticker" && state.tab === "chart"
+            ? state.chartContext
+            : null,
+        question,
+        participants: session.participants.map((p) => ({ ...p })),
+        recipients,
+        attachments: state.attachments.map((a) => ({ ...a })),
+        history,
+      });
+      session.job = job.id;
+      const result = await pollJob(job.id, (j) => {
+        for (const r of replies) {
+          const key = r.seat ? "seat " + r.seat : "recap";
+          r.text = j.drafts[key] || "";
+          r.status = r.text
+            ? j.status === "completed"
+              ? "completed"
+              : "responding"
+            : j.status === "failed"
+              ? "failed"
+              : "waiting";
+        }
+        session.progress = j.error || j.progress.at(-1) || "";
+        if (j.error) replies.at(-1).text = j.error;
+        if (active === "group") {
+          renderGroup();
+          $("#groupBody").scrollTop = $("#groupBody").scrollHeight;
+        }
+      });
+      if (result.status === "completed") {
+        session.history.push(...result.turns.map((t) => ({ ...t })));
+        for (let i = 0; i < replies.length; i++)
+          Object.assign(replies[i], result.turns[i], { status: "completed" });
+      }
+      await refresh(false);
+    } catch (error) {
+      replies.at(-1).text = error.message;
+      replies.at(-1).status = "failed";
+    } finally {
+      session.busy = false;
+      busyTab("group", false);
+      if (active === "group") renderGroup();
+    }
+  }
+  function forkToGroup() {
+    const source = chats[active];
+    if (
+      !source ||
+      source.busy ||
+      !source.history.some((m) => m.role === "assistant")
+    ) {
+      toast("Finish an agent reply before sending this conversation to Group");
+      return;
+    }
+    if (group.busy) {
+      toast("Stop the current Group turn before opening another discussion");
+      return;
+    }
+    group = {
+      ...fresh(),
+      participants: [
+        {
+          name: names[active],
+          agent: active,
+          model: source.model,
+          effort: source.effort,
+        },
+        {
+          name: "Second opinion",
+          agent: active === "claude" ? "codex" : "claude",
+          model: "",
+          effort: "",
+        },
+      ],
+      source: { agent: names[active], messages: source.history.slice(-10) },
+    };
+    openGroup();
+    $("#groupInput").value =
+      "Give a second opinion on the answer above. Where do you agree, disagree, or need more evidence?";
+    group.draft = $("#groupInput").value;
+  }
+  function newConversation() {
+    const session = current();
+    if (session.busy) {
+      toast("Stop the current turn before starting a new conversation");
+      return;
+    }
+    if (active === "group")
+      group = {
+        ...fresh(),
+        participants: session.participants.map((p) => ({ ...p })),
+        source: null,
+      };
+    else chats[active] = fresh();
+    state.attachments = [];
+    renderContexts();
+    if (active === "group") {
+      $("#groupInput").value = "";
+      renderGroup();
+    } else {
+      $("#chatInput").value = "";
+      renderChat();
+    }
+  }
+  async function historyDialog() {
+    const kind = active === "group" ? "group" : "chat",
+      agent = active;
+    modal(
+      "Conversation history",
+      '<p class="help">Loading saved conversations…</p>',
+    );
+    try {
+      const result = await api("/api/conversations?kind=" + kind);
+      const rows = result.conversations.filter(
+        (r) => kind === "group" || r.agent === agent,
+      );
+      $("#modalBody").innerHTML =
+        `<div class="agent-history-list">${rows.map((r, i) => `<button type="button" class="agent-history-row" data-history-index="${i}"><strong>${esc(r.title)}</strong><small>${esc(new Date(r.created).toLocaleString())} · ${esc(kind === "group" ? "Group" : names[r.agent])}</small></button>`).join("") || '<p class="muted">No saved conversations yet.</p>'}</div>`;
+      $("#modalBody").onclick = (event) => {
+        const b = event.target.closest("[data-history-index]");
+        if (!b) return;
+        const r = rows[Number(b.dataset.historyIndex)];
+        if (current().busy) {
+          toast("Stop the current turn before opening a saved conversation");
+          return;
+        }
+        const restored = {
+          ...fresh(r.model, r.effort),
+          id: r.id,
+          title: r.title,
+          history: r.messages.map((m) => ({ ...m })),
+          messages: r.messages.map((m) => ({ ...m, status: "completed" })),
+        };
+        if (kind === "group") {
+          group = {
+            ...restored,
+            participants: r.participants.length
+              ? r.participants
+              : group.participants,
+            source: null,
+          };
+          group.participants = group.participants.map((p) =>
+            typeof p === "string"
+              ? { agent: p, name: names[p], model: "", effort: "" }
+              : p,
+          );
+        } else chats[agent] = restored;
+        $("#modal").close();
+        switchTab(agent);
+      };
+    } catch (error) {
+      $("#modalBody").textContent = error.message;
+    }
+  }
+  function renderContextPicker() {
+    const q = $("#contextSearch").value.toLowerCase();
+    $("#discussContextOptions").innerHTML =
+      (state.data?.files || [])
+        .filter(
+          (f) =>
+            ["md", "txt", "pdf", "csv"].includes(f.type) &&
+            !f.path.includes("evidence-") &&
+            f.path.toLowerCase().includes(q),
+        )
+        .slice(0, 60)
+        .map(
+          (f) =>
+            `<button type="button" class="discuss-context-option" data-agent-context="${esc(f.path)}" role="option"><span class="discuss-context-option-icon">${f.type === "pdf" ? "▣" : "▤"}</span><span class="discuss-context-option-path">${esc(f.path)}</span></button>`,
+        )
+        .join("") || '<p class="discuss-context-empty">No matching files</p>';
+  }
+  function toggleContext() {
+    const picker = $("#discussContextPicker"),
+      opening = picker.hidden;
+    hidePopovers();
+    if (!opening) return;
+    picker.hidden = false;
+    $("#contextSearch").value = "";
+    renderContextPicker();
+    $("#contextSearch").focus();
+  }
+  function promptContext() {
+    modal(
+      "Prompt context",
+      `<p>Your investment policy, imported snapshot, brief and journal are supplied with each question.</p><p class="help">${esc(state.ticker ? "Current ticker: " + state.ticker : "Whole portfolio")}</p>${state.attachments.map((a) => `<p>${esc(a.path)}${a.page ? " · PDF page " + a.page : ""}${a.selection ? " · selected passage" : ""}</p>`).join("") || '<p class="muted">No extra files attached.</p>'}`,
+    );
+  }
+  panel.addEventListener("click", (event) => {
+    const t = event.target.closest("button");
+    if (!t) return;
+    if (t.dataset.agent) {
+      event.preventDefault();
+      event.stopPropagation();
+      switchTab(t.dataset.agent);
+      return;
+    }
+    if (t.dataset.agentContext) {
+      event.preventDefault();
+      event.stopPropagation();
+      const path = t.dataset.agentContext;
+      const f = state.data.research.find((d) => d.path === path);
+      if (!state.attachments.some((a) => a.path === path && !a.page))
+        state.attachments.push({ path, ...(f ? { hash: f.hash } : {}) });
+      hidePopovers();
+      renderContexts();
+      updateContextLabel();
+      return;
+    }
+    if (t.dataset.agentAction === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const action = t.dataset.agentAction;
+    if (action === "new") newConversation();
+    else if (action === "history") historyDialog();
+    else if (action === "model") openModelPicker();
+    else if (action === "group-model") openModelPicker(Number(t.dataset.seat));
+    else if (action === "context") toggleContext();
+    else if (action === "prompt-context") promptContext();
+    else if (action === "group-context") {
+      modal(
+        "Group evidence",
+        `<p class="help">The Group receives your policy, snapshot, journal and these explicit sources.</p>${state.attachments.map((a) => "<p>" + esc(a.path) + (a.page ? " p." + a.page : "") + "</p>").join("") || "<p>No extra files attached. Attach a PDF/page/passage from the reader, or add a file below.</p>"}<div class="file-list">${(
+          state.data?.files || []
+        )
+          .filter(
+            (f) =>
+              ["md", "txt", "pdf"].includes(f.type) &&
+              !f.path.includes("evidence-"),
+          )
+          .slice(0, 30)
+          .map(
+            (f) =>
+              `<button type="button" class="file-card" data-group-attach="${esc(f.path)}">${esc(f.path)}</button>`,
+          )
+          .join("")}</div>`,
+      );
+      $("#modalBody").onclick = (e) => {
+        const b = e.target.closest("[data-group-attach]");
+        if (!b) return;
+        const path = b.dataset.groupAttach;
+        const report = state.data.research.find((d) => d.path === path);
+        if (!state.attachments.some((a) => a.path === path && !a.page))
+          state.attachments.push({
+            path,
+            ...(report ? { hash: report.hash } : {}),
+          });
+        renderContexts();
+        renderGroup();
+        $("#modal").close();
+      };
+    } else if (action === "send-menu") {
+      const menu = $("#discussSendMenu"),
+        opening = menu.hidden;
+      hidePopovers();
+      menu.hidden = !opening;
+      t.setAttribute("aria-expanded", String(opening));
+      menu.querySelector("button").disabled =
+        chats[active].busy ||
+        !chats[active].history.some((m) => m.role === "assistant");
+    } else if (action === "fork") {
+      hidePopovers();
+      forkToGroup();
+    } else if (action === "stop") {
+      const job = current().job;
+      if (job)
+        api("/api/jobs/stop", { id: job }).catch((e) => toast(e.message));
+    } else if (action === "participants") {
+      if (group.busy) {
+        toast("Wait for the current turn before changing participants");
+        return;
+      }
+      modal("Group participants", participantPicker());
+      wireParticipantPicker($("#modalBody"));
+    } else if (action === "preset") {
+      const prompts = {
+        second:
+          "Give a second opinion on the evidence and current thesis. Preserve meaningful disagreements.",
+        thesis:
+          "What is the strongest evidence against holding this investment, and what would invalidate the thesis?",
+        risk: "Does this investment fit my portfolio policy, account placement and concentration limits?",
+      };
+      $("#groupInput").value = prompts[t.dataset.preset];
+      group.draft = $("#groupInput").value;
+      $("#groupInput").focus();
+    }
+  });
+  function wireParticipantPicker(container) {
+    container.onchange = (event) => {
+      const t = event.target;
+      if (t.dataset.profileAgent !== undefined) {
+        const p = group.participants[Number(t.dataset.profileAgent)];
+        p.agent = t.value;
+        p.model = "";
+        p.effort = "";
+      } else if (t.dataset.profileName !== undefined) {
+        group.participants[Number(t.dataset.profileName)].name =
+          t.value.trim() || "Participant";
+      } else if (t.id === "groupCount") {
+        const n = Number(t.value);
+        if (n === 3 && group.participants.length === 2)
+          group.participants.push({
+            name: "Risk",
+            agent: "agy",
+            model: "",
+            effort: "",
+          });
+        if (n === 2) group.participants = group.participants.slice(0, 2);
+        if (container === $("#modalBody")) {
+          container.innerHTML = participantPicker();
+          wireParticipantPicker(container);
+        }
+      }
+      renderGroup();
+    };
+  }
+  wireParticipantPicker($("#groupBody"));
+  $("#chatForm").onsubmit = submitChat;
+  $("#groupForm").onsubmit = submitGroup;
+  for (const id of ["chatInput", "groupInput"])
+    $("#" + id).addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        (id === "chatInput" ? $("#chatForm") : $("#groupForm")).requestSubmit();
+      } else if (e.key === "@" && id === "chatInput") {
+        setTimeout(() => {
+          toggleContext();
+        }, 0);
+      }
+    });
+  $("#contextSearch").oninput = renderContextPicker;
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hidePopovers();
+  });
+  document.addEventListener("click", (e) => {
+    if (
+      !e.target.closest(
+        ".discuss-model-wrap,.group-model-control,.discuss-context-menu,.discuss-context-button,.discuss-send-actions",
+      )
+    )
+      hidePopovers();
+  });
+  const handle = $(".discuss-resize-handle");
+  let width = Number(localStorage.getItem("holdview-agent-width")) || 420;
+  panel.style.setProperty("--agent-panel-width", width + "px");
+  handle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    const move = (e) => {
+      width = Math.max(340, Math.min(640, innerWidth - e.clientX));
+      panel.style.setProperty("--agent-panel-width", width + "px");
+      handle.setAttribute("aria-valuenow", width);
+    };
+    const done = () => {
+      localStorage.setItem("holdview-agent-width", String(width));
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", done);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", done);
+  });
+  handle.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    e.preventDefault();
+    width = Math.max(
+      340,
+      Math.min(640, width + (e.key === "ArrowLeft" ? 20 : -20)),
+    );
+    panel.style.setProperty("--agent-panel-width", width + "px");
+    localStorage.setItem("holdview-agent-width", width);
+  });
+  switchTab("codex");
+  return {
+    openGroup,
+    switchTab,
+    compose(text) {
+      const input = active === "group" ? $("#groupInput") : $("#chatInput");
+      input.value = text;
+      input.focus();
+    },
+    refreshContext() {
+      updateContextLabel();
+      if (active === "group") renderGroup();
+    },
+    async restore() {
+      if (restored) return;
+      restored = true;
+      try {
+        const result = await api("/api/conversations?kind=chat");
+        for (const a of Object.keys(names)) {
+          const record = result.conversations.find((r) => r.agent === a);
+          if (record && !chats[a].messages.length)
+            chats[a] = {
+              ...fresh(record.model, record.effort),
+              id: record.id,
+              title: record.title,
+              history: record.messages,
+              messages: record.messages.map((m) => ({
+                ...m,
+                status: "completed",
+              })),
+            };
+        }
+        if (active !== "group") renderChat();
+      } catch {}
+    },
+  };
+}

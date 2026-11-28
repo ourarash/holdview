@@ -1,0 +1,21 @@
+# Private financial data: keep out of git until git-crypt is set up
+data/
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+.DS_Store
+
+# Build and local test artifacts
+*.egg-info/
+build/
+dist/
+test-results/
+playwright-report/
+.ruff_cache/

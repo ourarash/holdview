@@ -1,0 +1,297 @@
+"""Local threaded web server, following Proseview's small-server approach."""
+from __future__ import annotations
+
+import base64
+import json
+import mimetypes
+import threading
+import traceback
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from .agents import capabilities
+from .imports import SCHEMAS, import_csv, inspect_csv
+from .market import event_study, refresh_filings, refresh_prices, refresh_many, symbol_search, decision_scorecard, portfolio_what_if, prices_for_chart
+from .portfolio import number, portfolio, pretrade
+from .research import pdf_pages, save_edit, upload_pdf
+from .store import csv_text, digest, now, read_record, uid
+from .workflows import Jobs
+from .remote import LOGIN_HEADER
+from .files import create_note, rename_file, reveal_file, capabilities as file_capabilities
+from .quotes import latest_quote, watchlist_view
+from .search import search_workspace
+
+STATIC = Path(__file__).parent / "static"
+
+
+class App:
+    def __init__(self, store, runner=None, remote=None):
+        self.store = store
+        self.jobs = Jobs(store, runner)
+        self.remote = remote
+        self.model_catalogs = {}
+        self.search_cache = {}
+
+    def conversations(self, mode):
+        """Latest saved turn in each conversation; transcripts remain Markdown."""
+        conversations = {}
+        for record in self.store.records("chats"):
+            if record.get("kind") != mode:
+                continue
+            key = record.get("conversation_id") or record["path"]
+            if key in conversations:
+                continue
+            question = record.get("question", "")
+            body = record["body"]
+            if record.get("chat_schema") != 1 and mode == "chat":
+                body = body.split("\n\n# Agent answer\n\n", 1)[-1]
+            messages = list(record.get("history") or [])
+            if question:
+                messages.append({"role": "user", "text": question})
+            messages += record.get("group_turns") or [{"role": "assistant", "agent": record.get("agent", "codex"), "text": body}]
+            conversations[key] = {"id": key, "kind": mode, "agent": record.get("agent", "codex"),
+                                  "title": record.get("title") or question[:90] or record["path"],
+                                  "created": record.get("created", ""), "messages": messages,
+                                  "participants": record.get("participants", []), "model": record.get("model", ""),
+                                  "effort": record.get("effort", ""), "path": record["path"]}
+        return list(conversations.values())
+
+    def state(self):
+        p = portfolio(self.store)
+        return {"portfolio": p, "files": self.store.files(), "research": self.store.rows("research/index.csv"),
+                "journal": self.store.journal(), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]),
+                "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
+                "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
+
+    def post(self, route, data):
+        s = self.store
+        if route == "/api/import/inspect":
+            return inspect_csv(data["content"], int(data.get("skip_rows", 0)))
+        if route == "/api/import":
+            return import_csv(s, data)
+        if route == "/api/research/upload":
+            try:
+                content = base64.b64decode(data["data"], validate=True)
+            except ValueError:
+                raise ValueError("Invalid PDF upload") from None
+            return upload_pdf(s, data["name"], content, data.get("report_date", ""))
+        if route == "/api/files/save":
+            return save_edit(s, data["path"], data["content"], data["hash"])
+        if route == "/api/files/new":
+            return create_note(s, data["name"], data.get("content", ""))
+        if route == "/api/files/rename":
+            return rename_file(s, data["path"], data["name"], data["hash"])
+        if route == "/api/files/reveal":
+            return reveal_file(s, data["path"])
+        if route == "/api/pretrade":
+            return pretrade(s, data)
+        if route == "/api/journal":
+            return s.log_decision(data, portfolio(s), data.get("provenance"))
+        if route == "/api/journal/fill":
+            if not any(e["id"] == data.get("decision_id") for e in s.journal()):
+                raise ValueError("Unknown journal decision")
+            quantity, price = number(data.get("shares")), number(data.get("price"))
+            if quantity <= 0 or price <= 0 or not data.get("account"):
+                raise ValueError("A fill needs positive quantity, price and account")
+            from datetime import date
+            date.fromisoformat(data["date"])
+            row = {"id": uid(), "decision_id": data["decision_id"], "type": "fill", "created": now(), "date": data["date"],
+                   "shares": str(quantity), "price": str(price), "account": str(data["account"]), "transaction_id": str(data.get("transaction_id", ""))}
+            s.append("journal/events.csv", row)
+            return row
+        if route == "/api/calendar":
+            from datetime import date
+            ticker = str(data.get("ticker", "")).strip().upper()
+            if not ticker or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^" for c in ticker):
+                raise ValueError("Invalid ticker")
+            event_date = str(data.get("date", ""))
+            date.fromisoformat(event_date)
+            source = str(data.get("source", ""))
+            if not source.startswith("https://"):
+                raise ValueError("An earnings date needs its original HTTPS source")
+            status = str(data.get("status", "confirmed"))
+            if status not in {"confirmed", "estimated", "reported"}:
+                raise ValueError("Choose confirmed, estimated or reported")
+            with s.lock:
+                rows = [r for r in s.rows("calendar.csv") if not (r["ticker"] == ticker and r["date"] == event_date)]
+                rows.append({"ticker": ticker, "date": event_date, "status": status, "source": source, "confirmed_at": now()})
+                s.put_rows("calendar.csv", sorted(rows, key=lambda r: r["date"]))
+            return {"message": "Sourced earnings date saved"}
+        if route == "/api/watchlist":
+            ticker = str(data.get("ticker", "")).strip().upper()
+            if not ticker or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^" for c in ticker):
+                raise ValueError("Invalid ticker")
+            if data.get("operation") == "remove":
+                with s.lock:
+                    s.put_rows("watchlist.csv", [r for r in s.rows("watchlist.csv") if r["ticker"] != ticker], ["ticker", "trigger_kind", "trigger_value", "added"])
+                return {"ticker": ticker, "removed": True}
+            trigger = str(data.get("trigger_kind", ""))
+            value = str(data.get("trigger_value", ""))
+            if trigger not in {"", "price_above", "price_below"}:
+                raise ValueError("Choose a price trigger")
+            if trigger:
+                if number(value) <= 0:
+                    raise ValueError("A price trigger must be positive")
+            with s.lock:
+                rows = [r for r in s.rows("watchlist.csv") if r["ticker"] != ticker]
+                rows.append({"ticker": ticker, "trigger_kind": trigger, "trigger_value": value, "added": now()})
+                s.put_rows("watchlist.csv", rows)
+            return {"ticker": ticker}
+        if route == "/api/jobs":
+            return self.jobs.submit(data.pop("kind"), data)
+        if route == "/api/jobs/stop":
+            return self.jobs.stop(data["id"])
+        if route == "/api/prices/refresh":
+            return refresh_prices(s, data["ticker"], data.get("source", "yahoo"), use_cache=bool(data.get("use_cache", False)), interval=data.get("interval", "1d"))
+        if route == "/api/prices/refresh-all":
+            return refresh_many(s, data.get("tickers"), bool(data.get("use_cache", False)))
+        if route == "/api/filings/refresh":
+            return refresh_filings(s, data["ticker"])
+        if route == "/api/what-if":
+            return portfolio_what_if(s, data["start"], data["end"], data.get("cap_largest_pct"))
+        if route == "/api/events":
+            result = event_study(s, data["ticker"], data["events"])
+            from .store import markdown_record
+            s.write("investigations/event-study-" + uid() + ".md", markdown_record({"kind": "event_study", "created": now(), "ticker": data["ticker"]}, "# Event study\n\n```json\n" + json.dumps(result, indent=2) + "\n```"), immutable=True)
+            return result
+        raise ValueError("Unknown action")
+
+
+def make_server(app, port=0, *, remote_only=False):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "Holdview/0.1"
+
+        def log_message(self, fmt, *args):
+            pass
+
+        def trusted(self):
+            if remote_only:
+                allowed = bool(app.remote and app.remote.gate.allows(self.headers))
+                if allowed:
+                    app.remote.seen()
+                return allowed
+            try:
+                host = urlparse("http://" + self.headers.get("Host", "")).hostname
+            except ValueError:
+                return False
+            if host in {"127.0.0.1", "localhost", "::1"}:
+                origin = self.headers.get("Origin")
+                return not origin or urlparse(origin).netloc == self.headers.get("Host")
+            return bool(app.remote and app.remote.gate.allows(self.headers))
+
+        def send(self, data, status=200, content_type="application/json"):
+            if content_type == "application/json":
+                data = json.dumps(data, ensure_ascii=False).encode()
+            elif isinstance(data, str):
+                data = data.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store" if not self.path.startswith("/static/vendor/") else "private, max-age=3600")
+            self.end_headers()
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_GET(self):
+            if not self.trusted():
+                return self.send({"error": "This workspace is local/private"}, 403)
+            path = urlparse(self.path)
+            q = parse_qs(path.query)
+            try:
+                if path.path == "/api/state":
+                    return self.send(app.state())
+                if path.path == "/api/health":
+                    return self.send({"ok": True})
+                if path.path == "/api/scorecard":
+                    return self.send(decision_scorecard(app.store))
+                if path.path == "/api/search":
+                    return self.send({"results": search_workspace(app.store, q.get("q", [""])[0], app.search_cache)})
+                if path.path == "/api/symbols":
+                    return self.send({"results": symbol_search(q.get("q", [""])[0])})
+                if path.path == "/api/quotes":
+                    ticker = q.get("ticker", [""])[0].upper()
+                    from .market import price_cache_base
+                    price_cache_base(ticker)
+                    return self.send({"quote": latest_quote(app.store, ticker), "spy": latest_quote(app.store, "SPY")})
+                if path.path == "/api/conversations":
+                    return self.send({"conversations": app.conversations(q.get("kind", ["chat"])[0])})
+                if path.path == "/api/agents/models":
+                    agent = q.get("agent", ["codex"])[0]
+                    cached = app.model_catalogs.get(agent)
+                    if not cached or time.monotonic() - cached[0] > 180:
+                        catalog = app.jobs.runner.models(agent)
+                        app.model_catalogs[agent] = (time.monotonic(), catalog)
+                    return self.send({"catalog": app.model_catalogs[agent][1]})
+                if path.path == "/api/job":
+                    return self.send(app.jobs.get(q["id"][0]))
+                if path.path == "/api/file":
+                    relative = q["path"][0]
+                    target = app.store.path(relative)
+                    if target.suffix not in {".md", ".txt", ".csv", ".pdf"}:
+                        raise ValueError("Unsupported workspace file")
+                    if target.suffix == ".pdf":
+                        return self.send(target.read_bytes(), content_type="application/pdf")
+                    text = target.read_text(encoding="utf-8")
+                    return self.send({"path": relative, "content": text, "hash": digest(text), **file_capabilities(relative)})
+                if path.path == "/api/files/info":
+                    relative = q["path"][0]
+                    target = app.store.path(relative)
+                    if not target.is_file():
+                        raise ValueError("File not found")
+                    return self.send({"path": relative, "absolute_path": str(target), "hash": digest(target.read_bytes()), **file_capabilities(relative)})
+                if path.path == "/api/files/raw":
+                    target = app.store.path(q["path"][0])
+                    if target.suffix.lower() not in {".md", ".txt", ".csv", ".pdf"}:
+                        raise ValueError("Unsupported workspace file")
+                    return self.send(target.read_bytes(), content_type="application/pdf" if target.suffix.lower() == ".pdf" else "text/plain; charset=utf-8")
+                if path.path == "/api/pdf/pages":
+                    return self.send({"pages": pdf_pages(app.store, q["path"][0])})
+                if path.path == "/api/prices":
+                    ticker = q.get("ticker", [""])[0]
+                    source = q.get("source", [""])[0]
+                    return self.send(prices_for_chart(app.store, ticker, source, q.get("interval", ["1d"])[0]))
+                if path.path == "/api/template":
+                    kind = q.get("kind", ["positions"])[0]
+                    return self.send(csv_text([], SCHEMAS[kind]), content_type="text/csv; charset=utf-8")
+                if path.path == "/":
+                    return self.send((STATIC / "index.html").read_bytes(), content_type="text/html; charset=utf-8")
+                if path.path.startswith("/static/"):
+                    target = (STATIC / unquote(path.path[8:])).resolve()
+                    if not target.is_relative_to(STATIC.resolve()) or not target.is_file():
+                        return self.send({"error": "Not found"}, 404)
+                    mime = "text/javascript" if target.suffix in {".js", ".mjs"} else mimetypes.guess_type(target)[0] or "application/octet-stream"
+                    return self.send(target.read_bytes(), content_type=mime)
+                return self.send({"error": "Not found"}, 404)
+            except FileNotFoundError:
+                self.send({"error": "File not found"}, 404)
+            except (ValueError, KeyError, TypeError) as exc:
+                self.send({"error": str(exc)}, 400)
+            except Exception as exc:
+                traceback.print_exc()
+                self.send({"error": "The operation failed: " + str(exc)}, 500)
+
+        def do_POST(self):
+            if not self.trusted():
+                return self.send({"error": "This workspace is local/private"}, 403)
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 42 * 1024 * 1024:
+                    return self.send({"error": "Request must be under 42 MB"}, 413)
+                data = json.loads(self.rfile.read(size))
+                if not isinstance(data, dict):
+                    raise ValueError("Request must be an object")
+                if remote_only and urlparse(self.path).path in {"/api/import", "/api/research/upload", "/api/files/reveal"}:
+                    return self.send({"error": "Imports stay desktop-only"}, 403)
+                self.send(app.post(urlparse(self.path).path, data))
+            except (ValueError, KeyError, TypeError) as exc:
+                self.send({"error": str(exc)}, 400)
+            except Exception as exc:
+                traceback.print_exc()
+                self.send({"error": str(exc)}, 500)
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)

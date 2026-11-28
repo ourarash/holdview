@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import webbrowser
+from pathlib import Path
+
+from .store import Store
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="holdview", description="Personal investment research and decisions, locally")
+    parser.add_argument("--data", type=Path, default=Path("data"), help="Private workspace folder (default: data/)")
+    sub = parser.add_subparsers(dest="command")
+    serve = sub.add_parser("serve", help="Open the web app")
+    serve.add_argument("--port", type=int, default=8788)
+    serve.add_argument("--port-file", type=Path, help=argparse.SUPPRESS)
+    serve.add_argument("--no-browser", action="store_true")
+    serve.add_argument("--remote", action="store_true", help="Serve privately over Tailscale")
+    sub.add_parser("init", help="Initialize an empty private workspace")
+    sub.add_parser("demo", help="Create an explicitly synthetic demo in an empty workspace")
+    sub.add_parser("status", help="Portfolio, diff and data availability as JSON")
+    imp = sub.add_parser("import", help="Import a known CSV or original PDF")
+    imp.add_argument("file", type=Path)
+    imp.add_argument("--kind", choices=("positions", "lots", "transactions", "prices"), default="positions")
+    for flag in ("broker", "account", "account-type", "as-of", "coverage-start", "coverage-end", "ticker"):
+        imp.add_argument("--" + flag, default="")
+    imp.add_argument("--mapping", type=Path, help="JSON object: target field -> exact source header")
+    imp.add_argument("--skip-rows", type=int, default=0)
+    for name in ("review", "brief", "chat", "group", "digest", "investigation", "signal", "transcript"):
+        p = sub.add_parser(name, help=f"Run a user-triggered {name} workflow")
+        p.add_argument("question", nargs="?", default="")
+        p.add_argument("--ticker", default="")
+        p.add_argument("--agent", choices=("codex", "claude", "agy"), default="codex")
+        p.add_argument("--model", default="")
+        p.add_argument("--web", action="store_true", help="Allow agent web research")
+        p.add_argument("--attach", action="append", default=[], help="Relative workspace file to include")
+        p.add_argument("--participants", default="codex,claude")
+    journal = sub.add_parser("journal", help="Confirm an append-only decision")
+    journal.add_argument("ticker")
+    journal.add_argument("--action", required=True, choices=("hold", "trim", "add", "sell", "watch"))
+    journal.add_argument("--reason", required=True)
+    journal.add_argument("--invalidation", default="")
+    journal.add_argument("--recheck", required=True)
+    args = parser.parse_args(argv)
+    store = Store(args.data)
+    try:
+        if args.command == "init":
+            result = {"workspace": str(store.root)}
+        elif args.command == "demo":
+            from .demo import seed_demo
+            result = seed_demo(store)
+        elif args.command == "status":
+            from .portfolio import portfolio
+            result = portfolio(store)
+        elif args.command == "import":
+            if args.file.suffix.lower() == ".pdf":
+                from .research import upload_pdf
+                result = upload_pdf(store, args.file.name, args.file.read_bytes())
+            else:
+                from .imports import import_csv
+                metadata = {key: getattr(args, key) for key in ("broker", "account", "account_type", "as_of", "coverage_start", "coverage_end") if getattr(args, key)}
+                result = import_csv(store, {"kind": args.kind, "content": args.file.read_text(encoding="utf-8-sig"), "metadata": metadata, "mapping": json.loads(args.mapping.read_text()) if args.mapping else None, "skip_rows": args.skip_rows, "ticker": args.ticker})
+        elif args.command == "journal":
+            from .portfolio import portfolio
+            result = store.log_decision(vars(args), portfolio(store))
+        elif args.command in {"review", "brief", "chat", "group", "digest", "investigation", "signal", "transcript"}:
+            from .workflows import Jobs
+            jobs = Jobs(store)
+            data = vars(args).copy()
+            ticker = args.ticker or (args.question if args.command in {"review", "brief", "signal"} else "")
+            data.update(ticker=ticker, attachments=[{"path": a} for a in args.attach], participants=args.participants.split(","))
+            job = jobs.submit(args.command, data)
+            try:
+                while job["status"] in {"queued", "running"}:
+                    time.sleep(.25)
+                    job = jobs.get(job["id"])
+                if job["status"] != "completed":
+                    raise ValueError(job["error"])
+                print(job["text"])
+                print("\nSaved: " + str(store.path(job["path"])), file=sys.stderr)
+            finally:
+                jobs.close()
+            return
+        else:
+            from .server import App, make_server
+            from .remote import RemoteSession
+            remote = RemoteSession.prepare() if getattr(args, "remote", False) else None
+            app = App(store, remote=remote)
+            server = make_server(app, getattr(args, "port", 8788))
+            port = server.server_address[1]
+            remote_server = None
+            if remote:
+                import threading
+                # As in Proseview, phone requests get a separate listener with
+                # unconditional Tailscale identity checks, even on GET requests.
+                remote_server = make_server(app, 0, remote_only=True)
+                threading.Thread(target=remote_server.serve_forever, daemon=True).start()
+                remote.start(remote_server.server_address[1])
+            url = remote.identity.url if remote else f"http://127.0.0.1:{port}"
+            if getattr(args, "port_file", None):
+                args.port_file.write_text(str(port))
+            print(f"Holdview: {url}\nWorkspace: {store.root}", flush=True)
+            if not getattr(args, "no_browser", False):
+                webbrowser.open(url)
+            try:
+                server.serve_forever(poll_interval=.2)
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.server_close()
+                app.jobs.close()
+                if remote:
+                    remote.stop()
+                if remote_server:
+                    remote_server.shutdown()
+                    remote_server.server_close()
+            return
+        print(json.dumps(result, indent=2))
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"Holdview: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
