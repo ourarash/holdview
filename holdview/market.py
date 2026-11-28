@@ -296,6 +296,8 @@ def prices_for_chart(store, ticker, source="", interval="1d", *, base_override=N
         source = 'yahoo'
     price_cache_base(ticker, source, interval)
     base = base_override or (price_cache_base(ticker, source, interval) if source else active_base(store, ticker))
+    if source == 'local' and not store.path(base + '.csv').exists():
+        base = f'prices/{ticker}'
     metadata = store.rows(base + "-source.csv")
     rows, adjusted = adjusted_chart_rows(store.rows(base + ".csv"))
     note = "OHLC adjusted for splits/dividends using the provider's adjusted close; volume as supplied." if adjusted else "Unadjusted OHLC: adjustment data is incomplete; splits/dividends may affect this chart."

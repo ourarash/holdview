@@ -44,7 +44,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     const signal = state.data.signals?.[ticker];
     if (signal?.params) {
       state.chartInterval = signal.interval;
-      state.chartSource = signal.params.source;
+      state.chartSource = signal.params.source === "legacy" ? "" : signal.params.source;
       state.chartPeriods = legacyPeriods(signal.params.parameters);
     }
     state.chartPeriods = { ...defaults, ...state.chartPeriods };
@@ -103,7 +103,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           warning += `${symbol}: ${e.message} `;
         }
       return api(
-        `/api/prices?ticker=${encodeURIComponent(symbol)}&source=${source === "local" ? "" : source}&interval=${interval}`,
+        `/api/prices?ticker=${encodeURIComponent(symbol)}&source=${source}&interval=${interval}`,
       );
     }
     let r, comparison;
@@ -122,7 +122,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       signal = await api("/api/signals/read", {
         ticker,
         interval,
-        source: source === "local" ? "" : source,
+        source: source,
         periods: p,
       });
       r.rows = signal.rows;
@@ -679,7 +679,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             : t;
         state.chartContext = {
           ticker,
-          source: source === "local" ? "" : source,
+          source: source,
           interval,
           from: canonical(bounds.from),
           to: canonical(bounds.to),

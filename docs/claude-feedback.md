@@ -4,6 +4,8 @@ Nov 28, 2026 · Claude review for Ari. Completed foundations, guided downloads a
 
 Rules carried over from the PRD: code does exact work, agents do judgment with sources; unknown input stops with "this needs X"; missing data is unavailable, never zero; nothing moves money without you. **Review cadence is configurable, not assumed.** You may check daily or intraday if the app proves useful, so every interval and trigger in this document is a setting.
 
+**Latest UX preference (Ari):** items with an information icon open their explanation on click and have no hover text. This supersedes the hover-popover requirements below.
+
 ## Priority 0: before more features
 
 ### 0.1 Run the first real session (gate)
@@ -74,19 +76,19 @@ One glance per holding (and per watchlist ticker): how the price is behaving, wh
 **Inputs (each normalized to −1…+1, equal weight unless the scorecard later justifies otherwise):**
 1. **Trend:** price vs. 50- and 200-period SMA (above both = +1, below both = −1, mixed = 0), plus the 50-vs-200 cross.
 2. **Momentum:** MACD vs. signal line, plus rate of change over two lookbacks scaled to the interval (daily: 3-month and 12-month return).
-3. **Stretch:** RSI(14) and position within Bollinger(20, 2). Oversold scores positive and overbought negative (mean-reversion reading). It's shown as its own bar because it often disagrees with trend, and that disagreement is information. **Polarity rule:** do not let a mean-reverting `Stretch` score silently cancel a clean breakout toward Neutral inside a *"Weak ↔ Strong trend"* needle—either keep the semicircular needle purely directional (**Trend + Momentum + Drawdown**) with **Stretch** as a clearly annotated companion bar/pill (`Overbought` / `Oversold`), or label the composite dial *"Technical posture"* and explicitly document Stretch's pull in the hover info.
+3. **Stretch:** RSI(14) and position within Bollinger(20, 2). Oversold scores positive and overbought negative (mean-reversion reading). It's shown as its own bar because it often disagrees with trend, and that disagreement is information. **Polarity rule:** do not let a mean-reverting `Stretch` score silently cancel a clean breakout toward Neutral inside a *"Weak ↔ Strong trend"* needle—either keep the semicircular needle purely directional (**Trend + Momentum + Drawdown**) with **Stretch** as a clearly annotated companion bar/pill (`Overbought` / `Oversold`), or label the composite dial *"Technical posture"* and explicitly document Stretch's pull in the click-to-open details.
 4. **Drawdown:** % below the trailing high for the window (daily: 52-week high), scored directionally: near the trailing high = `+1`, deep drawdown = `−1`.
 
 **Rules:**
 - Use the existing `technicals.indicators()` math and extend it where needed (rate of change, drawdown). One implementation feeds both the chart and the gauge.
 - If there's not enough history for an input on the chosen interval, that bar shows **unavailable** and the needle uses the remaining inputs, with "3 of 4 inputs" shown. If fewer than 2 inputs are available, the gauge shows "Not enough history".
 - **Intraday feed & freshness honesty:** Show the data timestamp, feed, and market status (`Yahoo · 1D · last bar Nov 27 close`; intraday shows exchange time plus `market closed` outside regular hours). Account for free-feed history caps (Yahoo limits `1m` to ~7 days and `5m`/`15m` to ~60 days, so 200-bar SMAs cleanly degrade to `unavailable`), keep intraday refresh manual or opt-in (no aggressive background polling), and label volume-source caveats if free IEX volume is used for VWAP or OBV.
-- **Explain every number and color (`i` button + hover popover):** Every gauge score, arc color band, input bar, mini-gauge, and action pill must expose a calm Proseview-style **`i`** info button and instant hover popover stating **Color meaning** (terracotta / neutral graphite / sage), **Why** (raw values, formula, timestamp), and **How to read it** (plain-English interpretation).
+- **Explain every number and color (`i` button):** Every gauge score, arc color band, input bar, mini-gauge, and action pill must expose a calm Proseview-style **`i`** info button that opens an explanation stating **Color meaning** (terracotta / neutral graphite / sage), **Why** (raw values, formula, timestamp), and **How to read it** (plain-English interpretation).
 - **Breakdown & click-to-plot on chart:** Click the gauge to see a breakdown table of each input's raw value, its score, and the formula in one line. Clicking any input bar, breakdown row (`Trend`, `Momentum`, `Stretch`, `Drawdown`), or enabled Part E module pill jumps to **`Chart & Indicators`** and plots/highlights that exact overlay or sub-pane (`SMA 50/200`, `MACD`, `RSI + Bollinger`, `52w High`, `Ichimoku`, `Sequential (9/13)`, `ADX`, `ATR`, `VWAP`).
 
 ### Part B: Action label (rules + events + review, with the gauge as a tiebreaker)
 
-- [x] Layers 1–2: exact position/sector cap checks, journal triggers and rechecks; header/table labels with hover and click explanations, tax-lot and wash-sale context. Cap breaches take precedence within the rules layer. 156 backend/HTTP and 60 browser tests pass.
+- [x] Layers 1–2: exact position/sector cap checks, journal triggers and rechecks; header/table labels with click-to-explain details, tax-lot and wash-sale context. Cap breaches take precedence within the rules layer. 156 backend/HTTP and 60 browser tests pass.
 **Labels:** Hold · Watch · Consider trim · Consider adding · Review now. Each comes with 1–4 "because" chips.
 
 **Layers, in precedence order:**
@@ -101,7 +103,7 @@ One glance per holding (and per watchlist ticker): how the price is behaving, wh
 **Where it shows:**
 - **`Chart & Indicators` tab (primary home for the full gauge):** Full semicircular dial + 4 input bars docked right beside the candlestick chart, sharing the exact same interval picker and `technicals.indicators()` math, with click-to-plot breakdown rows underneath.
 - **Ticker header (calm):** Action label pill + compact clickable mini-dial (clicking opens `Chart & Indicators` or details), keeping the top header uncluttered in Proseview's calm style.
-- **Portfolio table:** Label pill + mini gauge per row (both with `i` / hover popovers), sortable.
+- **Portfolio table:** Label pill + mini gauge per row (both with click-to-explain `i` buttons), sortable.
 - **Home "Needs a look":** Only `Review now` and rule-driven labels (not trend-only changes).
 - Optional, off by default: an in-app notice when a label changes. No push notifications.
 
@@ -148,7 +150,7 @@ Notes:
 ### Part F: Chart & Indicators UX ([mock-chart-ux.html](mock-chart-ux.html))
 Make the `Chart & Indicators` canvas calm, self-explanatory, and laptop-friendly:
 - **Stop hijacking vertical laptop scrolling (while keeping left/right pan):** Disable bare vertical mouse-wheel zoom (`handleScroll.mouseWheel = false`, `handleScale.mouseWheel = false`, keep `pinch: true`) so scrolling up/down flows smoothly through the page. Intercept horizontal trackpad swipes (`|deltaX| > |deltaY|`) to pan left/right along the timeline (in addition to drag-to-pan), zoom only when holding **`⌘` (or `Ctrl`) + scroll**, via trackpad pinch, or via subtle corner **`+` / `−` / `Fit`** buttons, and show a quiet 1.5s fade hint (`Hold ⌘ + scroll to zoom · Swipe left/right to pan`) on vertical scroll.
-- **Live OHLCV & interactive curve legend (zero mystery lines):** Pin a translucent top-left legend on the price pane and inside each sub-pane (`MACD`, `RSI`, etc.) with color dots/dashes and live numbers at the crosshair date. Hovering any curve chip opens a calm popover explaining what that line is, its value, and `%` distance from price; clicking a chip mutes/unmutes that line immediately without opening settings.
+- **Live OHLCV & interactive curve legend (zero mystery lines):** Pin a translucent top-left legend on the price pane and inside each sub-pane (`MACD`, `RSI`, etc.) with color dots/dashes and live numbers at the crosshair date. An `i` beside each curve opens a calm explanation of what that line is, its value, and `%` distance from price; clicking a chip mutes/unmutes that line immediately without opening settings.
 - **Replace the ambiguous `Indicators` button with `Studies & Settings (n) ▾`:** Replace the bare 8-input parameter dump and harsh default focus ring with a grouped, Proseview-styled popover (*Trend & Volatility*, *Levels & Portfolio Context*, *Oscillators*, *Chart Signal Triangles*). Each study has an on/off toggle, color dot, **`i`** explanation icon, and collapsible **`Tune`** inputs; include **`Reset to defaults`**, **`✕`**, click-outside, and **`Esc` to close**.
 - **Auto Fibonacci, Portfolio overlays, Presets & Benchmark compare:**
   - **Auto Fibonacci Retracement** (`23.6% / 38.2% / 50.0% / 61.8%`) computed in code from the visible range's swing high/low.
@@ -158,14 +160,14 @@ Make the `Chart & Indicators` canvas calm, self-explanatory, and laptop-friendly
 
 ### Acceptance checklist (signals & chart UX)
 - [x] Full gauge + 4 input bars render synced beside the chart in **`Chart & Indicators`** (sharing the same interval picker), a calm **Action pill + clickable mini-dial** appears in the Ticker header, and mini-gauges appear in the Portfolio table. Missing inputs show as unavailable, intraday timestamps show `market closed` when applicable, and "Not enough history" appears when fewer than 2 inputs are available.
-- [x] Every gauge score, arc color, input bar, mini-gauge, and Action pill has a calm **`i`** info button / hover popover explaining its color meaning, exact reason/values, and plain-English interpretation.
+- [x] Every gauge score, arc color, input bar, mini-gauge, and Action pill has a calm **`i`** button opening details that explain its color meaning, exact reason/values, and plain-English interpretation.
 - [ ] Gauge breakdown shows raw values, scores and formulas, and clicking any input bar, breakdown row, or Part E module chip plots/highlights that indicator directly on the chart. The same indicator code feeds the chart and the gauge.
-- [ ] Chart never hijacks vertical laptop page scrolling (up/down scrolls the page freely; left/right trackpad swipe and drag pan the timeline; zoom triggers only on `⌘`/`Ctrl` + scroll, pinch, or `+ / − / Fit`); every visible curve and sub-pane has a live color-coded legend chip with hover explanation and click-to-mute.
+- [ ] Chart never hijacks vertical laptop page scrolling (up/down scrolls the page freely; left/right trackpad swipe and drag pan the timeline; zoom triggers only on `⌘`/`Ctrl` + scroll, pinch, or `+ / − / Fit`); every visible curve and sub-pane has a live color-coded legend chip with a click-to-explain `i` and click-to-mute.
 - [ ] `Studies & Settings (n) ▾` popover groups studies with on/off switches, `i` explanations, collapsible `Tune` inputs, `Reset to defaults`, and `Esc` / click-outside close; supports Auto Fibonacci, Cost Basis, Presets, `+ SPY %`, and toggleable readable signal markers (`MACD`, `RSI`, `Journal` — no bare 1-letter codes) with automatic crosshair hover cards.
 - [ ] The action label follows the layer precedence. Cap breaches and triggers can't be overridden by trend. Tax chips appear whenever trim or sell is suggested. Conflicts are written as one line.
 - [ ] No UI string says "Buy now", "Strong Buy" or "Strong Sell".
 - [x] Readings and labels are logged append-only with `source` (`batch`/`on_demand`) and `config_hash` and deduped per bar. The scorecard reports per interval with sample sizes, overlap flags and "too few to trust".
-- [ ] The signal snapshot is in every review/brief/overview/chat fact pack. "Ask about this" attaches it to the dock. Cited numbers are checked against the snapshot.
+- [x] The signal snapshot is in every review/brief/overview/chat fact pack. "Ask about this" attaches it to the dock. Agent-declared numeric claims are checked against the snapshot; undeclared prose is explicitly unverified.
 - [ ] Indicator modules (first batch above) render on the chart, appear in the agent snapshot, have per-indicator track records, and only move the gauge through their assigned group's shared weight. Each has synthetic-series tests, including the Sequential count edge cases (setup interrupted, countdown completed, perfected 9).
 - [x] Tests use synthetic price series with known outcomes (uptrend, downtrend, sideways, split-adjusted) and verify each input score and the final label.
 

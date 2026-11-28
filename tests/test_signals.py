@@ -49,6 +49,17 @@ def test_readings_deduplicate_by_closed_bar_config_and_preserve_exact_parameters
     assert json.loads(store.rows('signals/readings.csv')[0]['params_json'])['weights']['trend'] == '1'
 
 
+def test_equivalent_numeric_settings_and_automatic_source_do_not_fork_series(demo):
+    first = reading(demo, 'NVDA')
+    from holdview.signal_config import config
+    choice = config(demo, 'NVDA')
+    choice['weights']['trend'] = '1.0'
+    choice['parameters']['bollinger']['multiplier'] = '2.00'
+    choice['enabled'].reverse()
+    save_config(demo, 'NVDA', {**choice, 'source': 'local'})
+    assert reading(demo, 'NVDA')['config_hash'] == first['config_hash']
+
+
 def test_settings_are_per_ticker_and_interval_and_never_silently_accept_unknowns(store):
     save_config(store, 'TEST', {'interval': '1h', 'source': 'yahoo', 'weights': {'trend': '2', 'momentum': '1', 'drawdown': '0'}})
     from holdview.signal_config import config

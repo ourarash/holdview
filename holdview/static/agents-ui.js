@@ -884,6 +884,8 @@ export function setupAgentUI(host) {
     },
     switchTab,
     compose(text) {
+      if (active === "group") group.draft = text;
+      else chats[active].draft = text;
       const input = active === "group" ? $("#groupInput") : $("#chatInput");
       input.value = text;
       input.focus();

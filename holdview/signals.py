@@ -12,6 +12,14 @@ from .store import digest, now
 
 GROUPS = ('trend', 'momentum', 'stretch', 'drawdown')
 DIRECTIONAL = ('trend', 'momentum', 'drawdown')
+SCORE_FORMULAS = {
+    'sma': 'Mean of price placement (mean signs of close minus each SMA) and sign(fast SMA minus slow SMA).',
+    'macd': 'Sign of MACD minus its signal line: -1, 0 or +1.',
+    'roc': 'Mean of the signs of short and long rate of change.',
+    'rsi': 'At/below the configured low threshold: +1; at/above the high threshold: -1; otherwise 0.',
+    'bollinger': 'Close below the lower band: +1; above the upper band: -1; otherwise 0.',
+    'drawdown': 'Clamp 1 + 2 × drawdown% / configured deep-drawdown threshold to -1…+1.',
+}
 
 
 def exact_json(value):
@@ -50,7 +58,8 @@ def gauge(rows, choices):
     for name in choices['enabled']:
         spec = specs[name]
         value = module_score(name, latest, choices['thresholds'])
-        modules[name] = {**spec, 'score': value, 'values': {k: latest.get(k) for k in spec['fields']},
+        modules[name] = {**spec, 'score': value, 'values': {'close': latest.get('close'), **{k: latest.get(k) for k in spec['fields']}},
+                         'score_formula': SCORE_FORMULAS.get(name), 'thresholds': choices['thresholds'],
                          'available': bool(latest) and len(rows) >= spec['minimum_history']
                                       and any(latest.get(k) is not None for k in spec['fields'])}
         if spec['group'] and value is not None:
@@ -94,27 +103,38 @@ def bar_complete(row, interval, metadata, current=None):
                 and datetime.fromtimestamp(int(end), zone).date() == day)
 
 
-def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_source='on_demand', log=True, include_rows=True):
+def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_source='on_demand', log=True,
+            include_rows=True, parameters_override=None):
     from .market import prices_for_chart, price_cache_base
     from .price_cache import active_base
     from .portfolio import portfolio as portfolio_view
     from .actions import action_for
     choices = config(store, ticker, interval, source)
+    if parameters_override:
+        from .indicators import parameters
+        choices['parameters'] = parameters({name: {**p, **parameters_override.get(name, {})}
+                                            for name, p in choices['parameters'].items()})
     interval, source = choices['interval'], choices['source']
     if interval in {'1m', '5m', '15m', '1h'}:
         if source not in {'', 'yahoo'}:
             raise ValueError('This needs Yahoo Finance for minute or hourly candles')
         source = choices['source'] = 'yahoo'
-    data = prices_for_chart(store, ticker, '' if source == 'local' else source, interval)
+    data = prices_for_chart(store, ticker, source, interval)
     metadata = next(iter(data['source']), {})
     all_rows = data['rows']
     rows = [r for r in all_rows if bar_complete(r, interval, metadata)]
     p = portfolio if portfolio is not None else portfolio_view(store, raw=True)
     settings = p['settings']
-    rules = {k: settings[k] for k in ('position_cap_pct', 'stock_sector_cap_pct', 'tax_long_term_notice_days')}
-    params = {**choices, 'rules': rules, 'version': 1}
+    rules = {k: format(dec(settings[k]).normalize(), 'f')
+             for k in ('position_cap_pct', 'stock_sector_cap_pct', 'tax_long_term_notice_days')}
+    base = price_cache_base(ticker, source, interval) if source else active_base(store, ticker)
+    if source == 'local' and not store.path(base + '.csv').exists():
+        base = f'prices/{ticker}'
+    canonical = base.split('/')[2] if base.startswith('prices/cache/') else (
+        metadata.get('source') if metadata.get('source') in {'yahoo', 'tiingo', 'fmp'} else
+        'local' if store.path(f'prices/cache/local/{ticker}.csv').exists() else 'legacy')
+    params = {**choices, 'source': canonical, 'rules': rules, 'version': 2}
     config_hash = digest(exact_json(params))
-    base = price_cache_base(ticker, '' if source == 'local' else source, interval) if source and source != 'local' else active_base(store, ticker)
     cached_path = store.path(base + '.csv')
     stat = cached_path.stat() if cached_path.exists() else None
     cache_key = (ticker, interval, config_hash, len(rows), (stat.st_mtime_ns, stat.st_size) if stat else None)
@@ -134,7 +154,7 @@ def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_so
     result['live_bars_excluded'] = len(all_rows)-len(rows)
     latest = result['latest']
     result.update(ticker=ticker, interval=interval, source=metadata.get('source') or source or 'local',
-                  price_source=base.split('/')[2] if base.startswith('prices/cache/') else '',
+                  price_source='' if canonical == 'legacy' else canonical,
                   metadata=metadata, adjusted=data['adjusted'], adjustment_note=data['chart_note'],
                   created=now(), config_hash=config_hash, params=params,
                   bar=str(latest.get('timestamp') or latest.get('date') or ''),
@@ -142,6 +162,8 @@ def reading(store, ticker, *, interval=None, source=None, portfolio=None, log_so
                   bar_time=latest.get('date', ''),
                   complete=bar_complete(latest, interval, metadata))
     result['action'] = action_for(store, ticker, p, result)
+    result['evidence_hash'] = digest(exact_json({k: result[k] for k in ('ticker', 'interval', 'bar', 'config_hash', 'score', 'inputs', 'modules')} )
+                                     + exact_json({k: v for k, v in result['action'].items() if k != 'created'}))
     if log and result['bar']:
         append_reading(store, result, log_source)
     return result

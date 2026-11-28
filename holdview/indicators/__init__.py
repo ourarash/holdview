@@ -22,7 +22,7 @@ def parameters(values=None):
             if numeric is None or (not 0 < numeric <= 10 if fractional
                                    else numeric != int(numeric) or not 2 <= numeric <= 2000):
                 raise ValueError('This needs whole indicator periods from 2 to 2000; multipliers from 0 to 10')
-            p[key] = str(numeric) if fractional else int(numeric)
+            p[key] = format(numeric.normalize(), 'f') if fractional else int(numeric)
         if name in {'sma', 'macd'} and p['fast'] >= p['slow']:
             raise ValueError(name.upper() + ' fast period must be shorter than its slow period')
         if name == 'roc' and p['short'] >= p['long']:

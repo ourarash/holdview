@@ -75,10 +75,12 @@ export function miniSignal(signal, ticker, esc) {
     <button class="signal-info" data-signal-details="${esc(ticker)}" aria-label="Explain trend for ${esc(ticker)}">i</button></span>`;
 }
 function moduleInfo(module) {
-  return `${module.explanation} ${module.formula}. Values: ${Object.entries(module.values)
-    .map(([k, v]) => `${k}: ${v == null ? "Unavailable" : v}`)
-    .join("; ")}.
-    Minimum history: ${module.minimum_history} candles. Score: ${signed(module.score)}. Parameters: ${JSON.stringify(module.parameters)}.`;
+  return `${module.explanation} ${module.formula}. ${module.score_formula || ""}
+    Values: ${Object.entries(module.values)
+      .map(([k, v]) => `${k}: ${v == null ? "Unavailable" : v}`)
+      .join("; ")}.
+    Minimum history: ${module.minimum_history} candles. Score: ${signed(module.score)}.
+    Parameters: ${JSON.stringify(module.parameters)}. Thresholds: ${JSON.stringify(module.thresholds || {})}.`;
 }
 export function signalPanel(signal, esc) {
   if (!signal) return '<aside class="signal-panel">Signal unavailable</aside>';
@@ -176,13 +178,27 @@ export function signalPanel(signal, esc) {
         : "Track record: no completed outcomes yet",
     ) +
     `</button>
+    <button class="text-button" data-signal-ask="` +
+    "".concat(esc(signal.ticker)) +
+    `">Ask about this signal</button>
     <button class="text-button" data-signal-settings="` +
     "".concat(esc(signal.ticker)) +
     `">Signal settings</button>
     </aside>`
   );
 }
-export function setupSignalUI({ state, api, esc, modal, navigate, renderView, showError, toast }) {
+export function setupSignalUI({
+  state,
+  api,
+  esc,
+  modal,
+  navigate,
+  renderView,
+  showError,
+  toast,
+  attach,
+  compose,
+}) {
   const find = (ticker) =>
     state.signalSnapshot?.ticker === ticker ? state.signalSnapshot : state.data.signals?.[ticker];
   async function details(ticker, input) {
@@ -361,7 +377,8 @@ export function setupSignalUI({ state, api, esc, modal, navigate, renderView, sh
   }
   document.addEventListener("click", (event) => {
     const el = event.target.closest(
-      "[data-signal-open],[data-signal-details],[data-signal-input],[data-signal-plot],[data-signal-record],[data-signal-settings],[data-signal-band]",
+      "[data-signal-open],[data-signal-details],[data-signal-input],[data-signal-plot],[data-signal-re" +
+        "cord],[data-signal-settings],[data-signal-band],[data-signal-ask],[data-signal-prompt]",
     );
     if (!el) return;
     const ticker =
@@ -369,8 +386,26 @@ export function setupSignalUI({ state, api, esc, modal, navigate, renderView, sh
       el.dataset.signalOpen ||
       el.dataset.signalDetails ||
       el.dataset.signalRecord ||
-      el.dataset.signalSettings;
+      el.dataset.signalSettings ||
+      el.dataset.signalAsk;
     const perform = async () => {
+      if (el.dataset.signalPrompt) return compose(el.dataset.signalPrompt);
+      if (el.dataset.signalAsk) {
+        const current = find(ticker);
+        const saved = await api("/api/signals/capture", { ticker, expected: current });
+        attach({
+          path: saved.path,
+          hash: saved.hash,
+          kind: "signal",
+          label: `${ticker} · ${saved.snapshot.interval} signal · ${saved.snapshot.bar_time}`,
+        });
+        document.querySelector("#modal").close();
+        document.querySelector("#appShell").classList.remove("dock-closed");
+        compose(
+          `Do you agree with this signal for ${ticker}? Use the attached frozen snapshot and label your judgment as inference.`,
+        );
+        return;
+      }
       if (el.dataset.signalBand !== undefined)
         return modal("Trend colors", `<p>${bandHelp[Number(el.dataset.signalBand)]}</p>`);
       if (el.dataset.signalDetails || el.dataset.signalInput) return details(ticker, el.dataset.signalInput);

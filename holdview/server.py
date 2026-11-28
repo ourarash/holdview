@@ -95,6 +95,9 @@ class App:
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/signals/capture':
+            from .signal_evidence import capture
+            return capture(s, str(data.get('ticker', '')).upper(), data.get('expected'))
         if route in {'/api/signals/read', '/api/signals/settings'}:
             from .signal_config import save_config
             from .signals import reading, exact_json

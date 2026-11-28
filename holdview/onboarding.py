@@ -122,9 +122,9 @@ def session_state(store, queue, holdings, *, restart=False, selection=None):
     return {**saved, 'remaining': len(never), 'limit': count}
 
 
-def overview_pack(store):
+def overview_pack(store, position_state=None):
     from .portfolio import portfolio
-    p = portfolio(store, raw=True)
+    p = position_state if position_state is not None else portfolio(store, raw=True)
     facts = {}
     def fact(ticker, field, value, label):
         if value is not None:
@@ -164,6 +164,8 @@ def overview_pack(store):
                'warnings': p['warnings']}
     # Account IDs are needed for per-account facts but avoid duplicating setup tables.
     payload['policy_status'] = {k: payload['policy_status'][k] for k in ('ready', 'policy_known', 'policy_missing', 'caps_confirmed', 'sec_ready')}
+    from .signal_evidence import pack
+    payload['signals'] = pack(store, p)
     text = json.dumps(payload, default=str, ensure_ascii=False, separators=(',', ':'))
     from .file_catalog import input_signature
     return text, {'inputs_signature':input_signature(store), 'snapshot': p['snapshot']['id'], 'policy_hash': digest(payload['policy']), 'facts': facts}

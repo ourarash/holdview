@@ -4,7 +4,6 @@
 .action-control.attention .action-pill { color:var(--text-warning); border-color:var(--warning); }
 .signal-info { border:1px solid var(--border); border-radius:50%; width:18px; height:18px;
   padding:0; font-size:11px; color:var(--text-muted); background:transparent; cursor:pointer; }
-.action-context { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 16px; }
 .action-context .badge { white-space:normal; }
 .action-explanation li { margin-bottom:8px; }
 .chart-with-signal { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:22px; align-items:start; }
@@ -37,3 +36,8 @@
  .signal-inputs { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; }
 }
 .signal-input { position:relative; }
+.signal-prompts .pill-btn { font-size:11px; padding:4px 7px; }
+.review-signal-checks { border:1px solid var(--border); border-radius:8px; padding:12px; margin:14px 0; }
+.review-signal-checks p { margin:8px 0; }
+
+.action-context { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 16px; }

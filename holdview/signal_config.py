@@ -17,7 +17,7 @@ def defaults(interval='1d'):
         raise ValueError('This needs a supported candle interval')
     short, long = LOOKBACKS[interval]
     return {'interval': interval, 'source': '', 'parameters': parameters({'roc': {'short': short, 'long': long}, 'drawdown': {'period': long}}),
-            'enabled': list(MODULES), 'weights': {'trend': '1', 'momentum': '1', 'drawdown': '1'},
+            'enabled': sorted(MODULES), 'weights': {'trend': '1', 'momentum': '1', 'drawdown': '1'},
             'thresholds': {'rsi_low': '30', 'rsi_high': '70', 'deep_drawdown_pct': '30', 'strong': '0.5', 'weak': '-0.5'},
             'horizons': HORIZONS[interval], 'notices': False}
 
@@ -54,12 +54,13 @@ def save_config(store, ticker, data):
     enabled = result['enabled']
     if not isinstance(enabled, list) or len(set(enabled)) != len(enabled) or set(enabled)-set(MODULES):
         raise ValueError('This needs known indicator modules without duplicates')
+    result['enabled'] = sorted(enabled)
     for group in ('weights', 'thresholds'):
         expected = set(defaults(result['interval'])[group])
         values = result[group]
         if not isinstance(values, dict) or set(values) != expected:
             raise ValueError('This needs all ' + group + ' settings')
-        result[group] = {k: str(dec(v)) for k, v in values.items() if dec(v) is not None}
+        result[group] = {k: format(dec(v).normalize(), 'f') for k, v in values.items() if dec(v) is not None}
         if set(result[group]) != expected:
             raise ValueError('This needs numeric ' + group)
     if any(not 0 <= dec(v) <= 10 for v in result['weights'].values()) or not any(dec(v) > 0 for v in result['weights'].values()):

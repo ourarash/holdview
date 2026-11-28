@@ -23,14 +23,33 @@ export function setupActionUI({ state, api, esc, modal, button, showError }) {
     modal(
       `${ticker} · ${a.label}`,
       `<div class="action-explanation">
-      <p>${esc(a.explanation)}</p><h3>Because</h3>
-      <ul>${a.all_chips.map((c) => `<li>${esc(c.text)}</li>`).join("")}</ul>
+      <p>` +
+        "".concat(esc(a.explanation)) +
+        `</p><h3>Because</h3>
+      <ul>` +
+        "".concat(a.all_chips.map((c) => `<li>${esc(c.text)}</li>`).join("")) +
+        `</ul>
       <h3>Tax and execution context</h3>
-      <ul>${a.tax.map((c) => `<li>${esc(c.text)}</li>`).join("") || "<li>No imported tax lots for this ticker.</li>"}</ul>
-      ${a.unavailable.map((t) => `<p class="callout">Unavailable: ${esc(t)}</p>`).join("")}
-      <p class="help">${esc(a.conflict)}</p>
-      <p class="help">Checked ${esc(new Date(a.created).toLocaleString())}. This records no trade.</p>
-      ${button("Check a specific trade", "pretrade", `data-symbol="${esc(ticker)}"`)}
+      <ul>` +
+        "".concat(
+          a.tax.map((c) => `<li>${esc(c.text)}</li>`).join("") ||
+            "<li>No imported tax lots for this ticker.</li>",
+        ) +
+        `</ul>
+      ` +
+        "".concat(a.unavailable.map((t) => `<p class="callout">Unavailable: ${esc(t)}</p>`).join("")) +
+        `
+      <p class="help">` +
+        "".concat(esc(a.conflict)) +
+        `</p>
+      <p class="help">Checked ` +
+        "".concat(esc(new Date(a.created).toLocaleString())) +
+        `. This records no trade.</p>
+      ` +
+        "".concat(button("Check a specific trade", "pretrade", `data-symbol="${esc(ticker)}"`)) +
+        `<button class="pill-btn" data-signal-ask="` +
+        "".concat(esc(ticker)) +
+        `">Ask about this action</button>
       </div>`,
     );
   }

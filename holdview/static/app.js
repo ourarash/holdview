@@ -122,7 +122,7 @@ async function refreshMarket(tickers) {
   else toast("Prices and portfolio values updated");
 }
 function markdown(text) {
-  let raw = String(text || "");
+  let raw = String(text || "").replace(/```holdview-signal-claims\n[\s\S]*?```/g, "");
   if (raw.startsWith("---\n")) raw = raw.split("---\n").slice(2).join("---\n");
   raw = raw
     .split(/(```[\s\S]*?```|`[^`]*`)/g)
@@ -587,7 +587,7 @@ function renderContexts() {
               ),
             ) +
             `">` +
-            "".concat(esc(a.path.split("/").pop())) +
+            "".concat(esc(a.label || a.path.split("/").pop())) +
             "".concat(a.page ? " p." + a.page : "") +
             "".concat(a.selection ? " · quote" : "") +
             ` ×</button>`,
@@ -595,6 +595,13 @@ function renderContexts() {
         .join(""),
     );
   agentUI.refreshContext();
+
+  if (state.attachments.some(a=>a.kind==='signal')) {
+    $('#agentContexts').insertAdjacentHTML('beforeend',`<span class="signal-prompts">${[
+      'Do you agree with this signal?', 'What would change it?',
+      'Is the trend consistent with the news and reports?', 'Compare 1H vs 1D.'
+    ].map(q=>`<button class="pill-btn" data-signal-prompt="${esc(q)}">${esc(q)}</button>`).join('')}</span>`);
+  }
 }
 function attachDialog() {
   modal(
@@ -1049,7 +1056,8 @@ const setupTickerViewInstance = setupTickerView({
   focusLabel: () => reading.focusLabel(),
   renderChart: (target) => charts.render(target),
 });
-const signalUI = setupSignalUI({ state, api, esc, modal, navigate, renderView, showError, toast });
+const signalUI = setupSignalUI({ state, api, esc, modal, navigate, renderView, showError, toast,
+  attach,compose:text=>agentUI.compose(text)});
 setupActionUI({ state, api, esc, modal, button, showError });
 const evidenceSources = setupEvidenceSources({ state, api, esc, modal, field, formTask, refresh, toast });
 const inboxUI = setupInboxUI({
