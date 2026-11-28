@@ -11,6 +11,7 @@ import { balanceViews } from "./balances-ui.js";
 import { workspaceViews } from "./workspace-views.js";
 import { setupFilesUI } from "./files-ui.js";
 import { reviewView } from "./review-ui.js";
+import { reviewerInspection } from "./reviewer-info.js";
 import { renderJobReviewers } from "./job-review.js";
 import { weeklyPanel, runRefresh } from "./weekly-ui.js";
 import { claimHelp } from "./claim-help.js";
@@ -118,6 +119,14 @@ async function refreshMarket(tickers) {
 function markdown(text) {
   let raw = String(text || "");
   if (raw.startsWith("---\n")) raw = raw.split("---\n").slice(2).join("---\n");
+  raw = raw
+    .split(/(```[\s\S]*?```|`[^`]*`)/g)
+    .map((part) =>
+      part.startsWith("`")
+        ? part
+        : part.replace(/\*\*([^\n]*?\S)\*\*(?=[\p{L}\p{N}])/gu, "**$1** "),
+    )
+    .join("");
   const template = document.createElement("template");
   template.innerHTML = marked.parse(raw);
   for (const el of template.content.querySelectorAll("*")) {
@@ -1362,6 +1371,23 @@ document.addEventListener("click", async (e) => {
     if (a === "stop-batch") {
       await api("/api/reviews/batch/stop", { id: t.dataset.id });
       await refresh();
+      return;
+    }
+    if (a === "inspect-reviewer") {
+      const inspection = reviewerInspection(t.dataset.inspection);
+      if (inspection) modal(inspection.title, inspection.body);
+      return;
+    }
+    if (a === "inspect-review") {
+      const record = state.data.reviews.find((r) => r.path === t.dataset.path);
+      modal(
+        "Review run details",
+        `<pre>${esc(JSON.stringify({ ...record, body: undefined }, null, 2))}</pre>`,
+      );
+      return;
+    }
+    if (a === "status-help") {
+      modal(t.dataset.label, `<p>${esc(t.dataset.help)}</p>`);
       return;
     }
     if (a === "claim-help") {

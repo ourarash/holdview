@@ -76,6 +76,38 @@ export function reviewView({
     fragment.append(node.textContent.slice(start));
     node.replaceWith(fragment);
   }
+  const references = document.createTreeWalker(
+    documentBody,
+    NodeFilter.SHOW_TEXT,
+  );
+  const refs = [];
+  while (references.nextNode())
+    if (!references.currentNode.parentElement.closest("a,pre,code"))
+      refs.push(references.currentNode);
+  for (const node of refs) {
+    const parts = node.textContent.split(
+      /(\[\^(?:snapshot|portfolio|facts)\])/gi,
+    );
+    if (parts.length < 2) continue;
+    const fragment = document.createDocumentFragment();
+    for (const part of parts) {
+      if (/^\[\^/.test(part)) {
+        const link = document.createElement("a");
+        link.textContent = "Saved facts";
+        if (review.evidence) link.setAttribute("href", review.evidence);
+        else link.title = "The saved fact pack was not recorded";
+        fragment.append(link);
+      } else fragment.append(part);
+    }
+    node.replaceWith(fragment);
+  }
+  for (const item of documentBody.querySelectorAll("li")) {
+    const pill = [...item.querySelectorAll(".claim-pill")].find(
+      (p) => p.closest("li") === item,
+    );
+    if (pill)
+      (pill.closest("p") || item).prepend(pill, document.createTextNode(" "));
+  }
   const nodes = [...documentBody.children];
   const independent = nodes.findIndex(
     (node) =>
@@ -187,9 +219,9 @@ export function reviewView({
     <div class="review-sections">${sectionCards}</div>
     ${visuals}
     ${review.proposal ? `<div class="review-proposal">${button("Check proposed trade", "review-proposal", `data-symbol="${esc(ticker)}"`)}</div>` : ""}
-    <footer class="review-sources"><p>Fact = a source claim · Analyst opinion = the report author’s view · Inference = the reviewer’s judgment. Source checking is not a guarantee.</p>
+    <footer class="review-sources">
       <div class="button-row">${button("Full report", "file", `data-path="${esc(review.path)}"`)}${review.evidence ? button("Saved facts", "file", `data-path="${esc(review.evidence)}"`) : ""}</div>
-      <details><summary>Sources and review details</summary><div class="markdown">${review.attachments?.length ? `<ul>${review.attachments.map((source) => `<li><a href="${esc(source.path)}${source.page ? "#page=" + Number(source.page) : ""}">${esc(source.name || source.path.split("/").at(-1))}${source.page ? " · p." + esc(source.page) : ""}</a></li>`).join("")}</ul>` : "<p>No original PDFs attached to this run.</p>"}</div><details class="metadata"><summary>Technical provenance</summary><pre>${esc(JSON.stringify({ ...review, body: undefined }, null, 2))}</pre></details></details>
+      ${button("Inspect run details", "inspect-review", `data-path="${esc(review.path)}"`)}
     </footer></section>`;
 }
 

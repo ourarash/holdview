@@ -1,3 +1,4 @@
+const inspections = new Map();
 const purposes = {
   bull: "Make the strongest supported case for keeping or adding shares, and acknowledge evidence against it.",
   bear: "Make the strongest supported case for reducing, selling or waiting, without manufacturing a bearish conclusion.",
@@ -50,13 +51,27 @@ export function reviewerInfo({ record, role, esc, button }) {
     .join("");
   const agentName =
     agent === "Not recorded" ? agent : agent[0].toUpperCase() + agent.slice(1);
-  return `<details class="reviewer-info" data-info-key="${esc(role)}"><summary>Agent details</summary>
-    <dl><dt>Agent</dt><dd>${esc(agentName)}</dd><dt>Model</dt><dd>${esc(model)}</dd><dt>Reasoning</dt><dd>${esc(call ? call.effort || "CLI default · level not recorded" : "Not recorded")}</dd><dt>Web research</dt><dd>${call?.web_used === true ? "Used" : call ? (call.web ? "Allowed · use not recorded" : "Disabled") : "Setting not recorded"}</dd></dl>
-    <p class="reviewer-purpose">${esc(purposes[role] || "Answer the requested research question.")}</p>
-    ${record.focus ? `<details data-info-key="${esc(role)}-focus"><summary>Your research focus</summary><p>${esc(record.focus)}</p></details>` : ""}
-    <details data-info-key="${esc(role)}-task"><summary>Task prompt</summary>${call?.task ? `<pre>${esc(call.task)}</pre>` : "<p>The exact task prompt was not saved for this older run.</p>"}</details>
-    <details data-info-key="${esc(role)}-instructions"><summary>Shared writing and safety instructions</summary>${record.agent_instructions ? `<pre>${esc(record.agent_instructions)}</pre>` : "<p>The exact shared instructions were not saved for this older run.</p>"}</details>
-    <details data-info-key="${esc(role)}-context"><summary>Context and sources</summary><p>All three reviewers start from the same saved portfolio facts and sources. They do not see each other’s responses. The summary agent receives their completed reviews.</p><div class="markdown reviewer-source-list">${sourceList ? `<ul>${sourceList}</ul>` : "<p>No original PDFs attached to this run.</p>"}</div>${context.evidence ? button("Open saved context", "file", `data-path="${esc(context.evidence)}"`) : "<p>The saved context is unavailable.</p>"}</details>
-    ${!actual && call ? '<p class="help">The actual model is shown when this reviewer finishes.</p>' : ""}
-  </details>`;
+  const key =
+    (record.id || record.path || context.evidence || "current") + ":" + role;
+  const web =
+    call?.web_used === true ||
+    record.web_research?.observed_roles?.includes(role)
+      ? "Used by this reviewer"
+      : call?.web === false || record.web_research?.allowed === false
+        ? "Disabled"
+        : record.web_research?.used === true
+          ? "Used in this run; this reviewer's use was not recorded"
+          : call?.web
+            ? "Allowed · use not recorded"
+            : "Not recorded";
+  const identity = `<dl><dt>Agent</dt><dd>${esc(agentName)}</dd><dt>Model</dt><dd>${esc(model)}</dd><dt>Reasoning</dt><dd>${esc(call?.effort || "CLI default · level not recorded")}</dd><dt>Web research</dt><dd>${esc(web)}</dd></dl>`;
+  inspections.set(key, {
+    title: role[0].toUpperCase() + role.slice(1) + " run details",
+    body: `${identity}<h3>Task prompt</h3><pre>${esc(call?.task || "The exact task prompt was not saved for this older run.")}</pre><h3>Shared writing and safety instructions</h3><pre>${esc(record.agent_instructions || "The exact instructions were not saved for this older run.")}</pre><h3>Context and sources</h3><div class="markdown">${sourceList ? `<ul>${sourceList}</ul>` : "<p>No original documents were recorded.</p>"}</div>${context.evidence ? button("Open saved context", "file", `data-path="${esc(context.evidence)}"`) : ""}`,
+  });
+  return `<details class="reviewer-info" data-info-key="${esc(role)}"><summary>Agent details</summary>${identity}<p class="reviewer-purpose">${esc(purposes[role])}</p>${button("Inspect run details", "inspect-reviewer", `data-inspection="${esc(key)}"`)}</details>`;
+}
+
+export function reviewerInspection(key) {
+  return inspections.get(key);
 }

@@ -7,6 +7,24 @@ from playwright.sync_api import expect
 pytestmark=pytest.mark.e2e_browser
 
 
+def test_review_formats_old_markdown_and_reports_observed_reviewer_web_use(browser_page, app):
+    from holdview.store import markdown_record, now
+    page = browser_page
+    body = '## Decision summary\n\n[Fact] The **saved price**equals the imported reference [^snapshot].\n\n### Disagreements\n\n- Factual discrepancy: [Fact] The dates differ.\n\n## Independent agent passes\n\n### Bull\n\n[Inference] Demand supports the business.\n\nFurther supporting detail.\n\n### Bear\n\n[Inference] Funding remains uncertain.\n\n### Risk\n\n[Inference] Review account placement.'
+    app['store'].write('reviews/facts.md', '# Saved facts')
+    app['store'].write('reviews/review-NVDA-format.md', markdown_record({'kind':'review','ticker':'NVDA','created':now(),'evidence':'reviews/facts.md','web_research':{'allowed':True,'used':True,'observed_roles':['bull']}}, body))
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review'); page.reload()
+    view = page.locator('.review-view')
+    expect(view).not_to_contain_text('**')
+    expect(view).not_to_contain_text('[^snapshot]')
+    expect(view.get_by_role('link', name='Saved facts', exact=True)).to_be_visible()
+    bull = page.locator('.review-perspective').filter(has=page.get_by_role('heading', name='Bull', exact=True))
+    bull.get_by_text('Agent details', exact=True).click()
+    expect(bull).to_contain_text('Used by this reviewer')
+    bull.get_by_text('Read full bull analysis', exact=True).click()
+    expect(bull.get_by_text('Demand supports the business.', exact=False)).to_have_count(1)
+
+
 def test_workflow_defaults_are_compact_and_scorecard_is_a_journal_tab(browser_page):
     page = browser_page
     page.get_by_role('button', name='Portfolio', exact=True).click()
@@ -372,13 +390,13 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
     bull=page.locator('.job-reviewer').filter(has=page.get_by_role('heading',name='Bull',exact=True))
     expect(bull).to_contain_text('codex · test-reasoner')
     bull.get_by_text('Agent details',exact=True).click()
-    bull.get_by_text('Task prompt',exact=True).click()
-    expect(bull.get_by_text('Synthetic bull instructions: compare demand and spending.',exact=True)).to_be_visible()
-    bull.get_by_text('Context and sources',exact=True).click()
-    expect(bull.get_by_role('button',name='Open saved context',exact=True)).to_be_visible()
+    bull.get_by_role('button',name='Inspect run details',exact=True).click()
+    expect(page.locator('#modalBody')).to_contain_text('Synthetic bull instructions: compare demand and spending.')
+    expect(page.locator('#modalBody').get_by_role('button',name='Open saved context',exact=True)).to_be_visible()
     # Repeated progress polls must keep the details the reader opened expanded.
     page.wait_for_timeout(900)
-    expect(bull.get_by_text('Synthetic bull instructions: compare demand and spending.',exact=True)).to_be_visible()
+    expect(page.locator('#modalBody')).to_contain_text('Synthetic bull instructions: compare demand and spending.')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
     # A live run must not keep route restoration locked while its poll is active.
     page.locator('#mainContent').get_by_role('button',name='Home',exact=True).click()
     expect(page).to_have_url(re.compile('#view=home'))
@@ -399,8 +417,8 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
     expect(page).to_have_url(re.compile('review=reviews%2Freview-NVDA-'+job['id']))
     bull=page.locator('.review-perspective').filter(has=page.get_by_role('heading',name='Bull',exact=True))
     bull.get_by_text('Agent details',exact=True).click()
-    bull.get_by_text('Task prompt',exact=True).click()
-    expect(bull.locator('pre').first).to_contain_text('bull perspective')
+    bull.get_by_role('button',name='Inspect run details',exact=True).click()
+    expect(page.locator('#modalBody pre').first).to_contain_text('bull perspective')
 
 
 def test_phone_navigation_and_privacy(browser_page,app):
