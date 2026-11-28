@@ -5,6 +5,7 @@ import { mountModelPicker } from "./workflow-models.js";
 import { setupRouting } from "./routing.js";
 import { setupResearchTools } from "./research-ui.js";
 import { setupAgentUI } from "./agents-ui.js";
+import { balanceViews } from "./balances-ui.js";
 import { workspaceViews } from "./workspace-views.js";
 import { setupFilesUI } from "./files-ui.js";
 const $ = (s) => document.querySelector(s),
@@ -245,6 +246,10 @@ document.addEventListener("change", (event) => {
     journalTo: "to",
     journalSort: "sort",
   };
+  if (name === "accountScope") {
+    state.accountScope = event.target.value;
+    renderView();
+  }
   if (filters[name]) {
     state.journalFilter = {
       ...state.journalFilter,
@@ -1163,8 +1168,19 @@ document.addEventListener("click", async (e) => {
   try {
     if (t.dataset.chartTicker) return openTickerChart(t.dataset.chartTicker);
     if (t.dataset.holdingFilter) {
-      state.portfolioFilter = t.dataset.holdingFilter;
+      if (["IRA", "taxable"].includes(t.dataset.holdingFilter)) {
+        state.accountScope = t.dataset.holdingFilter;
+        state.portfolioFilter = "all";
+      } else state.portfolioFilter = t.dataset.holdingFilter;
       return renderView();
+    }
+    if (t.dataset.portfolioGrouping) {
+      state.portfolioGrouping = t.dataset.portfolioGrouping;
+      return renderView();
+    }
+    if (t.dataset.balanceCategory) {
+      state.portfolioFilter = t.dataset.balanceCategory;
+      return navigate("portfolio");
     }
     if (t.dataset.weightBasis) {
       state.weightBasis = t.dataset.weightBasis;
@@ -1250,7 +1266,19 @@ document.addEventListener("click", async (e) => {
     } else if (a === "search") searchDialog();
     else if (a === "start") startDialog();
     else if (a === "close-modal") $("#modal").close();
-    else if (a === "import") importDialog();
+    else if (a === "classify-assets") {
+      t.disabled = true;
+      toast("Looking up missing stock/fund labels…");
+      try {
+        const result = await api("/api/assets/classify", {});
+        await refresh();
+        toast(
+          `${result.updated} categories filled · ${result.unavailable} still unclassified`,
+        );
+      } finally {
+        t.disabled = false;
+      }
+    } else if (a === "import") importDialog();
     else if (a === "upload-pdf") uploadDialog();
     else if (a === "research") navigate("research");
     else if (a === "policy") await editFile("AGENTS.md");
@@ -1423,7 +1451,9 @@ const charts = setupCharts({
   refresh,
   renderContexts,
 });
+const balances = balanceViews({ state, esc, money, percent, button });
 const views = workspaceViews({
+  balances,
   state,
   esc,
   money,

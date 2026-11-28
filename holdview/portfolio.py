@@ -160,7 +160,7 @@ def portfolio(store, today=None, *, raw=False):
     classifications_complete = all(h['asset_type'] != 'unclassified' for h in holdings)
     if not classifications_complete:
         stocks=None
-        warnings.append('Single-stock and sector checks need sourced asset classifications; unclassified securities remain unavailable, not assumed to be stocks')
+        warnings.append('Some holdings still need a stock/fund classification. Their values are included; the category breakdown is incomplete.')
     invested = sum((h["value"] for h in holdings if h["asset_type"] not in {"cash", "money_market"}), Decimal(0))
     values_complete = bool(holdings) and all(h["value_complete"] for h in holdings)
     sector_values = defaultdict(Decimal)
@@ -309,6 +309,8 @@ def portfolio(store, today=None, *, raw=False):
                 "total": total, "stocks": stocks, "invested": invested, "values_complete": values_complete,
                 "sectors": [{"sector": s, "value": v, "weight_stocks": pct(v, stocks)} for s, v in sector_values.items()],
                 'sec_ready':sec_ready, 'classifications_complete':classifications_complete, "changes": changes, "queue": queue, "warnings": warnings, "wash_sales": wash_checks(store, today), "settings": settings}
+    from .balances import scopes_for
+    result['balance_scopes'] = scopes_for(result)
     return result if raw else out(result)
 
 

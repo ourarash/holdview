@@ -118,7 +118,7 @@ Currently `holdview/static/app.js:351` dumps the entire review (synthesis + calc
 - [ ] Dropping an unrecognized/modified CSV invokes the local-agent recipe drafter (exercised with the mock CLI transport in tests), dry-runs deterministically, previews totals/special rows, saves the recipe to `data/import-recipes/`, and re-imports future matching files with zero agent calls.
 - [ ] `POST /api/refresh-all` updates prices (including `SPY`) and SEC filings/sectors across all holdings/watchlist in one action.
 - [ ] `pretrade()` checks both `position_cap_pct` and `stock_sector_cap_pct`.
-- [ ] Portfolio supports **Merged** vs. **By account** grouping and individual account filtering, and filtering by `Taxable` / `IRA` / specific account shows exact per-account shares, value, and gain (not merged cross-account totals).
+- [x] Portfolio supports **Merged** vs. **By account** grouping and individual account filtering, and filtering by `Taxable` / `IRA` / specific account shows exact per-account shares, value, and gain (not merged cross-account totals).
 - [ ] Confirming a journal decision from a holding review keeps the user in the review queue with a **"Next open holding"** button.
 - [ ] Review view renders Decision Summary + Before/After Proposal + 3-column Bull/Bear/Risk cards + styled claim pills.
 - [ ] `DEMO` badge sits cleanly inline in the top header; Chart toolbar is aligned and shows the Technical Facts strip; Event Study requires no raw JSON input.
@@ -262,3 +262,19 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   browser suite covers empty setup → Merrill baseline → one overview → explicit
   session selection, optional goals, and filing-contact enable/cancel/retry.
   Item 14 and the real-data Gate 0 remain open.
+
+### Account balances and categories (item 4)
+- Home and Portfolio share an account selector: all accounts, taxable, IRA,
+  or an individual account. Snapshot allocation and category balances follow
+  that selection. By-account tables show account totals and both percentage
+  bases; shares, values and reported gains are summed with Decimal in Python.
+- Categories distinguish stocks, ETFs, funds, cash/money market and unresolved
+  holdings. Missing values remain unavailable; incomplete category amounts are
+  explicitly labeled as the known portion. Missing labels can be filled from
+  Yahoo's exact instrumentType field; unknown/provider errors preserve data.
+- Allocation bars and ticker legends open the holding workspace. Category cards
+  open Portfolio with the selected category filter. Largest single stock stays
+  unavailable when the relevant classification or value data is incomplete.
+- The real account totals were manually checked against the supplied Merrill
+  summary, including its separately reported margin balance. Holdings value is
+  labeled as position value, not an account balance including liabilities.

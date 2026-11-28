@@ -70,6 +70,9 @@ class App:
         s = self.store
         if route == '/api/setup':
             return save_setup(s, data)
+        if route == '/api/assets/classify':
+            from .classifications import refresh_asset_types
+            return refresh_asset_types(s)
         if route == '/api/sec/contact':
             return save_sec_contact(s, data)
         if route == '/api/session':

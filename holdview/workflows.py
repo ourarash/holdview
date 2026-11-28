@@ -44,7 +44,7 @@ class Jobs:
                 raise ValueError("Chart context must match the selected ticker")
             payload["chart"] = chart_context(self.store, chart)
         if ticker:
-            payload['portfolio'] = {k: v for k, v in p.items() if k not in {'snapshot', 'queue', 'wash_sales', 'holdings', 'changes'}}
+            payload['portfolio'] = {k: v for k, v in p.items() if k not in {'snapshot', 'queue', 'wash_sales', 'holdings', 'changes', 'balance_scopes'}}
             payload['portfolio']['holdings'] = [h for h in p['holdings'] if h['ticker'] == ticker]
             payload['portfolio']['other_positions'] = [{k: h[k] for k in ('ticker', 'asset_type', 'value', 'weight_total', 'sector')} for h in p['holdings'] if h['ticker'] != ticker]
             payload['portfolio']['wash_sales'] = {**p['wash_sales'], 'checks': [c for c in p['wash_sales']['checks'] if c['ticker'] == ticker]}
