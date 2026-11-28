@@ -149,7 +149,7 @@ def test_role_sidebar_older_files_folders_and_explainable_freshness(browser_page
     page.get_by_role('button',name='Open TEST workspace',exact=True).click()
     page.get_by_role('button',name='Files',exact=True).click()
     badge=page.locator('#tickerContent').get_by_role('button',name='Explain Review due',exact=True)
-    expect(badge).to_have_attribute('title',re.compile(old))
+    assert badge.get_attribute('title') is None
     badge.click()
     expect(page.get_by_role('dialog')).to_contain_text(old)
     page.get_by_role('button',name='Close dialog',exact=True).click()

@@ -96,5 +96,8 @@ def browser_page(page,app):
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.goto(app['url'])
     page.get_by_role('button',name='Home',exact=False).first.wait_for()
+    # Wait for initial state/route hydration before a test writes fixture files.
+    # A visible toolbar alone does not mean the first state request has finished.
+    page.locator('#appShell:not([inert])').wait_for(state='attached')
     yield page
     assert not errors,errors

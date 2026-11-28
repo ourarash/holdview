@@ -377,7 +377,7 @@ export function reviewVisuals({ review, ticker, sources, policyUnknown, missingE
         : "Additional saved research — not used by this review’s agents. Run a new review with Stock Story checked to include it."
     }` +
     `"
-        title="Explain source timing"
+
       >
         ` +
     `${frozen ? "Saved with review" : "Post-review source"}` +

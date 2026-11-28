@@ -1166,7 +1166,7 @@ def test_claim_badges_explain_their_meaning_and_examples_with_keyboard_and_touch
         ('Inference','Spending is rising faster than cash receipts, so the company may need more financing.','the reviewer makes the connection.'),
     ]:
         badge=page.get_by_role('button',name='Explain '+label,exact=True)
-        expect(badge).to_have_attribute('title',re.compile('Click for an example'))
+        assert badge.get_attribute('title') is None
         badge.focus()
         badge.press('Enter')
         dialog=page.get_by_role('dialog')

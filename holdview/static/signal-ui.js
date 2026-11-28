@@ -35,7 +35,7 @@ function dial(signal, mini = false) {
     .map((color, i) => {
       const a = point(edges[i]),
         b = point(edges[i + 1]);
-      return `<path d="M${a.join(" ")} A78 78 0 0 1 ${b.join(" ")}" stroke="${color}"><title>${bandHelp[i]}</title></path>`;
+      return `<path d="M${a.join(" ")} A78 78 0 0 1 ${b.join(" ")}" stroke="${color}"></path>`;
     })
     .join("");
   const angle = signal?.score == null ? null : (1 - (Number(signal.score) + 1) / 2) * Math.PI;
@@ -72,8 +72,7 @@ export function miniSignal(signal, ticker, esc) {
   return `<span class="action-control mini-signal">
     <button class="mini-dial-button" data-signal-open="${esc(ticker)}" aria-label="Open trend chart for ${esc(ticker)}">
       ${dial(signal, true)}<span>${esc(signal?.label || "Unavailable")}</span></button>
-    <button class="signal-info" data-signal-details="${esc(ticker)}" aria-label="Explain trend for ${esc(ticker)}"
-      title="${esc(summary(signal))}">i</button><span class="signal-tooltip" role="tooltip">${esc(summary(signal))}</span></span>`;
+    <button class="signal-info" data-signal-details="${esc(ticker)}" aria-label="Explain trend for ${esc(ticker)}">i</button></span>`;
 }
 function moduleInfo(module) {
   return `${module.explanation} ${module.formula}. Values: ${Object.entries(module.values)
@@ -92,15 +91,11 @@ export function signalPanel(signal, esc) {
     ` class="signal-info" data-signal-details="` +
     "".concat(esc(signal.ticker)) +
     `"
-      title="` +
-    "".concat(esc(summary(signal))) +
-    `" aria-label="Explain trend for ` +
+      aria-label="Explain trend for ` +
     "".concat(esc(signal.ticker)) +
     `">i</button></div>
     <button class="dial-button" data-signal-details="` +
     "".concat(esc(signal.ticker)) +
-    `" title="` +
-    "".concat(esc(summary(signal))) +
     `">
       ` +
     "".concat(dial(signal)) +
@@ -128,47 +123,13 @@ export function signalPanel(signal, esc) {
     "".concat(
       signal.inputs
         .map((input) => {
-          const help =
-            (input.modules.map((n) => moduleInfo(signal.modules[n])).join(" ") ||
-              "This group has no enabled modules; enable an indicator in Signal settings.") +
-            ` Closed candle ${signal.bar_time || signal.bar_date || "unavailable"}. Terracotta: negative; graphite: neutral/unavailable; sage: positive.
-            Stretch is a mean-reversion reading and does not move the trend needle.`;
           const score = input.score == null ? null : Number(input.score);
-          return (
-            `<div class="signal-input"><button data-signal-plot="` +
-            "".concat(input.key) +
-            `" data-symbol="` +
-            "".concat(esc(signal.ticker)) +
-            `"
-        title="` +
-            "".concat(esc(help)) +
-            `"><span>` +
-            "".concat(esc(input.name)) +
-            "".concat(input.directional ? "" : " · companion") +
-            `</span>
-        <span class="num">` +
-            "".concat(esc(signed(score))) +
-            `</span><span class="signal-track"><i style="left:` +
-            "".concat(score < 0 ? (1 + score) * 50 : 50) +
-            `%;
-        width:` +
-            "".concat(score == null ? 0 : Math.abs(score) * 50) +
-            `%;background:` +
-            "".concat(score < 0 ? colors[0] : colors[2]) +
-            `"></i></span></button>
-        <button class="signal-info" data-signal-input="` +
-            "".concat(input.key) +
-            `" data-symbol="` +
-            "".concat(esc(signal.ticker)) +
-            `"
-          title="` +
-            "".concat(esc(help)) +
-            `" aria-label="Explain ` +
-            "".concat(esc(input.name)) +
-            `">i</button><span class="signal-tooltip" role="tooltip">` +
-            "".concat(esc(help)) +
-            `</span></div>`
-          );
+          return `<div class="signal-input"><button data-signal-plot="${input.key}" data-symbol="${esc(signal.ticker)}">
+        <span>${esc(input.name)}${input.directional ? "" : " · companion"}</span>
+        <span class="num">${esc(signed(score))}</span><span class="signal-track"><i style="left:${score < 0 ? (1 + score) * 50 : 50}%;
+        width:${score == null ? 0 : Math.abs(score) * 50}%;background:${score < 0 ? colors[0] : colors[2]}"></i></span></button>
+        <button class="signal-info" data-signal-input="${input.key}" data-symbol="${esc(signal.ticker)}"
+          aria-label="Explain ${esc(input.name)}">i</button></div>`;
         })
         .join(""),
     ) +
@@ -180,19 +141,8 @@ export function signalPanel(signal, esc) {
     "".concat(
       colors
         .map(
-          (c, i) =>
-            `<span class="action-control"><button class="signal-info" style="border-color:` +
-            "".concat(c) +
-            `" data-signal-band="` +
-            "".concat(i) +
-            `"
-      title="` +
-            "".concat(bandHelp[i]) +
-            `" aria-label="Explain ` +
-            "".concat(["terracotta", "graphite", "sage"][i]) +
-            `">i</button><span class="signal-tooltip" role="tooltip">` +
-            "".concat(bandHelp[i]) +
-            `</span></span>`,
+          (c, i) => `<button class="signal-info" style="border-color:${c}" data-signal-band="${i}"
+      aria-label="Explain ${["terracotta", "graphite", "sage"][i]}">i</button>`,
         )
         .join(""),
     ) +

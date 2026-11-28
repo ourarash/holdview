@@ -4,11 +4,6 @@
 .action-control.attention .action-pill { color:var(--text-warning); border-color:var(--warning); }
 .signal-info { border:1px solid var(--border); border-radius:50%; width:18px; height:18px;
   padding:0; font-size:11px; color:var(--text-muted); background:transparent; cursor:pointer; }
-.signal-tooltip { display:none; position:absolute; z-index:100; top:100%; right:0;
-  width:300px; max-width:75vw; white-space:normal; padding:12px; background:var(--surface-card, var(--bg));
-  color:var(--text-main); border:1px solid var(--border); border-radius:8px;
-  box-shadow:0 8px 24px #0003; line-height:1.5; font-size:12px; }
-.action-control:hover .signal-tooltip, .action-control:focus-within .signal-tooltip { display:block; }
 .action-context { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0 16px; }
 .action-context .badge { white-space:normal; }
 .action-explanation li { margin-bottom:8px; }
@@ -42,4 +37,3 @@
  .signal-inputs { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; }
 }
 .signal-input { position:relative; }
-.signal-input:hover > .signal-tooltip, .signal-input:focus-within > .signal-tooltip { display:block; }

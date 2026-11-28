@@ -61,7 +61,6 @@ export function reviewView({
       pill.type = "button";
       pill.dataset.action = "claim-help";
       pill.dataset.claim = kind;
-      pill.title = CLAIM_HELP[kind].definition + " Click for an example.";
       pill.setAttribute("aria-label", "Explain " + CLAIM_HELP[kind].label);
       pill.setAttribute("aria-haspopup", "dialog");
       pill.className =

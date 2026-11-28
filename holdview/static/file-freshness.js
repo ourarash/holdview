@@ -1,9 +1,7 @@
 export function freshnessBadge(file, esc) {
   if (!file?.freshness_label) return "";
   return (
-    `<button type="button" class="freshness-pill" title="` +
-    `${esc(file.freshness_reason)}` +
-    `" aria-label="Explain ` +
+    `<button type="button" class="freshness-pill" aria-label="Explain ` +
     `${esc(file.freshness_label)}` +
     `" data-action="status-help" data-label="` +
     `${esc(file.freshness_label)}` +

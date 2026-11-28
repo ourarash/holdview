@@ -2,12 +2,10 @@
 export function actionPill(action, esc) {
   if (!action) return "";
   const attention = ["Consider trim", "Review now"].includes(action.label);
-  const help = `${action.chips.map((c) => c.text).join(". ")}. ${action.explanation}`;
   return `<span class="action-control ${attention ? "attention" : ""}">
     <button class="action-pill" data-action-info="${esc(action.ticker)}">${esc(action.label)}</button>
     <button class="signal-info" data-action-info="${esc(action.ticker)}"
-      aria-label="Explain action for ${esc(action.ticker)}" title="${esc(help)}">i</button>
-    <span class="signal-tooltip" role="tooltip">${esc(help)}</span></span>`;
+      aria-label="Explain action for ${esc(action.ticker)}">i</button></span>`;
 }
 
 export function actionContext(action, esc) {
