@@ -1,9 +1,17 @@
 import { reviewerInfo, reviewerIdentity } from "./reviewer-info.js";
 import { reviewBasis } from "./review-basis.js";
 import { CLAIM_HELP } from "./claim-help.js";
+import { reviewVisuals } from "./review-visuals.js";
 
 // Present saved review text without changing the agent's conclusions or citations.
-export function reviewView({ review, ticker, markdown, esc, button }) {
+export function reviewView({
+  review,
+  ticker,
+  markdown,
+  esc,
+  button,
+  sources = [],
+}) {
   const heading = `<header class="card-header"><div><h2>${esc(ticker)} review</h2><p class="card-subtitle">${review ? `Saved ${esc(review.created?.slice(0, 10) || "date unavailable")} · Based on the facts saved with this run` : "Independent views from the same saved facts."}</p></div>${button(review ? "Run new review" : "Run review", "review", `data-symbol="${esc(ticker)}"`)}</header>`;
   if (!review)
     return `<section class="card review-view">${heading}<p class="muted">No review yet. Your selected agents run only when you start a review.</p></section>`;
@@ -138,10 +146,23 @@ export function reviewView({ review, ticker, markdown, esc, button }) {
       return `<details class="review-section" ${open ? "open" : ""}><summary>${esc(title)}</summary><div class="markdown">${html(section.nodes)}</div></details>`;
     })
     .join("");
+  const visuals = reviewVisuals({
+    review,
+    ticker,
+    sources,
+    policyUnknown: Boolean(policyNote),
+    missingEvidence: html(
+      sections.find(
+        (section) => section.title.toLowerCase() === "missing evidence",
+      )?.nodes || [],
+    ),
+    esc,
+  });
   return `<section class="card review-view">${heading}
     ${basis}
     ${policyNote ? '<aside class="review-policy-note">Your investing goals aren’t set yet. This review can assess the investment, but can’t judge how it fits your plans.</aside>' : ""}
     <section class="review-takeaway" aria-label="Review takeaway"><h3>Takeaway</h3><div class="markdown">${takeaway?.outerHTML || "<p>No takeaway was provided. Read the full report below.</p>"}</div></section>
+    ${visuals}
     ${roleCards ? `<section aria-label="Three perspectives"><h3 class="review-section-label">Three perspectives</h3><div class="review-perspectives">${roleCards}</div></section>` : ""}
     <div class="review-sections">${sectionCards}</div>
     ${review.proposal ? `<div class="review-proposal">${button("Check proposed trade", "review-proposal", `data-symbol="${esc(ticker)}"`)}</div>` : ""}

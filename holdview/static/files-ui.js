@@ -180,6 +180,10 @@ export function setupFilesUI({
   function render() {
     close();
     const reports = new Map(state.data.research.map((r) => [r.path, r]));
+    for (const source of state.data.web_sources || [])
+      reports.set(source.context, {
+        name: source.name + " · prepared source note",
+      });
     const files = state.data.files.filter(
       (f) => !f.path.includes("evidence-") && !f.path.includes("history-"),
     );

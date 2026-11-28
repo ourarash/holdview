@@ -44,6 +44,44 @@ def test_saved_stock_story_is_readable_and_selected_before_the_review(browser_pa
     assert saved['attachments'][0]['archive_hash'] == current['hash']
 
 
+def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures(browser_page, app):
+    import json
+    from test_web_sources import save_source
+    from test_research_figures import add_figures
+    from holdview.store import markdown_record
+    page = browser_page
+    source = save_source(app['store'])
+    figures = add_figures(app['store'], source)
+    app['store'].write('reviews/review-NVDA-earlier.md', markdown_record({'kind':'review','ticker':'NVDA','created':'2026-11-27T12:00:00Z'}, '## Decision summary\n\nSynthetic earlier review.'))
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=review')
+    page.reload()
+    visual = page.get_by_role('region', name='Research diagrams', exact=True)
+    expect(page.locator('#fileTree')).to_contain_text('NVDA · Merrill Stock Story · prepared source note')
+    expect(visual).to_contain_text('Additional saved research — not used by this review’s agents')
+    expect(visual).to_contain_text('Synthetic uncertainty definition.')
+    expect(visual.get_by_role('heading', name='Risk in the sources')).to_be_visible()
+    expect(visual.get_by_role('heading', name='Where revenue comes from')).to_be_visible()
+    assert visual.locator('.review-figure').first.bounding_box()['y'] < visual.locator('.review-stock-story').bounding_box()['y']
+    page.get_by_role('button', name='Run new review', exact=True).click()
+    page.get_by_role('button', name='Start review', exact=True).click()
+    expect(page.locator('#jobStatus')).to_have_text('completed', timeout=15000)
+    page.get_by_role('button', name='Open review', exact=True).click()
+    expect(visual).to_contain_text('Prepared source figures saved with this review')
+    expect(visual).not_to_contain_text('Additional saved research')
+    figures['beta']['value'] = '1.75'
+    path = app['store'].path(source['context'].replace('-context.md', '-metadata.json'))
+    path.write_text(json.dumps({**source, 'figures': figures}))
+    page.reload()
+    expect(visual).to_contain_text('1.20 beta')
+    expect(visual).not_to_contain_text('1.75 beta')
+    page.set_viewport_size({'width':390,'height':844})
+    page.get_by_text('Stock Story charts', exact=True).click()
+    expect(visual.get_by_role('heading', name='Where revenue comes from')).not_to_be_visible()
+    page.get_by_text('Stock Story charts', exact=True).click()
+    expect(visual.get_by_role('heading', name='Where revenue comes from')).to_be_visible()
+    assert page.locator('body').evaluate('el => el.scrollWidth <= innerWidth')
+
+
 @pytest.mark.parametrize('app',[False],indirect=True)
 def test_native_merrill_pack_preview_and_confirm_without_mapping(browser_page,app):
     from pathlib import Path

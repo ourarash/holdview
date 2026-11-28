@@ -82,7 +82,7 @@ def attach_context(store, attachments):
             if source and (not source['available'] or digest(store.path(source['archive']).read_bytes()) != source['hash']):
                 raise ValueError('this needs the unchanged original web-source archive')
             evidence.append({"path": path, "hash": checksum, "text": target.read_text(encoding="utf-8"),
-                **{key: source[key] for key in ('name', 'source_url', 'captured', 'archive', 'reader') if key in source},
+                **{key: source[key] for key in ('name', 'ticker', 'kind', 'source_url', 'captured', 'archive', 'reader', 'figures') if key in source},
                 **({'archive_hash': source['hash']} if source else {})})
         else:
             raise ValueError("Context supports Markdown, CSV and research PDFs")

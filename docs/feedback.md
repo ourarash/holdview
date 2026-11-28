@@ -394,8 +394,8 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   and risk view with a fuller Stock Story view. Source definitions and dates
   stay visible; analyst uncertainty, analyst risk and beta remain separate.
 - The mocks use sourced security research, without personal account data or
-  an invented confidence percentage. Production diagram integration awaits
-  the owner's choice. Validation: 101 backend/HTTP and 35 Chromium tests pass;
+  an invented confidence percentage. The owner selected A first, with B's
+  charts below. Validation: 101 backend/HTTP and 35 Chromium tests pass;
   both previews and expandable explanations were checked in the browser.
 
 ### Calm decision logging
@@ -425,3 +425,23 @@ Every Yahoo refresh is stored in `data/exports/` as a new original export. Float
   zoom, reload, older page-only links, missing text, duplicate exact matches,
   line wrapping and unchanged source bytes. A real ORCL filing passage matched
   and highlighted on page 36. Older reviews keep their original page-only links.
+
+### Chosen diagram layout in the review
+- [x] Put sourced risk ratings, beta and the review's evidence coverage first,
+  followed by collapsible Stock Story charts for analyst valuations, reported
+  versus estimated EPS, revenue composition and technical outlook by horizon.
+- [x] Retain independent source methods, dates and definitions. Explain ratings
+  on demand and link PDF ratings to their exact source passages. No combined
+  risk score or unsupported AI confidence percentage is generated.
+- [x] Freeze prepared source figures with new reviews. Older reviews label
+  subsequently gathered research as additional context; their original sources
+  and text remain unchanged. Display geometry is calculated with Decimal and
+  excluded from the evidence sent to agents.
+- Source figures are prepared with the desktop assistant, not automatically
+  inferred from arbitrary webpages. Missing figures remain unavailable; revenue
+  percentages must reconcile to 100 rather than being silently rescaled. Signed
+  earnings remain signed and use text when positive-only bars would mislead.
+- Validation: 103 backend/HTTP and 39 Chromium tests pass, including source
+  identity, unknown inputs, exact chart calculations, review freezing, additional
+  context labeling and mobile layout. The real ORCL diagram view and its
+  Morningstar quote highlight were checked in the browser.

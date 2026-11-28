@@ -17,5 +17,7 @@ def saved_web_sources(store):
             raise ValueError('this needs the original web-source URL')
         source['name'] = source.get('name') or source['ticker'] + ' · Merrill Stock Story'
         source['available'] = all(store.path(source[key]).is_file() for key in ('archive', 'reader', 'context'))
+        from .research_figures import prepared_figures
+        source['figures'] = prepared_figures(store, source.get('figures'))
         sources.append(source)
     return sorted(sources, key=lambda source: source.get('captured', ''), reverse=True)

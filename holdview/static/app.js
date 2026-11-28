@@ -376,6 +376,7 @@ async function loadTickerTab() {
     );
     target.innerHTML = reviewView({
       review,
+      sources: state.data.web_sources,
       ticker: state.ticker,
       markdown,
       esc,

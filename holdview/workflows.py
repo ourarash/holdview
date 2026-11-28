@@ -54,10 +54,12 @@ class Jobs:
         brief = self.store.path(brief_path).read_text() if brief_path and self.store.path(brief_path).exists() else ""
         policy = self.store.path("AGENTS.md").read_text()
         evidence = attach_context(self.store, attachments or [])
+        from .research_figures import figure_facts
+        agent_evidence = [{**item, **({'figures': figure_facts(item['figures'])} if item.get('figures') else {})} for item in evidence]
         digests = self.store.records("digests")[:5]
         payload = {"as_of": now(), "ticker": ticker, "policy": policy, "portfolio": p, "brief": brief,
                    'policy_status': {k: v for k, v in setup_state(self.store).items() if k in {'ready', 'policy_known', 'policy_missing', 'caps_confirmed', 'sec_ready'}},
-                   "journal": self.store.journal(ticker or None), "digests": digests, "attachments": evidence,
+                   "journal": self.store.journal(ticker or None), "digests": digests, "attachments": agent_evidence,
                    "transactions": self.store.rows("transactions.csv"),
                    'realized_history': self.store.rows('realized.csv'),
                    "filings": [r for r in self.store.rows("filings/events.csv") if not ticker or r["ticker"] == ticker]}
@@ -98,6 +100,7 @@ class Jobs:
         if len(text) > 350_000:
             raise ValueError("Fact pack is too large. Select specific PDF pages and a ticker.")
         provenance = {"snapshot": p["snapshot"]["id"], "brief_hash": digest(brief), "policy_hash": digest(policy),
+                      'policy_status': payload['policy_status'],
                       "attachments": [{k: v for k, v in e.items() if k != "text"} for e in evidence]}
         if ticker:
             provenance["queue_state"] = next((q["queue_state"] for q in p["queue"] if q["ticker"] == ticker), None)
