@@ -1,6 +1,6 @@
 # Claude feedback: open items and the signals plan
 
-Nov 28, 2026 · Claude review for Ari. Completed foundations, guided downloads and UI polish are recorded in [implementation-status.md](implementation-status.md). The proposals below remain open; [following.md](following.md) is deferred. Interactive visual mock: [mock-signals-and-ops.html](mock-signals-and-ops.html).
+Nov 28, 2026 · Claude review for Ari. Completed foundations, guided downloads and UI polish are recorded in [implementation-status.md](implementation-status.md). The proposals below remain open; [following.md](following.md) is deferred. Interactive visual mocks: [mock-signals-and-ops.html](mock-signals-and-ops.html) (Signals & ops) and [mock-chart-ux.html](mock-chart-ux.html) (Chart UX).
 
 Rules carried over from the PRD: code does exact work, agents do judgment with sources; unknown input stops with "this needs X"; missing data is unavailable, never zero; nothing moves money without you. **Review cadence is configurable, not assumed.** You may check daily or intraday if the app proves useful, so every interval and trigger in this document is a setting.
 
@@ -106,6 +106,8 @@ One glance per holding (and per watchlist ticker): how the price is behaving, wh
 - Optional, off by default: an in-app notice when a label changes. No push notifications.
 
 ### Part C: Logging and scoring (the part that makes it trustworthy)
+
+- [x] Backend: immutable closed-candle readings; per-ticker/interval configuration; Refresh all daily batch readings; adjusted-price outcomes; separate interval/config series, module outcomes, sample/overlap/no-edge checks. Methodology is in [signals.md](signals.md). 167 backend/HTTP tests pass. Chart/UI integration remains in progress.
 - **Log every reading (without attention bias):** for each ticker × interval, store the gauge score, its inputs, the action label, its chips, `source` (`"batch"` vs `"on_demand"`), `config_hash` / `params_json`, and the timestamp whenever computed (deduped: at most one row per ticker × interval × bar × config). Log daily closes during `Refresh all` (`source: "batch"`) so the track record isn't skewed toward volatile days when you open the app. Append-only under `data/signals/readings.csv`.
 - **Score per interval** against SPY and against doing nothing, with horizons scaled to the interval (15m → next 1/4 trading days; 1D → 5/20/60 days; 1W → 4/13/26 weeks). Use adjusted prices. Exclude readings without adjustment data.
 - **Report honestly:** for each label and each gauge bucket (strong/weak), show the average forward return vs. SPY, the hit rate, the sample size, and a "too few to trust" label under 30 readings. Overlapping windows are flagged.
@@ -143,10 +145,23 @@ Notes:
 - Each indicator states its minimum history. Below that, it shows unavailable rather than a partial value.
 - Default parameters are the conventional ones above and are editable per indicator. Changing parameters starts a new track record series (old readings keep their parameters).
 
-### Acceptance checklist (signals)
+### Part F: Chart & Indicators UX ([mock-chart-ux.html](mock-chart-ux.html))
+Make the `Chart & Indicators` canvas calm, self-explanatory, and laptop-friendly:
+- **Stop hijacking laptop scrolling:** Disable bare mouse-wheel zoom (`handleScroll.mouseWheel = false`, `handleScale.mouseWheel = false`, keep `pinch: true`) so scrolling down the page flows smoothly over the chart. Zoom only when holding **`⌘` (or `Ctrl`) + scroll**, via trackpad pinch, or via subtle corner **`+` / `−` / `Fit`** buttons. Show a quiet 1.5s fade hint (`Hold ⌘ + scroll to zoom`) when scrolling without `⌘`.
+- **Live OHLCV & interactive curve legend (zero mystery lines):** Pin a translucent top-left legend on the price pane and inside each sub-pane (`MACD`, `RSI`, etc.) with color dots/dashes and live numbers at the crosshair date. Hovering any curve chip opens a calm popover explaining what that line is, its value, and `%` distance from price; clicking a chip mutes/unmutes that line immediately without opening settings.
+- **Replace the ambiguous `Indicators` button with `Studies & Settings (n) ▾`:** Replace the bare 8-input parameter dump and harsh default focus ring with a grouped, Proseview-styled popover (*Trend & Volatility*, *Levels & Portfolio Context*, *Oscillators*, *Chart Signal Triangles*). Each study has an on/off toggle, color dot, **`i`** explanation icon, and collapsible **`Tune`** inputs; include **`Reset to defaults`**, **`✕`**, click-outside, and **`Esc` to close**.
+- **Auto Fibonacci, Portfolio overlays, Presets & Benchmark compare:**
+  - **Auto Fibonacci Retracement** (`23.6% / 38.2% / 50.0% / 61.8%`) computed in code from the visible range's swing high/low.
+  - **Portfolio-native overlays:** reconciled **Average Cost Basis / Tax-Lot lines** and **Journal Decision markers** on the timeline.
+  - **1-click Chart Presets** (`Clean`, `Trend`, `Mean Reversion`, `Levels`) and a normalized **`+ SPY %`** benchmark comparison toggle (plus optional `Shift + drag` measure tool for `$ / % / trading days`).
+- **Toggleable signal triangles (`▲` / `▼`) — never cryptic 1-letter codes:** Add a toolbar **`▲▼ Signals`** master toggle plus per-indicator switches inside `Studies & Settings` (`MACD`, `RSI`, `SMA cross`, `Seq 9`). Always use **plain readable marker labels** (`MACD`, `RSI`, `Journal` — never cryptic `M` / `R` / `J`), and automatically display a calm event card in the legend whenever the crosshair hovers a marked bar (showing exact math, journal rationale, or hit-rate honesty).
+
+### Acceptance checklist (signals & chart UX)
 - [ ] Full gauge + 4 input bars render synced beside the chart in **`Chart & Indicators`** (sharing the same interval picker), a calm **Action pill + clickable mini-dial** appears in the Ticker header, and mini-gauges appear in the Portfolio table. Missing inputs show as unavailable, intraday timestamps show `market closed` when applicable, and "Not enough history" appears when fewer than 2 inputs are available.
 - [ ] Every gauge score, arc color, input bar, mini-gauge, and Action pill has a calm **`i`** info button / hover popover explaining its color meaning, exact reason/values, and plain-English interpretation.
 - [ ] Gauge breakdown shows raw values, scores and formulas, and clicking any input bar, breakdown row, or Part E module chip plots/highlights that indicator directly on the chart. The same indicator code feeds the chart and the gauge.
+- [ ] Chart never hijacks normal laptop page scrolling (zooms only on `⌘`/`Ctrl` + scroll, pinch, or `+ / − / Fit`); every visible curve and sub-pane has a live color-coded legend chip with hover explanation and click-to-mute.
+- [ ] `Studies & Settings (n) ▾` popover groups studies with on/off switches, `i` explanations, collapsible `Tune` inputs, `Reset to defaults`, and `Esc` / click-outside close; supports Auto Fibonacci, Cost Basis, Presets, `+ SPY %`, and toggleable readable signal markers (`MACD`, `RSI`, `Journal` — no bare 1-letter codes) with automatic crosshair hover cards.
 - [ ] The action label follows the layer precedence. Cap breaches and triggers can't be overridden by trend. Tax chips appear whenever trim or sell is suggested. Conflicts are written as one line.
 - [ ] No UI string says "Buy now", "Strong Buy" or "Strong Sell".
 - [ ] Readings and labels are logged append-only with `source` (`batch`/`on_demand`) and `config_hash` and deduped per bar. The scorecard reports per interval with sample sizes, overlap flags and "too few to trust".

@@ -52,7 +52,17 @@ def refresh_all(store):
             except ValueError as exc:
                 statuses[ticker].update(filings='error', filing_error=str(exc))
             time.sleep(.12)  # Stay below SEC's documented ten requests/second.
-    return {'tickers': statuses, **prices}
+    from .signals import reading
+    p = portfolio(store, raw=True)
+    signals = {}
+    for entry in p['queue']:
+        ticker = entry['ticker']
+        try:
+            result = reading(store, ticker, interval='1d', source='', portfolio=p, log_source='batch')
+            signals[ticker] = {'bar': result['bar'], 'label': result['label']}
+        except ValueError as exc:
+            signals[ticker] = {'error': str(exc)}
+    return {'tickers': statuses, 'signals': signals, **prices}
 
 
 class WeeklyReviews:

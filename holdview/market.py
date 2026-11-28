@@ -291,8 +291,11 @@ def adjusted_chart_rows(rows):
     return output, True
 
 
-def prices_for_chart(store, ticker, source="", interval="1d"):
-    base = price_cache_base(ticker, source, interval) if source else active_base(store, ticker)
+def prices_for_chart(store, ticker, source="", interval="1d", *, base_override=None):
+    if not source and interval in {'1m', '5m', '15m', '1h'}:
+        source = 'yahoo'
+    price_cache_base(ticker, source, interval)
+    base = base_override or (price_cache_base(ticker, source, interval) if source else active_base(store, ticker))
     metadata = store.rows(base + "-source.csv")
     rows, adjusted = adjusted_chart_rows(store.rows(base + ".csv"))
     note = "OHLC adjusted for splits/dividends using the provider's adjusted close; volume as supplied." if adjusted else "Unadjusted OHLC: adjustment data is incomplete; splits/dividends may affect this chart."
@@ -306,7 +309,7 @@ def prices_for_chart(store, ticker, source="", interval="1d"):
             day = date.fromisoformat(row["date"])
             key = (day - timedelta(days=day.weekday())).isoformat() if interval == "1wk" else row["date"][:7]
             groups.setdefault(key, []).append(row)
-        rows = [{"date": group[0]["date"], "open": group[0]["open"], "high": str(max(number(r["high"]) for r in group)),
+        rows = [{"date": group[0]["date"], "end_date": group[-1]["date"], "open": group[0]["open"], "high": str(max(number(r["high"]) for r in group)),
                  "low": str(min(number(r["low"]) for r in group)), "close": group[-1]["close"], "adjusted_close": group[-1]["adjusted_close"],
                  "volume": str(sum(number(r["volume"]) for r in group)) if all(r["volume"] for r in group) else ""}
                 for group in groups.values()]
