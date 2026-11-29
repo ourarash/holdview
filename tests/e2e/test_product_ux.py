@@ -44,3 +44,28 @@ def test_loading_message_is_selectable_and_panel_width_survives_reload(browser_p
     expect(handle).to_have_attribute('aria-valuenow',str(round(before+20)))
     page.reload();page.locator('#appShell:not([inert])').wait_for()
     assert round(page.locator('.repo-sidebar').bounding_box()['width'])==round(before+20)
+
+
+def test_home_leads_with_account_diagrams_and_ticker_requests_are_secondary(browser_page,app):
+    page=browser_page
+    expect(page.locator('#mainContent > .card').first).to_have_class('card snapshot-card')
+    expect(page.get_by_role('region',name='Asset mix',exact=True)).to_be_visible()
+    expect(page.get_by_role('region',name='Largest holdings',exact=True)).to_be_visible()
+    assert 'Before you decide' not in page.locator('#mainContent').inner_text()
+    page.get_by_role('button',name='NVDA',exact=True).first.click()
+    expect(page.locator('.review-view > .card-header')).to_be_visible()
+    expect(page.locator('.review-document-coverage')).not_to_have_attribute('open','')
+    page.get_by_role('button',name='Chart & indicators',exact=True).click()
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.wait_for_function('document.querySelector("#chartMount")?.dataset.calculationsReady === "true"')
+    assert page.locator('#chartMount').bounding_box()['y'] < 620
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    page.screenshot(path='/tmp/holdview-home-chart-desktop.png')
+    page.get_by_role('button',name='Close agents',exact=True).click()
+    page.set_viewport_size({'width':390,'height':844})
+    assert page.locator('body').evaluate('(e)=>e.scrollWidth<=innerWidth+1')
+    page.screenshot(path='/tmp/holdview-chart-phone.png')
+    page.goto(app['url']+'/#view=home')
+    expect(page.get_by_role('region',name='Asset mix',exact=True)).to_be_visible()
+    assert page.locator('body').evaluate('(e)=>e.scrollWidth<=innerWidth+1')
+    page.screenshot(path='/tmp/holdview-home-phone.png')

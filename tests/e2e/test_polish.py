@@ -8,6 +8,7 @@ pytestmark = pytest.mark.e2e_browser
 
 def test_home_evidence_ticker_is_inline_and_single_holding_has_no_stepper(browser_page):
     page=browser_page
+    page.locator('.home-documents > summary').click()
     row=page.locator('.is-compact .evidence-request .card-header').first
     expect(row).to_be_visible()
     badge=row.locator('.ticker-pill').bounding_box();title=row.locator('strong').bounding_box()
@@ -59,9 +60,9 @@ def test_home_actions_stay_visible_and_stepper_keeps_portfolio_filter(browser_pa
     page.set_viewport_size({'width':1440,'height':900})
     expect(page.get_by_role('region',name='Weekly session')).to_be_visible()
     refresh=page.get_by_role('button',name='Refresh all',exact=True)
-    expect(refresh).to_be_in_viewport()
+    expect(page.get_by_role('heading',name='Portfolio snapshot',exact=True)).to_be_in_viewport()
     snapshot=page.get_by_role('heading',name='Portfolio snapshot',exact=True)
-    assert refresh.bounding_box()['y']<snapshot.bounding_box()['y']
+    assert refresh.bounding_box()['y']>snapshot.bounding_box()['y']
     expect(page.locator('.wf-strip')).to_have_count(0)
     page.get_by_role('button',name='Portfolio',exact=True).click()
     page.get_by_role('button',name='Single stocks',exact=True).click()
@@ -106,6 +107,7 @@ def test_caught_up_is_session_scoped_and_does_not_hide_pending_evidence(browser_
     page.route('**/api/state',lambda route:route.fulfill(json=payload))
     page.reload()
     expect(page.get_by_role('heading',name='Caught up for this session',exact=True)).to_be_visible()
+    page.locator('.home-documents > summary').click()
     expect(page.get_by_role('region',name='Evidence requests',exact=True)).to_be_visible()
     # A trigger outside the finished selection must remain visible and reopen the queue.
     other=next(r for r in payload['portfolio']['queue'] if r['ticker'] not in payload['portfolio']['session']['selected'])

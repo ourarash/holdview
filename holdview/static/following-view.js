@@ -196,6 +196,7 @@ export function followingHome(state, esc) {
 export function followingStrip(state, ticker, esc) {
   if (!["review", "brief", "chart"].includes(state.tab)) return "";
   const rows = (state.data.following?.items || []).filter((r) => r.ticker === ticker);
+  if(!rows.length)return "";
   const summary = rows.length
     ? Object.entries(titles)
         .flatMap(([kind, label]) => {

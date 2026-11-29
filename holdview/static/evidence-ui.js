@@ -33,19 +33,14 @@ export function evidencePanel({ data, esc, button, money, ticker = "", compact =
       compact ? '<details class="evidence-explanation"><summary>Why this helps · next step</summary>' : ""
     }` +
     `<p><span class="eyebrow">Why</span> ` +
-    `${r.value == null ? "Position value unavailable" : money(r.value, 2)}` +
-    ` · ` +
-    `${r.weight == null ? "Weight unavailable" : Number(r.weight).toFixed(1) + "% of portfolio"}` +
-    `. ` +
+
     `${esc(r.why)}` +
     `${
       r.sharedCount
         ? ` The same export also helps ${r.sharedCount} other holding${r.sharedCount === 1 ? "" : "s"}.`
         : ""
     }` +
-    `</p><p class="help"><span class="eyebrow">Then</span> Update ` +
-    `${esc(r.affects.join(" / "))}` +
-    ` and the decision summary.</p>` +
+    `</p>` +
     "".concat(
       r.decision_context && (r.decision_context.disagreement || r.decision_context.close_call)
         ? `<p><button class="badge badge-info" data-action="status-help" data-label="Why this evidence has` +
@@ -82,14 +77,14 @@ export function evidencePanel({ data, esc, button, money, ticker = "", compact =
     `${
       r.status === "fetched"
         ? button("Re-run affected passes", "evidence-rerun", `data-id="${esc(r.id)}"`, true)
-        : button("How to get it", "evidence-get", `data-id="${esc(r.id)}"`)
+        : button(["positions","lots","transactions","realized"].includes(r.type)?"Import account export":"Find or add document", "evidence-get", `data-id="${esc(r.id)}"`)
     }` +
     `${
       ["research", "web", "filings"].includes(r.type) && data.research.length
         ? button("Use saved PDF", "evidence-use-source", `data-id="${esc(r.id)}"`)
         : ""
     }` +
-    `${button("Skip: not worth it", "evidence-skip", `data-id="${esc(r.id)}"`)}` +
+    `${button("Not now", "evidence-skip", `data-id="${esc(r.id)}"`)}` +
     `</div>` +
     `${
       r.status === "fetched"
@@ -103,11 +98,11 @@ export function evidencePanel({ data, esc, button, money, ticker = "", compact =
     `" aria-label="Evidence requests"><div class="card-header"><h2>` +
     `${
       rows.length
-        ? `Before you decide, ${Math.min(limit, rows.length)} thing${Math.min(limit, rows.length) === 1 ? "" : "s"} would help`
+        ? ticker ? `Documents needed for the ${esc(ticker)} review` : `Documents to add or update · ${rows.length}`
         : "Evidence requests"
     }` +
     `</h2>` +
-    `${button("Get fresh data", "fresh-data")}` +
+    `<small class="help">${rows.length>limit?`Showing ${limit} of ${rows.length}`:`${rows.length} requests`}</small>` +
     `</div>` +
     `${
       rows.length

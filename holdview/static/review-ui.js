@@ -31,9 +31,8 @@ export function reviewView({
     return (
       `<section class="card review-view">` +
       `${heading}` +
-      `${evidence}` +
       `<p class="muted">No review yet. Your selected agents run only when you start a` +
-      ` review.</p></section>`
+      ` review.</p>${evidence?`<details class="review-document-coverage"><summary>Documents needed for the ${esc(ticker)} review</summary>${evidence}</details>`:""}</section>`
     );
 
   const documentBody = document.createElement("div");
@@ -240,7 +239,7 @@ export function reviewView({
     `${takeaway?.outerHTML || "<p>No takeaway was provided. Read the full report below.</p>"}` +
     `</div></section>
     ` +
-    `${evidence}` +
+    `${evidence?`<details class="review-document-coverage"><summary>Documents needed for the ${esc(ticker)} review</summary>${evidence}</details>`:""}` +
     `
     ` +
     `${

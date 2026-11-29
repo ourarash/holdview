@@ -77,8 +77,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
   async function render(target, prepared = null) {
     const expanded=prepared?[...target.querySelectorAll('details[open]')].map(el=>el.id?'#'+el.id:el.dataset.tune?'[data-tune="'+el.dataset.tune+'"]':el.classList.length?'details.'+[...el.classList].join('.'):null).filter(Boolean):[];
     const drafts=prepared?[...target.querySelectorAll('input[name]:not([type=checkbox]):not([type=radio])')].map(el=>[el.name,el.value]):[];
+    const scope=JSON.stringify([state.ticker,state.chartInterval || "1d",state.chartSource || ""]);
+    const sameScope=target._chartScope===scope;target._chartScope=scope;
     let preservedRange;
-    try { if(target.querySelector("#chartMount canvas")) preservedRange=state.chart?.timeScale().getVisibleLogicalRange(); } catch {}
+    try { if(sameScope && target.querySelector("#chartMount canvas")) preservedRange=state.chart?.timeScale().getVisibleLogicalRange(); } catch {}
     stop();
     restoreTicker(state.ticker);
     if (state.signalPlot?.ticker === state.ticker) {
@@ -242,7 +244,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     $("#chartAuto").checked = !!state.chartAuto;
     $("#chartAuto").disabled = sourceControl === "local";
     for (const [id] of overlayChoices)
-      $("#" + id).checked = state.chartOverlays?.[id] ?? ["sma50", "cost", "journal", "filings"].includes(id);
+      $("#" + id).checked = state.chartOverlays?.[id] ?? ["sma50", "cost"].includes(id);
     state.chartPanes ||=
       state.chartIndicator && state.chartIndicator !== "none" ? [state.chartIndicator] : [];
     state.chartMarks = { ...defaultMarks, ...state.chartMarks };
@@ -340,6 +342,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     };
     $(".indicator-settings").ontoggle = (event) => {
       if (!event.target.open) return;
+      if($(".chart-settings"))$(".chart-settings").open=false;
       const panel = $("#indicatorSettings"),
         left = event.target.getBoundingClientRect().left;
       panel.style.left = Math.max(12 - left, Math.min(0, innerWidth - left - panel.offsetWidth - 12)) + "px";
@@ -383,7 +386,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         );
         await api("/api/signals/settings", { ticker, settings: { interval, parameters: cfg.parameters } });
         state.chartPeriods = legacyPeriods(cfg.parameters);
-        state.chartOverlays = { sma50: true, cost: true, journal: true, filings: true };
+        state.chartOverlays = { sma50: true, cost: true };
         state.chartPanes = [];
         state.chartIndicator = "none";
         state.chartMuted = {};

@@ -19,118 +19,22 @@ export function chartRanges(interval) {
   return ["3M", "6M", "1Y", "All"];
 }
 
-export function chartToolbar({ source, interval, range, settings, catalog, esc }) {
-  const field = (label, name, aria, options) =>
-    `<label class="chart-select-control"><span>` +
-    `${label}` +
-    `</span><select name="` +
-    `${name}` +
-    `" aria-label="` +
-    `${aria}` +
-    `">` +
-    `${options
-      .map(
-        ([value, text, disabled]) =>
-          `<option value="${value}" ${disabled ? "disabled" : ""}>${text}</option>`,
-      )
-      .join("")}` +
-    `</select></label>`;
-  const p = settings.chartPeriods;
-  return (
-    `<div class="chart-tools"><div class="chart-toolbar" aria-label="Chart controls">
-    <div class="chart-control-group">
- ` +
-    `     ` +
-    `${field("Source", "priceSource", "Price source", [
-      ["yahoo", "Yahoo Finance"],
-      ["local", "Imported CSV"],
-      ["tiingo", "Tiingo"],
-      ["fmp", "FMP"],
-    ])}` +
-    `
-      <button type="button" class="chart-tool-button chart-icon-button"` +
-    ` data-action="fetch-prices" aria-label="Refresh prices" title="Refresh prices"><svg viewBox="0` +
-    ` 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7` +
-    ` 0 0 0 12-1"/></svg></button>
-      <button type="button" class="chart-tool-button"` +
-    ` data-action="import">Import CSV</button>
-      ` +
-    `${field(
-      "Interval",
-      "interval",
-      "Candle interval",
-      candleIntervals.map(([v, t]) => [v, t, isIntraday(v) && source !== "yahoo"]),
-    )}` +
-    `
-      ` +
-    `${field("Pane", "indicator", "Indicator pane", [
-      ["none", "None"],
-      ["rsi", `RSI ${p.rsi}`],
-      ["macd", "MACD"],
-      ["stochastic", "Stochastic %K / %D"],
-      ["adx", "ADX / DMI"],
-      ["atr", "ATR"],
-      ["obv", "OBV"],
-      ["roc", "Rate of change"],
-      ["drawdown", "Drawdown %"],
-    ])}` +
-    `<button type="button" class="signal-info" id="paneInfo" aria-label="Explain selected pane">i</button>` +
-    `
-    </div>
-    ${studiesMenu({ settings, catalog, esc })}
-    <div class="chart-ranges"` +
-    ` aria-label="Chart range">` +
-    "".concat(
-      chartRanges(interval)
-        .map(
-          (value) =>
-            `<button type="button" class="filter-pill ` +
-            "".concat(value === range ? "active" : "") +
-            `" data-chart-range="` +
-            "".concat(value) +
-            `" aria-pressed="` +
-            "".concat(value === range) +
-            `">` +
-            "".concat(value) +
-            `</button>`,
-        )
-        .join(""),
-    ) +
-    `</div>
-  </div>
-  <div class="chart-secondary-toolbar"><div class="chart-display-toolbar">
-    ` +
-    `${field("Type", "chartType", "Chart type", [
-      ["candles", "Candles"],
-      ["line", "Line"],
-    ])}` +
-    `
-    ` +
-    `${field("Scale", "chartScale", "Price scale", [
-      ["linear", "Linear"],
-      ["log", "Logarithmic"],
-    ])}` +
-    `
-    ` +
-    `${field("View", "chartDisplay", "Chart display", [
-      ["price", "Price"],
-      ["percent", "Performance %"],
-    ])}` +
-    `
-    <form id="chartCompareForm" class="chart-compare"><label` +
-    ` class="chart-select-control"><span>Compare</span><input name="comparison"` +
-    ` aria-label="Comparison ticker" placeholder="SPY, QQQ…" maxlength="25"></label><button` +
-    ` class="chart-tool-button" type="submit">Apply</button><button class="chart-tool-button"` +
-    ` type="button" id="clearComparison" aria-label="Remove comparison">×</button></form>
-    <label` +
-    ` class="chart-auto-toggle"><input type="checkbox" id="chartAuto" aria-label="Auto refresh` +
-    ` chart"><span>Auto refresh</span></label>
-
-  </div>
-    <button class="chart-tool-button" type="button" id="chartSignals" aria-pressed="false">▲▼ Signals: off</button>
-    <button class="chart-tool-button" type="button" id="spyComparison" aria-pressed="false">+ SPY %</button>
-    <div class="chart-presets" aria-label="Chart presets"><span>Presets</span>${["Clean", "Trend", "Mean Reversion", "Levels"]
-      .map((name) => `<button class="filter-pill" data-chart-preset="${name}">${name}</button>`).join("")}</div>
-  </div></div>`
-  );
+export function chartToolbar({source,interval,range,settings,catalog,esc}) {
+  const field=(label,name,aria,options)=>`<label class="chart-select-control"><span>${label}</span><select name="${name}" aria-label="${aria}">${options.map(([v,t,disabled])=>`<option value="${v}" ${disabled?'disabled':''}>${t}</option>`).join('')}</select></label>`;
+  return `<div class="chart-tools"><div class="chart-toolbar" aria-label="Chart controls">
+  ${field('Interval','interval','Candle interval',candleIntervals.map(([v,t])=>[v,t,isIntraday(v)&&source!=='yahoo']))}
+  <div class="chart-ranges" aria-label="Chart range">${chartRanges(interval).map(v=>`<button class="filter-pill ${v===range?'active':''}" data-chart-range="${v}" aria-pressed="${v===range}">${v}</button>`).join('')}</div>
+  ${studiesMenu({settings,catalog,esc})}
+  <button class="chart-tool-button" id="chartSignals" aria-pressed="false">▲▼ Signals: off</button><button class="chart-tool-button" id="spyComparison" aria-pressed="false">+ SPY %</button>
+  <details class="chart-settings"><summary aria-label="Chart options">Options</summary><div class="chart-settings-panel">
+  ${field('Source','priceSource','Price source',[['yahoo','Yahoo Finance'],['local','Imported CSV'],['tiingo','Tiingo'],['fmp','FMP']])}
+  <button class="chart-tool-button" data-action="fetch-prices" aria-label="Refresh prices">Refresh prices</button><button class="chart-tool-button" data-action="import">Import CSV</button>
+  ${field('Pane','indicator','Indicator pane',[['none','None'],['rsi',`RSI ${settings.chartPeriods.rsi}`],['macd','MACD'],['stochastic','Stochastic'],['adx','ADX / DMI'],['atr','ATR'],['obv','OBV'],['roc','Rate of change'],['drawdown','Drawdown %']])}<button class="signal-info" id="paneInfo" aria-label="Explain selected pane">i</button>
+  ${field('Type','chartType','Chart type',[['candles','Candles'],['line','Line']])}
+  ${field('Scale','chartScale','Price scale',[['linear','Linear'],['log','Logarithmic']])}
+  ${field('View','chartDisplay','Chart display',[['price','Price'],['percent','Performance %']])}
+  <form id="chartCompareForm" class="chart-compare"><label class="chart-select-control"><span>Compare</span><input name="comparison" aria-label="Comparison ticker" placeholder="SPY, QQQ…" maxlength="25"></label><button class="chart-tool-button">Apply</button><button type="button" class="chart-tool-button" id="clearComparison" aria-label="Remove comparison">×</button></form>
+  <label class="chart-auto-toggle"><input type="checkbox" id="chartAuto" aria-label="Auto refresh chart">Auto refresh</label>
+  <div class="chart-presets" aria-label="Chart presets"><span>Presets</span>${['Clean','Trend','Mean Reversion','Levels'].map(name=>`<button class="filter-pill" data-chart-preset="${name}">${name}</button>`).join('')}</div>
+  </div></details></div></div>`;
 }

@@ -81,7 +81,7 @@ export function homeDashboard({
     .join(" · ")}</summary>${accountCards(p)}</details>`;
   const session =
     `<section class="card session-queue" aria-label="Weekly session"><div` +
-    ` class="card-header"><div><h2>This session</h2>` +
+    ` class="card-header"><div><h2>Holdings to review</h2>` +
     `${
       !state.data.setup.policy_known
         ? `<button class="badge badge-neutral policy-unknown" data-action="setup" title="Investing` +
@@ -97,10 +97,10 @@ export function homeDashboard({
     }` +
     `</p></div><div class="button-row">` +
     `${button("Refresh all", "refresh-all")}` +
-    `${button("Review all flagged", "review-all", "", !caught)}` +
-    `${button("Review next", "weekly")}` +
+    `${button("Review all flagged", "review-all")}` +
+    `${button("Review next", "weekly", "", !caught)}` +
     `</div></div>` +
-    `${inbox}` +
+    `` +
     `<div id="weeklyPanel">` +
     `${weekly}` +
     `</div>` +
@@ -148,10 +148,11 @@ export function homeDashboard({
     }` +
     `</details></section>`;
   return (
-    evidence +
-    session +
+    snapshot(`${coverage}${changes}`, {compact:true}) +
+    `<details class="card home-session" open><summary>Review holdings · ${queue.filter(q=>q.status!=="decided").length} flagged</summary>${session}</details>` +
+    (evidence ? `<details class="card home-documents"><summary>Documents to add or update</summary>${evidence}</details>` : "") +
+    (inbox ? `<details class="card"><summary>New files to import</summary>${inbox}</details>` : "") +
     followingHome(state, esc) +
-    snapshot(`${p.warnings.map((w) => `<p class="help">${esc(w)}</p>`).join("")}${coverage}${changes}`) +
     (recent ? `<details class="card recent-runs"><summary>Recent runs</summary>${recent}</details>` : "")
   );
 }

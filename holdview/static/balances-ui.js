@@ -1,3 +1,4 @@
+import { homeOverview } from "./home-overview.js";
 import { miniSignal } from "./signal-ui.js";
 import { actionPill } from "./action-ui.js";
 // All amounts and weights come from Decimal calculations in balances.py.
@@ -114,7 +115,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
       ` liabilities are not included.</p></section>`
     );
   }
-  function snapshot(footer = "") {
+  function snapshot(footer = "", {compact=false} = {}) {
     const p = state.data.portfolio,
       s = scope(),
       largest = s.largest_stock;
@@ -130,15 +131,14 @@ export function balanceViews({ state, esc, money, percent, button }) {
       `${s.accounts.length === 1 ? "" : "s"}` +
       `</p></div><div class="button-row">` +
       `${selector()}` +
-      `${button("Import", "import")}` +
+      `${compact ? '<button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
       `</div></div><div class="hero-value">` +
       `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}` +
       `</div><p class="muted">` +
       `${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"}` +
       ` · Broker close-of-business values; newer cached quotes used when available</p>` +
-      `${allocation(s)}` +
-      `${categories(s)}` +
-      `<div class="stat-grid"><div><div class="stat-label">Largest single stock</div><div` +
+      `${compact ? homeOverview({scope:s,esc,money,percent,colors}) : allocation(s)+categories(s)}` +
+      `<div class="stat-grid" ${compact?'hidden':''}><div><div class="stat-label">Largest single stock</div><div` +
       ` class="stat-val">` +
       `${largest ? `${esc(largest.ticker)} · ${percent(largest.weight_scope)}` : "Unavailable"}` +
       `</div><div class="stat-sub">` +

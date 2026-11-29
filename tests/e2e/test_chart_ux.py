@@ -50,6 +50,7 @@ def test_wheel_scroll_pan_zoom_and_live_mute_legend(browser_page):
 
 def test_studies_presets_fibonacci_and_multiple_panes(browser_page):
     page=browser_page;chart(page)
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.get_by_role('button',name='Levels',exact=True).click()
     page.wait_for_function('JSON.parse(document.querySelector("#chartMount")?.dataset.fibLevels||"[]").length===4')
     levels=json.loads(page.locator('#chartMount').get_attribute('data-fib-levels'))
@@ -68,6 +69,7 @@ def test_studies_presets_fibonacci_and_multiple_panes(browser_page):
     page.get_by_role('button',name='Reset to defaults',exact=True).click()
     expect(page.get_by_role('button',name='Mute SMA 50',exact=True)).to_be_visible()
     expect(page.get_by_role('button',name='Mute Fib 23.6%',exact=True)).to_have_count(0)
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.get_by_role('button',name='Trend',exact=True).click()
     expect(page.locator('#chartSignals')).to_have_attribute('aria-pressed','true')
     expect(page.get_by_label('Indicator pane',exact=True)).to_have_value('macd')
@@ -81,6 +83,7 @@ def test_vertical_scroll_passes_through_actual_chart_canvas(browser_page):
     before=page.locator('.main-area').evaluate('(el)=>el.scrollTop')
     page.mouse.wheel(0,160)
     page.wait_for_function('(before)=>document.querySelector(".main-area").scrollTop>before',arg=before)
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.get_by_role('button',name='Trend',exact=True).click()
     expect(page.get_by_label('Price curve legend',exact=True)).to_be_visible()
     page.locator('#chartMount').scroll_into_view_if_needed()

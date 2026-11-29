@@ -107,7 +107,7 @@ export function chartExperience({
       : Number.isFinite(Number(v))
         ? Number(v).toLocaleString(undefined, curve?.pane === 0 || curve?.pane == null
           ? { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }
-          : { maximumFractionDigits: 4 })
+          : { maximumFractionDigits: curve.field === "rsi" ? 1 : 2 })
         : String(v);
   const info = (curve) => {
     const spec = Object.values(signal.catalog || {}).find((s) => s.fields.includes(curve.field));

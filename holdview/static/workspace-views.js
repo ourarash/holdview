@@ -283,23 +283,18 @@ export function workspaceViews({
       `</span>` +
       `${h ? `<span class="muted ticker-weight">${percent(h.weight_total)} of total</span>` : ""}` +
       `</div><div class="ticker-actions">` +
-      `${button(
-        state.data.files.some((f) => f.path === `briefs/${state.ticker}.md`)
-          ? "Update brief"
-          : "Create brief",
-        "brief",
-        `data-symbol="${esc(state.ticker)}"`,
-      )}` +
-      `${button("Pre-trade check", "pretrade", `data-symbol="${esc(state.ticker)}"`)}` +
       `${button("Log decision", "journal", `data-symbol="${esc(state.ticker)}"`, true)}` +
-      `${button("Refresh SEC filings", "filings", `data-symbol="${esc(state.ticker)}"`)}` +
+      `<details class="ticker-more"><summary aria-label="More ticker actions">⋯</summary><div class="ticker-more-menu">` +
+      `${button(state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`)?"Update brief":"Create brief","brief",`data-symbol="${esc(state.ticker)}"`)}` +
+      `${button("Pre-trade check","pretrade",`data-symbol="${esc(state.ticker)}"`)}` +
+      `${button("Refresh SEC filings","filings",`data-symbol="${esc(state.ticker)}"`)}</div></details>` +
       `</div></div>` +
       actionContext(state.data.actions?.[state.ticker], esc) +
-      followingStrip(state, state.ticker, esc) +
-      `<div class="invalidation-bar"><span class="eyebrow">What would change my` +
+      followingStrip(state,state.ticker,esc) +
+      `${journal?.invalidation ? `<div class="invalidation-bar"><span class="eyebrow">What would change my` +
       ` mind</span><span>` +
       `${esc(journal?.invalidation || "Add thesis invalidation criteria when you log a decision.")}` +
-      `</span></div><nav class="ws-subtabs" aria-label="Holding views">` +
+      `</span></div>` : ""}<nav class="ws-subtabs" aria-label="Holding views">` +
       `${[
         ["review", "Review"],
         ["brief", "Brief"],

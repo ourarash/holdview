@@ -102,7 +102,7 @@ export function studiesMenu({ settings, catalog, esc }) {
     `</div>`;
   const count =
     overlayChoices.filter(
-      ([id]) => settings.chartOverlays?.[id] ?? ["sma50", "cost", "journal", "filings"].includes(id),
+      ([id]) => settings.chartOverlays?.[id] ?? ["sma50", "cost"].includes(id),
     ).length +
     (settings.chartPanes?.length || (settings.chartIndicator && settings.chartIndicator !== "none" ? 1 : 0));
   return (

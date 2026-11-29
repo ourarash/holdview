@@ -233,6 +233,7 @@ def test_portfolio_lots_pretrade_and_confirmed_decision_survive_reload(browser_p
     expect(page.locator('#tickerContent')).to_contain_text('Personal taxable')
     expect(page.locator('#tickerContent')).to_contain_text('reconciled',ignore_case=True)
     expect(page.locator('#tickerContent span[title=N1]')).to_have_text('Lot 1')
+    if page.locator('.ticker-more').count() and page.locator('.ticker-more').get_attribute('open') is None: page.locator('.ticker-more > summary').click()
     page.get_by_role('button',name='Pre-trade check',exact=True).click()
     page.locator('[name=account_key]').select_option(label='Merrill · Rollover IRA (IRA)')
     page.locator('[name=shares]').fill('60')
@@ -463,6 +464,7 @@ def test_chart_indicators_data_table_and_bounded_group(browser_page,app):
     page.get_by_role('button',name='NVDA',exact=True).click()
     page.get_by_role('button',name='Chart & indicators').click()
     expect(page.locator('#chartMount canvas').first).to_be_visible()
+    if page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.locator('[name=indicator]').select_option('macd')
     page.locator('.indicator-settings > summary').click()
     page.locator('#bb').check()
@@ -667,6 +669,8 @@ def test_candle_intervals_keep_intraday_timestamps_daily_baselines_and_overlays(
     }''')
     page.locator('.indicator-settings > summary').click()
     page.locator('#sma200').check()
+    page.locator('#journal').check()
+    page.locator('#filings').check()
     page.get_by_role('button',name='Close studies',exact=True).click()
     page.get_by_label('Candle interval',exact=True).select_option('1h')
     expect(page.locator('#tickerContent')).to_contain_text('Hourly')
@@ -676,7 +680,7 @@ def test_candle_intervals_keep_intraday_timestamps_daily_baselines_and_overlays(
     expect(page.locator('#chartMount')).to_have_attribute('data-marker-count','2')
     assert len(app['api']('/api/prices?ticker=NVDA&source=yahoo&interval=1h')['rows'])==4
     assert app['store'].path('prices/NVDA.csv').read_bytes()==baseline
-    page.wait_for_function('chartUnderTest.timeScale().getVisibleLogicalRange()?.from >= -0.01')
+    page.wait_for_function('''() => {const r=chartUnderTest.timeScale().getVisibleLogicalRange();return r && r.from<=0.01 && r.to>=2.99 && r.to-r.from<15;}''')
     before=page.evaluate('chartUnderTest.timeScale().getVisibleLogicalRange()')
     page.set_viewport_size({'width':960,'height':1000})
     page.wait_for_function('chartUnderTest.options().width === document.querySelector("#chartMount").clientWidth')
@@ -701,6 +705,7 @@ def test_pretrade_proposal_survives_decision_and_prefills_actual_fill(browser_pa
     page=browser_page
     page.get_by_role('button',name='Portfolio',exact=True).click()
     page.get_by_role('button',name='NVDA',exact=True).click()
+    if page.locator('.ticker-more').count() and page.locator('.ticker-more').get_attribute('open') is None: page.locator('.ticker-more > summary').click()
     page.get_by_role('button',name='Pre-trade check',exact=True).click()
     page.locator('[name=account_key]').select_option(label='Schwab · Personal taxable (taxable)')
     page.locator('[name=shares]').fill('10')
@@ -775,10 +780,14 @@ def test_chart_comparison_settings_csv_and_actual_agent_evidence(browser_page,ap
     page.get_by_role('button',name='NVDA',exact=True).click()
     page.get_by_role('button',name='Chart & indicators',exact=True).click()
     expect(page.locator('#agentContexts')).to_contain_text('Chart · 1d')
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.get_by_label('Comparison ticker',exact=True).fill('SPY')
     page.locator('#chartCompareForm').get_by_role('button',name='Apply',exact=True).click()
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     expect(page.get_by_label('Chart display',exact=True)).to_have_value('percent')
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     expect(page.get_by_label('Price scale',exact=True)).to_be_disabled()
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.get_by_label('Chart type',exact=True).select_option('line')
     page.locator('.indicator-settings > summary').click()
     page.locator('[data-tune=sma] > summary').click()
@@ -805,7 +814,9 @@ def test_chart_comparison_settings_csv_and_actual_agent_evidence(browser_page,ap
     pack=json.loads(frozen.split('```json\n',1)[1].split('```',1)[0])
     assert pack['chart']['comparison']['ticker']=='SPY' and pack['chart']['periods']['sma50']==20
     page.reload()
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     expect(page.get_by_label('Chart type',exact=True)).to_have_value('line')
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     expect(page.get_by_label('Comparison ticker',exact=True)).to_have_value('SPY')
 
 
@@ -825,6 +836,7 @@ def test_chart_auto_refresh_stops_on_navigation_and_mobile_settings_fit(browser_
     page.get_by_role('textbox',name='Search',exact=True).fill('NVDA')
     page.get_by_role('textbox',name='Search',exact=True).press('Enter')
     expect(page.locator('#chartMount canvas').first).to_be_visible()
+    if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.get_by_label('Auto refresh chart',exact=True).check()
     with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/prices/refresh')) as refreshed:
         page.clock.fast_forward(300001)
@@ -918,7 +930,7 @@ def test_portfolio_filters_weights_freshness_and_desktop_header(browser_page,app
     assert header['height'] < 80
     assert header['x']+header['width']-actions['x']-actions['width'] < 25
     expect(page.locator('.account-freshness')).to_contain_text('Schwab')
-    expect(page.locator('.allocation-legend')).to_contain_text('NVDA')
+    expect(page.locator('.home-ranked')).to_contain_text('NVDA')
     expect(page.get_by_role('progressbar',name='Decisions completed')).to_have_attribute('aria-valuenow','0')
     page.get_by_role('button',name='Portfolio',exact=True).click()
     page.get_by_role('button',name='ETFs & Cash',exact=True).click()
@@ -1052,6 +1064,7 @@ def test_simple_setup_can_skip_goals_and_add_them_later(browser_page,app):
 def test_sec_contact_is_requested_only_when_refreshing_filings(browser_page,app):
     page=browser_page
     page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    if page.locator('.ticker-more').count() and page.locator('.ticker-more').get_attribute('open') is None: page.locator('.ticker-more > summary').click()
     page.get_by_role('button',name='Refresh SEC filings',exact=True).click()
     form=page.locator('#secContactForm')
     expect(form).to_contain_text('You can keep using charts, reports and reviews')
@@ -1059,6 +1072,7 @@ def test_sec_contact_is_requested_only_when_refreshing_filings(browser_page,app)
     page.get_by_role('button',name='Not now',exact=True).click()
     expect(page.get_by_role('dialog')).not_to_be_visible()
     assert not app['api']('/api/state')['setup']['sec_ready']
+    if page.locator('.ticker-more').count() and page.locator('.ticker-more').get_attribute('open') is None: page.locator('.ticker-more > summary').click()
     page.get_by_role('button',name='Refresh SEC filings',exact=True).click()
     page.get_by_label('Name and contact email',exact=True).fill('missing contact')
     page.get_by_role('button',name='Save & refresh filings',exact=True).click()
@@ -1073,6 +1087,7 @@ def test_sec_contact_is_requested_only_when_refreshing_filings(browser_page,app)
     page.get_by_role('button',name='Save & refresh filings',exact=True).click()
     expect(page.get_by_role('dialog')).not_to_be_visible()
     with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/filings/refresh')):
+        if page.locator('.ticker-more').count() and page.locator('.ticker-more').get_attribute('open') is None: page.locator('.ticker-more > summary').click()
         page.get_by_role('button',name='Refresh SEC filings',exact=True).click()
     expect(page.get_by_role('dialog')).not_to_be_visible()
 
@@ -1081,12 +1096,12 @@ def test_account_balances_categories_and_clickable_allocations(browser_page,app)
     page=browser_page
     page.get_by_label('Balance account',exact=True).select_option(label='Merrill · Rollover IRA')
     expect(page.locator('.snapshot-card .hero-value')).to_have_text('$21,840.00')
-    expect(page.locator('.allocation-legend')).not_to_contain_text('VTI')
+    expect(page.locator('.home-ranked')).not_to_contain_text('VTI')
     expect(page.locator('[data-balance-category=stock]')).to_contain_text('$21,840.00')
-    page.locator('.allocation-segment[data-ticker=NVDA]').click()
+    page.locator('.home-ranked [data-ticker=NVDA]').click()
     expect(page.locator('.ticker-title-line h1')).to_have_text('NVDA')
     page.get_by_role('button',name='Home',exact=False).first.click()
-    page.locator('.allocation-link[data-ticker=MSFT]').click()
+    page.locator('.home-ranked [data-ticker=MSFT]').click()
     expect(page.locator('.ticker-title-line h1')).to_have_text('MSFT')
     page.get_by_role('button',name='Home',exact=False).first.click()
     page.get_by_label('Balance account',exact=True).select_option('all')
@@ -1280,14 +1295,15 @@ def test_evidence_cards_cap_visible_requests_and_explain_how_to_fetch(browser_pa
     ingest_requests(app['store'],'Missing evidence\n```holdview-evidence\n'+json.dumps({'evidence_requests':rows})+'\n```', requested_by='synthetic-run')
     page=browser_page
     page.reload()
+    page.locator('.home-documents > summary').click()
     panel=page.get_by_role('region',name='Evidence requests',exact=True)
     expect(panel.locator('.evidence-request:visible')).to_have_count(2)
-    expect(panel.get_by_role('heading')).to_contain_text('2 things would help')
-    panel.get_by_role('button',name='How to get it',exact=True).first.click()
+    expect(panel.get_by_role('heading')).to_contain_text('Documents to add or update')
+    panel.get_by_role('button',name='Find or add document',exact=True).first.click()
     expect(page.locator('#modal')).to_contain_text('Merrill →')
     page.locator('#modal').evaluate('(d)=>d.close()')
     ident=panel.locator('.evidence-request:visible').first.get_attribute('data-request-id')
-    panel.get_by_role('button',name='Skip: not worth it',exact=True).first.click()
+    panel.get_by_role('button',name='Not now',exact=True).first.click()
     expect(panel.locator('[data-request-id="'+ident+'"]')).to_have_count(0)
     page.reload()
     expect(panel.locator('[data-request-id="'+ident+'"]')).to_have_count(0)
@@ -1371,6 +1387,7 @@ def test_brief_explains_the_result_and_remembers_its_own_choices(browser_page,ap
     expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
     page.goto(app['url']+'/#view=ticker&ticker=MSFT&tab=brief');page.reload()
     expect(content.get_by_role('button',name='Edit brief',exact=True)).to_be_visible()
+    if page.locator('.ticker-more').count() and page.locator('.ticker-more').get_attribute('open') is None: page.locator('.ticker-more > summary').click()
     page.get_by_role('button',name='Update brief',exact=True).click()
     expect(page.locator('#workflowDefaultsSummary')).to_contain_text('test-quick · low')
     expect(page.locator('#workflowForm [name=web]')).not_to_be_checked()
@@ -1438,8 +1455,10 @@ def test_confirming_the_right_pdf_enables_only_the_requested_review_passes(brows
     card=page.locator('[data-request-id="'+requests[0]['id']+'"]')
     expect(card).to_have_count(1)
     if not card.is_visible():
+        page.locator('.review-document-coverage > summary').click()
+    if not card.is_visible():
         page.get_by_role('region',name='Evidence requests',exact=True).locator('summary').filter(has_text='More').click()
-    expect(card.get_by_role('button',name='How to get it',exact=True)).to_be_visible()
+    expect(card.get_by_role('button',name='Find or add document',exact=True)).to_be_visible()
     card.get_by_role('button',name=re.compile('Close call')).click()
     expect(page.locator('#modal')).to_contain_text('not a confidence score')
     page.get_by_role('button',name='Close dialog',exact=True).click()
@@ -1456,6 +1475,8 @@ def test_confirming_the_right_pdf_enables_only_the_requested_review_passes(brows
     form.get_by_role('button',name='Use this source',exact=True).click()
     expect(page.locator('#modal')).not_to_be_visible()
     expect(card).to_contain_text('Matching source data available')
+    if not card.is_visible():
+        page.locator('.review-document-coverage > summary').click()
     if not card.is_visible():
         page.get_by_role('region',name='Evidence requests',exact=True).locator('summary').filter(has_text='More').click()
     card.get_by_role('button',name='Re-run affected passes',exact=True).click()
