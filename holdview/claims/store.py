@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from ..indicators.core import dec
 from ..store import digest, now, uid
+from .quotes import contains_quote
 
 
 def records(store, name):
@@ -115,7 +116,7 @@ def confirm(store, data):
         cap = get_capture(store, data.get('capture_id'))
         quote = str(data.get('quote') or '').strip()
         # A screenshot-only quote is explicitly owner-transcribed, never code-certified OCR.
-        if not quote or len(quote)>4000 or (cap['text'] and quote not in cap['text']):
+        if not quote or len(quote)>4000 or (cap['text'] and not contains_quote(cap['text'], quote)):
             raise ValueError('This needs an exact quote from the saved post text')
         if not cap['text'] and not data.get('transcription_confirmed'):
             raise ValueError('This needs confirmation of the screenshot transcription')

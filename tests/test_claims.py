@@ -7,7 +7,7 @@ import pytest
 from holdview.claims.store import capture, confirm, claims, get_capture, records
 from holdview.claims.scoring import outcome, independent, calendar, score_all
 from holdview.claims.views import all_views
-from holdview.claims.evaluation import evaluation, historical_signals
+from holdview.claims.evaluation import evaluation, historical_signals, extraction
 
 UTC=timezone.utc
 
@@ -63,6 +63,29 @@ def test_saved_capture_integrity_is_checked(store):
     cap=capture(store,{'text':'Exact original'})
     store.path(f"claims/captures/{cap['id']}.json").write_text('{}')
     with pytest.raises(ValueError,match='unchanged'):get_capture(store,cap['id'])
+
+
+def test_typographic_quote_matching_preserves_original_evidence_and_rejects_changed_words(store):
+    history(store)
+    original = 'TEST’s “breakout”\u00a0is\n\nabove $100. It’s guaranteed.'
+    quote = 'TEST\'s "breakout" is above $100.'
+    cap = capture(store, {'text': original})
+    proposed = {'quote': quote}
+    assert extraction(store, '```holdview-claim\n'+json.dumps([proposed])+'\n```', cap['id']) == [proposed]
+    row = confirm(store, {'capture_id':cap['id'],'author':'A','platform':'Example','tickers':['TEST'],
+                         'direction':'Long','type':'Technical','posted_at':'2024-01-02T08:00:00-05:00','quote':quote})['claims'][0]
+    value = {'checks':[{'quote':quote,'verdict':'Unverifiable','kind':'Fact','explanation':'No saved source.','sources':[]}],
+             'hype':["It's guaranteed."],'stance':'Unsure','reason':'Evidence is missing.', 'horizon_count':1,'horizon_unit':'months'}
+    answer = lambda: '```holdview-claim-evaluation\n'+json.dumps(value)+'\n```'
+    record = evaluation(store, answer(), row['id'], 'codex', 'synthetic', {})
+    assert record['checks'][0]['quote'] == quote and get_capture(store,cap['id'])['text'] == original
+    value['checks'][0]['quote'] = quote.replace('$100', '$110')
+    with pytest.raises(ValueError, match='exact factual quotes'):
+        evaluation(store, answer(), row['id'], 'codex', 'synthetic', {})
+    value['checks'][0]['quote'] = quote
+    value['hype'] = ['It is guaranteed.']
+    with pytest.raises(ValueError, match='verbatim hype'):
+        evaluation(store, answer(), row['id'], 'codex', 'synthetic', {})
 
 
 @pytest.mark.parametrize('posted,day,basis',[

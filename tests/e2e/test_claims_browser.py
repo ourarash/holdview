@@ -97,6 +97,41 @@ def test_read_only_capture_never_follows_links_posts_or_runs_page_instructions(a
     finally:server.shutdown();server.server_close()
 
 
+def test_capture_allows_three_safe_redirects_but_stops_loops_and_private_destinations(app, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.parse import urlparse
+    from holdview.claims import capture as capture_module
+    requests=[]
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            if self.path.startswith('/hop/'):
+                count=int(self.path.rsplit('/',1)[1])
+                self.send_response(302);self.send_header('Location',f'/hop/{count-1}' if count else '/post');self.end_headers()
+            elif self.path=='/unsafe':
+                self.send_response(301);self.send_header('Location',f'http://localhost:{self.server.server_port}/private');self.end_headers()
+            else:
+                self.send_response(200);self.end_headers();self.wfile.write(b'<html><body>TEST will rise.</body></html>')
+        def log_message(self,*args):pass
+    server=ThreadingHTTPServer(('127.0.0.1',0),Page);threading.Thread(target=server.serve_forever,daemon=True).start()
+    original=capture_module.public_url
+    def validate(url, **kwargs):
+        # Only the synthetic fixture address is exempt from public-network checks.
+        return original(url, check_dns=True, allow_loopback=urlparse(url).hostname=='127.0.0.1')
+    monkeypatch.setattr(capture_module,'public_url',validate)
+    base=f'http://127.0.0.1:{server.server_port}'
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result=pool.submit(capture_page,app['store'],base+'/hop/2',allow_loopback=True).result()
+            assert result['text']=='TEST will rise.'
+            with pytest.raises(ValueError,match='too many redirects'):
+                pool.submit(capture_page,app['store'],base+'/hop/3',allow_loopback=True).result()
+            with pytest.raises(ValueError,match='public .*URL'):
+                pool.submit(capture_page,app['store'],base+'/unsafe',allow_loopback=True).result()
+        assert '/private' not in requests
+    finally:server.shutdown();server.server_close()
+
+
 def test_person_chart_separates_completed_open_and_unscorable_calls(browser_page,app):
     from decimal import Decimal as D
     from holdview.claims.scoring import calendar
