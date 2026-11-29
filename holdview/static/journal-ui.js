@@ -191,7 +191,7 @@ export function setupJournalUI({
     const origin = {
       view: state.view,
       ticker: state.ticker,
-      review: state.reviewPath,
+      review: suggestions.review || state.reviewPath,
     };
     let baselineVersion = 0;
     async function baselines() {

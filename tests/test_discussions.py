@@ -49,3 +49,40 @@ def test_applying_chat_cannot_overwrite_a_brief_changed_since_its_context(store)
     result=save_answer(store,{'path':'chats/answer.md','hash':digest(store.path('chats/answer.md').read_bytes()),'kind':'brief','expected_hash':digest('# Newer owner edit')})
     assert result['path'].startswith('reviews/proposed-brief-')
     assert store.path('briefs/TEST.md').read_text()=='# Newer owner edit'
+
+
+def test_turn_context_keeps_the_prompt_and_facts_that_were_sent(store):
+    from holdview.chat_context import record_turn, saved_turn
+    pack={'as_of':'2026-10-01','policy':'Original preferences','portfolio':{'total':'123.45'},'attachments':[]}
+    evidence='reviews/evidence-turn.md'
+    store.write(evidence,markdown_record({},'# Frozen facts\n\n```json\n'+json.dumps(pack)+'\n```'))
+    original='reviews/review-TEST-original.md'
+    store.write(original,markdown_record({'kind':'review','created':'2026-10-01'},'Earlier reasoning'))
+    job={'id':'synthetic-turn','provenance':{'evidence':evidence}}
+    prompt='Actual frozen context, previous conversation and user question'
+    path=record_turn(store,job,{'question':'Why?', 'web':True,'discussion_origin':{'path':original}},prompt,'answer','codex','synthetic-model','high','Actual shared writing instructions')
+    store.write(original,markdown_record({'created':'2026-11-01'},'Later version'))
+    result=saved_turn(store,path)
+    assert result['saved'] and result['prompt']==prompt
+    assert result['instructions']=='Actual shared writing instructions'
+    assert result['portfolio']['total']=='123.45' and result['as_of']=='2026-10-01'
+    assert result['origin']['created']=='2026-10-01'
+    assert result['model']=='synthetic-model' and result['web'] is True
+    with pytest.raises(ValueError,match='saved conversation'):saved_turn(store,'../../private.json')
+
+
+def test_followup_keeps_original_brief_context_after_the_brief_changes(store):
+    path='briefs/TEST.md';origin={'path':path,'hash':digest('Earlier brief')}
+    facts={'as_of':'2026-10-01','portfolio':{'total':'123.45'},'policy_status':{'policy_known':True},'signals':[],
+           'discussion_document':{'path':path,'body':'Earlier brief','created':'2026-10-01','hash':origin['hash']}}
+    evidence='reviews/evidence-first-chat.md'
+    store.write(evidence,markdown_record({},'# Frozen fact pack\n\n```json\n'+json.dumps(facts)+'\n```'))
+    previous='chats/chat-first.md'
+    store.write(previous,markdown_record({'kind':'chat','discussion_origin':origin,'evidence':evidence,'brief_hash':origin['hash']},'First answer'))
+    store.write(path,'Newer edited brief')
+    text,provenance=discussion_context(store,{'discussion_origin':origin,'discussion_previous':previous})
+    assert json.loads(text)['discussion_document']['body']=='Earlier brief'
+    assert provenance['brief_hash']==origin['hash']
+    assert store.path(path).read_text()=='Newer edited brief'
+    with pytest.raises(ValueError,match='same research conversation'):
+        discussion_context(store,{'discussion_origin':{'path':'briefs/OTHER.md'},'discussion_previous':previous})

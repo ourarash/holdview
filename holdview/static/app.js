@@ -1,3 +1,6 @@
+import {setupReviewDiagrams} from "./review-diagrams.js";
+import {setupDiagrams} from "./diagrams.js";
+import {reviewView} from "./review-ui.js";
 import { organizeFiles } from "./file-organization-ui.js";
 import { factsTable } from "./ui-format.js";
 import { setupPanelLayout } from "./panel-layout.js";
@@ -521,6 +524,12 @@ async function openFile(path) {
   charts.stop();
   router.write({ view: "file", path });
   $(".main-area").scrollTop = 0;
+  const savedReview=state.data.reviews.find(r=>r.kind==="review" && r.path===path);
+  if(savedReview){
+    $("#mainContent").innerHTML=reviewView({review:{...savedReview,body:data.content},ticker:savedReview.ticker,markdown,esc,button,sources:state.data.web_sources});
+    $("#mainContent").insertAdjacentHTML("beforeend",'<details class="technical-file-details"><summary>Technical file details</summary><p>File checksum, used to detect changes to this version.</p><code>'+esc(data.hash)+'</code></details>');
+    return;
+  }
   $("#mainContent").innerHTML =
     freshnessNotice(
       state.data.files.find((f) => f.path === path),
@@ -540,7 +549,7 @@ async function openFile(path) {
           ? `<div class="markdown reading-sheet">${markdown(data.content)}</div>`
           : `<pre style="overflow:auto">${esc(data.content)}</pre>`
       }` +
-      `<details class="metadata"><summary>Content fingerprint</summary>` +
+      `<details class="technical-file-details"><summary>Technical file details</summary><p>File checksum, used to detect changes to this version.</p>` +
       `${data.hash}` +
       `</details></div>`);
 }
@@ -577,10 +586,10 @@ function attach(a) {
 function renderContexts() {
   if (!state.data) return;
   $("#agentContexts").innerHTML =
-    (state.discussionOrigin ? `<span class="ctx-chip on">${esc(state.discussionOrigin.label || "Saved research")} · original facts</span>` :
-    `<span class="ctx-chip on">Policy</span><span class="ctx-chip on">Snapshot</span>`+
-    (state.ticker?`<span class="ctx-chip on">${esc(state.ticker)}</span>`:"")+
-    (state.view==="ticker" && state.tab==="chart" && state.chartContext?`<span class="ctx-chip on">Chart · ${esc(state.chartContext.interval)}</span>`:"")) +
+    (state.discussionOrigin ? `<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(state.discussionOrigin.label || "Saved research")} · inspect ⓘ</button>` :
+    `<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Policy ⓘ</button><button type="button" class="ctx-chip on" data-agent-action="inspect-context">Portfolio ⓘ</button>`+
+    (state.ticker?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(state.ticker)} ⓘ</button>`:"")+
+    (state.view==="ticker" && state.tab==="chart" && state.chartContext?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Chart · ${esc(state.chartContext.interval)} ⓘ</button>`:"")) +
     "".concat(
       state.attachments
         .map(
@@ -726,13 +735,16 @@ document.addEventListener("click", async (e) => {
     const a = t.dataset.action,
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
+    if(a==="show-original"){
+      const section=t.closest('.review-view').querySelector('.review-original');section.open=true;section.scrollIntoView({block:'start',behavior:'smooth'});return;
+    }
     if(a==="organize-files")return organizeFiles({api,esc,modal,refresh,toast});
     if(a==="chat-artifact") {
       $("#modal").close();
       const path=t.dataset.path, record=state.data.reviews.find(r=>r.path===path);
       const file=await api("/api/file?path="+encodeURIComponent(path));
       const call=(record?.agents || []).find(c=>c.role===t.dataset.role) || record?.agents?.at(-1);
-      return agentUI.discuss({origin:{path,hash:file.hash,label:state.data.files.find(f=>f.path===path)?.title || path},agent:call?.agent || state.data.portfolio.settings.default_agent || "codex",model:call?.model || "",ticker:record?.ticker || state.ticker,question:t.dataset.role?`Explain the ${t.dataset.role} view and its evidence. What are the important uncertainties?`:"Explain this saved research clearly. Lead with what matters for the decision and the evidence behind it. Keep its original dates and distinguish any new research."});
+      return agentUI.discuss({origin:{path,hash:file.hash,label:state.data.files.find(f=>f.path===path)?.title || path},agent:call?.agent || state.data.portfolio.settings.default_agent || "codex",model:call?.model || "",ticker:record?.ticker || state.ticker,question:t.dataset.role?`Explain the ${t.dataset.role} view and its evidence. What are the important uncertainties?`:""});
     }
     if (await sessionUI.action(a, symbol)) return;
     if (await inboxUI.action(a, t)) return;
@@ -877,6 +889,7 @@ document.addEventListener("click", async (e) => {
         .filter((row) => row.ticker === symbol && row.status === "confirmed" && row.date >= dateInput())
         .sort((a, b) => a.date.localeCompare(b.date))[0];
       journalDialog(symbol, null, {
+        review:t.dataset.sourceReview,
         invalidation: t.dataset.invalidation,
         recheck: upcoming?.date,
       });
@@ -888,7 +901,7 @@ document.addEventListener("click", async (e) => {
     } else if (a === "review-debate") {
       const text = t.closest(".review-disagreement").querySelector(".markdown").innerText;
       const review = state.data.reviews.find(
-        (r) => r.ticker === symbol && (!state.reviewPath || r.path === state.reviewPath),
+        (r) => r.ticker === symbol && (t.dataset.sourceReview ? r.path===t.dataset.sourceReview : !state.reviewPath || r.path===state.reviewPath),
       );
       if (review?.evidence) attach({ path: review.evidence });
       agentUI.debate(
@@ -905,7 +918,7 @@ document.addEventListener("click", async (e) => {
     } else if (a === "journal-void") voidDialog(t.dataset.id);
     else if (a === "pretrade") pretradeDialog(symbol);
     else if (a === "review-proposal") {
-      const review = state.data.reviews.find((r) => r.kind === "review" && r.ticker === symbol && r.proposal);
+      const review = state.data.reviews.find((r) => r.kind === "review" && r.ticker === symbol && r.proposal && (!t.dataset.sourceReview || r.path===t.dataset.sourceReview));
       if (review) pretradeDialog(symbol, review.proposal);
     } else if (a === "weekly") {
       const q = state.data.portfolio.queue.find((q) => q.needs_attention && q.status !== "decided");
@@ -1320,3 +1333,7 @@ setInterval(async () => {
     /* A later poll can recover while the local server restarts. */
   }
 }, 1500);
+
+setupDiagrams();
+
+setupReviewDiagrams({api,esc});

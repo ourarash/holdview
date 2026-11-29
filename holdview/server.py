@@ -60,7 +60,7 @@ class App:
                 body = body.split("\n\n# Agent answer\n\n", 1)[-1]
             messages = list(record.get("history") or [])
             if question:
-                messages.append({"role": "user", "text": question})
+                messages.append({"role": "user", "text": question, "context_paths":record.get("context_paths",{})})
             messages += record.get("group_turns") or [{"role": "assistant", "agent": record.get("agent", "codex"), "text": body}]
             conversations[key] = {"id": key, "kind": mode, "agent": record.get("agent", "codex"),
                                   "title": record.get("title") or question[:90] or record["path"],
@@ -68,6 +68,7 @@ class App:
                                   "participants": record.get("participants", []), "model": record.get("model", ""),
                                   "effort": record.get("effort", ""), "path": record["path"],
                                   "discussion_origin": record.get("discussion_origin"), "ticker":record.get("ticker"),
+                                  "context_paths":record.get("context_paths",{}),
                                   "attachments":record.get("attachments",[])}
         return list(conversations.values())
 
@@ -233,6 +234,20 @@ class App:
             except ValueError:
                 raise ValueError("Invalid PDF upload") from None
             return upload_pdf(s, data["name"], content, data.get("report_date", ""), tickers=data.get("tickers"), source_url=data.get("source_url", ""), captured=data.get("captured", ""), details=data.get('details'))
+        if route == '/api/review/presentation':
+            from .review_presentation import presentation
+            return presentation(s, data['path'])
+        if route == '/api/discussion/context':
+            from .chat_context import describe, saved_turn
+            if data.get('context_path'):
+                return saved_turn(s, data['context_path'])
+            origin = data.get('discussion_origin')
+            if origin:
+                from .discussions import discussion_context
+                text, _ = discussion_context(s, data)
+            else:
+                text, _ = self.jobs.context(data.get('ticker', ''), data.get('attachments') or [], data.get('chart'))
+            return describe(s, json.loads(text), origin, saved=False)
         if route == "/api/discussion/save":
             from .discussions import save_answer
             return save_answer(s,data)

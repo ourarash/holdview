@@ -21,6 +21,8 @@ The visual tokens and CSS start from the supplied Holdview mock.
 Vendored browser libraries, served locally without a CDN:
 
 - PDF.js 6.4.299, from Proseview: Apache 2.0; license in `static/vendor/pdfjs/`.
+- Mermaid 12.4.0: MIT; upstream https://github.com/mermaid-js/mermaid;
+  license in `static/vendor/mermaid-LICENSE`. Loaded locally only for diagrams.
 - marked 14.1.4, from Proseview: MIT (upstream license in the source header).
 - ProseMirror and its Markdown/parser dependencies, from Proseview, are in
   `static/vendor/pm/`; component licenses are collected in `LICENSES.txt` there.

@@ -67,7 +67,7 @@ export function reviewView({
       pill.className =
         "claim-pill claim-" +
         (match[1] === "Fact" ? "fact" : match[1] === "Inference" ? "inference" : "opinion");
-      pill.textContent = match[1] + match[2];
+      pill.textContent = ({Fact:"From a source",Inference:"Reviewer’s interpretation","Analyst opinion":"Analyst’s view"})[match[1]] + match[2];
       pill.insertAdjacentHTML(
         "beforeend",
         '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 4.5v.5"/></svg>',
@@ -108,6 +108,7 @@ export function reviewView({
     const pill = [...item.querySelectorAll(".claim-pill")].find((p) => p.closest("li") === item);
     if (pill) (pill.closest("p") || item).prepend(pill, document.createTextNode(" "));
   }
+  const originalBody=documentBody.innerHTML;
   const nodes = [...documentBody.children];
   const independent = nodes.findIndex(
     (node) => node.tagName === "H2" && /^Independent agent passes$/i.test(node.textContent.trim()),
@@ -127,6 +128,12 @@ export function reviewView({
   const sections = splitSections(content, (node) => /^H[23]$/.test(node.tagName));
   const opening = sections.shift();
   const takeaway = opening.nodes.shift();
+  const lead=takeaway?.querySelector('strong');
+  if(lead?.textContent.trim()==='The saved research supports a conditional case for keeping your shares while waiting for the next results.'){
+    lead.textContent='Holding seems reasonable.';
+    lead.after(document.createTextNode(' Reassess after the next results. '));
+  }
+
   if (opening.nodes.length)
     sections.push({
       title: "Position and review context",
@@ -178,14 +185,14 @@ export function reviewView({
   const decisionStrip = `<div class="review-decision-strip"><span>${decisionSaved ? "Saved ✓" : "Your decision"}</span>${button(
     "Log decision from this review",
     "review-decision",
-    `data-symbol="${esc(ticker)}" data-invalidation="${esc(
+    `data-symbol="${esc(ticker)}" data-source-review="${esc(review.path)}" data-invalidation="${esc(
       (decisionCriteria?.nodes || [])
         .map((node) => node.textContent)
         .join("\n")
         .slice(0, 1600),
     )}"`,
     true,
-  )}${decisionSaved ? button("Next in session →", "next-session") : ""}</div>`;
+  )}${decisionSaved ? button("Next in session →", "next-session",`data-symbol="${esc(ticker)}"`) : ""}</div>`;
   const sectionCards = sections
     .filter((section) => section !== disagreement)
     .map((section) => {
@@ -240,6 +247,7 @@ export function reviewView({
     `${takeaway?.outerHTML || "<p>No takeaway was provided. Read the full report below.</p>"}` +
     `</div></section>
     ` +
+    `<div data-review-figures="${esc(review.path)}"></div>` +
     `${evidence?`<details class="review-document-coverage"><summary>Documents needed for the ${esc(ticker)} review</summary>${evidence}</details>`:""}` +
     `
     ` +
@@ -259,7 +267,7 @@ export function reviewView({
           ` disagree</summary><div class="markdown">` +
           `${html(disagreement.nodes)}` +
           `</div>` +
-          `${button("Debate in Group", "review-debate")}` +
+          `${button("Debate in Group", "review-debate",`data-symbol="${esc(ticker)}" data-source-review="${esc(review.path)}"`)}` +
           `</details>`
         : ""
     }` +
@@ -286,19 +294,19 @@ export function reviewView({
     ` +
     `${
       review.proposal
-        ? `<div class="review-proposal">${button("Check proposed trade", "review-proposal", `data-symbol="${esc(ticker)}"`)}</div>`
+        ? `<div class="review-proposal">${button("Check proposed trade", "review-proposal", `data-symbol="${esc(ticker)}" data-source-review="${esc(review.path)}"`)}</div>`
         : ""
     }` +
     `
     <footer class="review-sources">
       <div class="button-row">` +
-    `${button("Full report", "file", `data-path="${esc(review.path)}"`)}` +
+    `${button("Full report", "show-original", `data-path="${esc(review.path)}"`)}` +
     `${review.evidence ? button("Saved facts", "file", `data-path="${esc(review.evidence)}"`) : ""}` +
     `</div>
       ` +
     `${button("Inspect run details", "inspect-review", `data-path="${esc(review.path)}"`)}` +
     `
-    </footer></section>`
+    </footer><details class="review-original"><summary>Read the complete saved review</summary><div class="markdown">${originalBody}</div></details></section>`
   );
 }
 

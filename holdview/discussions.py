@@ -7,7 +7,17 @@ from .store import digest, markdown_record, now, read_record, uid
 
 def discussion_context(store, data):
     origin = data.get('discussion_origin') or {}
-    if origin.get('evaluation_path'):
+    previous = data.get('discussion_previous')
+    if previous:
+        if not str(previous).startswith('chats/') or not str(previous).endswith('.md'):
+            raise ValueError('this needs the saved prior conversation turn')
+        record, _ = read_record(store.path(previous))
+        if record.get('kind') != 'chat' or record.get('discussion_origin') != origin:
+            raise ValueError('this needs a prior turn from the same research conversation')
+        from .chat_context import frozen_pack
+        payload = frozen_pack(store, record['evidence'])
+        provenance = {k: record[k] for k in ('continued_from', 'continued_hash', 'original_evidence', 'brief_hash', 'capture_id', 'capture_hash') if k in record}
+    elif origin.get('evaluation_path'):
         from .claims.store import records
         entry=next((r for r in records(store,'evaluations') if r['facts_path']==origin['evaluation_path']),None)
         if not entry:raise ValueError('this needs a saved claim assessment')
@@ -30,8 +40,8 @@ def discussion_context(store, data):
             raise ValueError('this needs the unchanged saved document; reopen it before continuing')
         record, body = read_record(target)
         if record.get('evidence'):
-            _, frozen = read_record(store.path(record['evidence']))
-            payload = json.loads(frozen.split('```json\n', 1)[1].split('\n```', 1)[0])
+            from .chat_context import frozen_pack
+            payload = frozen_pack(store, record['evidence'])
         else:
             payload = {'as_of': record.get('created'), 'policy_status': {'policy_known': False}, 'signals': []}
         payload['discussion_document'] = {'path': path, 'hash': checksum, 'created': record.get('created'), 'body': body}

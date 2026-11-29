@@ -1,0 +1,16 @@
+export function setupReviewDiagrams({api,esc}) {
+  const pending=new Map();
+  const money=(raw)=>{const n=Number(raw),scale=Math.abs(n)>=1e9?1e9:1e6;return (n<0?'−':'')+'$'+(Math.abs(n)/scale).toLocaleString(undefined,{maximumFractionDigits:1})+(scale===1e9?'B':'M');};
+  async function show(node) {
+    const path=node.dataset.reviewFigures;if(node.dataset.loading)return;node.dataset.loading='yes';
+    try {
+      if(!pending.has(path))pending.set(path,api('/api/review/presentation',{path}).finally(()=>pending.delete(path)));
+      const {cash_flow:c}=await pending.get(path);if(!node.isConnected || !c)return;
+      const source=(label,quote)=>'<a href="'+esc(c.path)+'#page='+c.page+'&amp;quote='+encodeURIComponent(quote)+'">'+label+' · p. '+c.page+'</a>';
+      const bar=(label,key,width,cls='')=>'<div class="review-cash-row '+cls+'"><div><span>'+label+'</span><strong>'+money(c[key])+'</strong></div>'+(width!=null?'<div class="review-cash-track"><i style="width:'+esc(width)+'%"></i></div>':'')+'</div>';
+      node.innerHTML='<section class="review-cashflow" aria-label="Cash-flow comparison"><span class="eyebrow">From the cited cash-flow statement · $ as reported</span><h3>'+({spending_more:'Spending exceeded operating cash flow',cash_more:'Operating cash covered capital spending',equal:'Operating cash matched capital spending'})[c.relation]+'</h3><p class="help">'+esc(c.period)+'</p>'+bar('Operating cash flow','operating',c.operating_width)+bar('Capital spending','spending',c.spending_width,'outflow')+'<div class="review-cash-gap"><span>Cash flow after capital spending</span><strong>'+money(c.free_cash_flow)+'</strong></div><p class="help">'+(c.customer_prepayments!=null?'Operating cash flow includes '+money(c.customer_prepayments)+' of financing-related customer prepayments—payments received before the related revenue is earned. ':'')+'Capital spending buys long-lived assets such as equipment and buildings.</p><div class="help">'+source('Operating cash flow',c.operating_quote)+' · '+source('Capital spending',c.spending_quote)+'</div><details><summary>Exact figures and calculation</summary><div class="review-flow" aria-label="Cash-flow calculation"><span>Cash from operations</span><i aria-hidden="true">−</i><span>Capital spending</span><i aria-hidden="true">=</i><span>Remaining cash</span></div><dl class="ui-facts"><dt>Operating cash flow ($ as reported)</dt><dd>'+esc(c.operating)+'</dd><dt>Capital spending ($ as reported)</dt><dd>'+esc(c.spending)+'</dd><dt>Difference ($ as reported)</dt><dd>'+esc(c.free_cash_flow)+'</dd></dl></details></section>';
+    }catch(e){if(node.isConnected)node.innerHTML='<p class="help">The cash-flow diagram could not be checked. <button class="text-button" data-retry-review-diagram>Retry</button></p>';node.querySelector('[data-retry-review-diagram]')?.addEventListener('click',()=>{delete node.dataset.loading;show(node);});}
+  }
+  const scan=()=>document.querySelectorAll('[data-review-figures]:not([data-loading])').forEach(show);
+  let scheduled=false;new MutationObserver(()=>{if(!scheduled){scheduled=true;queueMicrotask(()=>{scheduled=false;scan();});}}).observe(document.querySelector('#mainContent'),{childList:true,subtree:true});scan();
+}

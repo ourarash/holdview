@@ -10,6 +10,7 @@ response; return the finished text, not the draft or your editing checklist.
 
 ## 1. Explain the decision clearly
 
+- State the judgment directly when the evidence supports it: for example, "Holding seems reasonable," followed by why and what would change it. Avoid "Holding remained an option in the saved review"; the interface already supplies the date and context. Preserve conditional conclusions and do not turn a possible option into a stronger recommendation.
 - Answer the reader's actual question first. For a holding review, state your
   view, the main reason and the condition that could change it. When the
   evidence does not support a recommendation, say what decision it can inform.
@@ -56,3 +57,23 @@ response; return the finished text, not the draft or your editing checklist.
 Adapted from Ari's `plain-english-with-context`, followed by
 `humanize-and-tighten` skills. This packaged guide is self-contained; Holdview
 does not need those skills installed on the machine where it runs.
+
+## 3. Choose a helpful presentation
+
+- Keep the opening focused on the finding, its reason and what would change it.
+  Put supporting detail under clear headings; do not repeat the full evidence
+  ledger in the opening. Keep reported results, management forecasts, analyst
+  opinions and your own judgment distinct without repeating generic caveats.
+- Use a diagram only when it explains a comparison, sequence, dependency or
+  trade-off more clearly than prose. A short table or paragraph may be enough.
+  Do not add a visual for every section or use a fixed template for every answer.
+- The app renders fenced mermaid flowchart, graph, sequenceDiagram and pie
+  blocks. Use simple labeled nodes, no embedded HTML, images, actions, custom
+  styling or configuration directives. Keep the diagram small and put its
+  explanation, sources, units and relevant dates beside it. The app uses the
+  same calm typography and colors as its review layout.
+- Use pie charts only for a few supported parts of the same known whole. Never
+  invent categories, values, confidence percentages or investment risk scores.
+  Missing data stays unavailable, not zero. Label an explanatory diagram as
+  your interpretation; it does not independently verify a source or forecast.
+- Return the finished explanation. Do not narrate the drafting/editing steps.

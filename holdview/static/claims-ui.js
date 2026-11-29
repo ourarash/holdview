@@ -280,7 +280,7 @@ export function setupClaimsUI({
           return confirmDialog(cap, {}, null, person);
         if(e.submitter?.name==="chat") {
           $("#modal").close();
-          return await discuss({origin:{capture_id:cap.id,label:cap.url || "Pasted original post"},agent:form.elements.agent.value,...picker.get(),question:"Evaluate this saved article. Give me a clear assessment of its important claims and investment argument. Research relevant independent original sources, cite what you actually read, and say if retrieval fails. Separate what was known at publication from later events. Explain uncertainty specifically; do not turn this into a tracking form."});
+          return await discuss({start:true,origin:{capture_id:cap.id,label:cap.url || "Pasted original post"},agent:form.elements.agent.value,...picker.get(),question:"Evaluate this saved article. Give me a clear assessment of its important claims and investment argument. Research relevant independent original sources, cite what you actually read, and say if retrieval fails. Separate what was known at publication from later events. Explain uncertainty specifically; do not turn this into a tracking form."});
         }
         show("Agent is reading the saved post…");
         const job = await api("/api/jobs", {

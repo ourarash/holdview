@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="/static/claims.css" />
     <link rel="stylesheet" href="/static/ux.css" />
     <link rel="stylesheet" href="/static/home-ux.css" />
+    <link rel="stylesheet" href="/static/reading-ux.css" />
     <script src="/static/vendor/marked.js"></script>
     <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
     <script type="module" src="/static/app.js"></script>
@@ -236,6 +237,7 @@
               role="log"
               aria-live="polite"
             ></div>
+            <button type="button" id="chatNewActivity" class="chat-new-activity" hidden>New activity ↓</button>
             <div id="discussTurnStatus" class="agent-turn-status" hidden>
               <span id="discussTurnState"></span
               ><button
@@ -429,6 +431,7 @@
               role="log"
               aria-live="polite"
             ></div>
+              <button type="button" id="groupNewActivity" class="chat-new-activity" hidden>New activity ↓</button>
             <div id="groupComposer" class="group-composer">
               <div class="group-composer-bar">
                 <div class="group-composer-target">

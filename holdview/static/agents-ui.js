@@ -1,3 +1,7 @@
+import {readableMessage} from "./message-reading.js";
+import {chatPrompts, promptCards} from "./chat-prompts.js";
+import {captureScroll, restoreScroll, patchLog, wireScroll} from "./chat-scroll.js";
+import {setupChatContext} from "./chat-context-ui.js";
 import { sizeText } from "./ui-format.js";
 import { renderChatModelOptions } from "./proseview-model-picker.js";
 
@@ -7,6 +11,7 @@ export function setupAgentUI(host) {
   const { state, api, esc, markdown, modal, toast, refresh, pollJob, renderContexts } = host;
   const $ = (s) => document.querySelector(s),
     $$ = (s) => [...document.querySelectorAll(s)];
+  const inspectContext=setupChatContext({...host,openFile:host.openFile});
   const names = { codex: "Codex", claude: "Claude", agy: "Agy" };
   const fresh = (model = "", effort = "") => ({
     id: crypto.randomUUID(),
@@ -49,7 +54,7 @@ export function setupAgentUI(host) {
     const name = user ? "Me" : message.name || names[message.agent] || "Assistant";
     const body = user
       ? `<div class="message-text">${esc(message.text)}</div>`
-      : `<div class="markdown">${markdown(message.text)}</div>`;
+      : `<div class="markdown">${readableMessage(markdown(message.text))}</div>`;
     return (
       `<article class="chat-message-card ` +
       `${groupMessage ? "group-turn-card " : ""}` +
@@ -60,7 +65,7 @@ export function setupAgentUI(host) {
       `${esc(name)}` +
       `</span><span class="message-state">` +
       `${esc(message.status || "")}` +
-      `</span></header>` +
+      `</span>${user ? Object.entries(message.context_paths || {}).map(([role,path])=>`<button class="text-button message-context" data-turn-context="${esc(path)}">Context${role === "answer" ? "" : " · "+esc(role)}</button>`).join("") : ""}</header>` +
       `${body}` +
       `</article>`
     );
@@ -70,11 +75,11 @@ export function setupAgentUI(host) {
     if (!conversation) return;
     state.discussionOrigin=conversation.origin;
     queueMicrotask(renderContexts);
-    $("#chatLog").innerHTML =
-      (conversation.origin ? `<aside class="chat-pinned"><strong>${esc(conversation.origin.path ? "Continuing saved research" : "Article discussion")}</strong><p>${esc(conversation.origin.label || conversation.origin.path || "Saved original post")} · Original facts stay pinned. Added files are supplied separately.</p></aside>` : "") + conversation.messages.map((m) => messageCard(m)).join("") ||
-      `<div class="discuss-empty"><strong>What would you like to explore?</strong><span>Ask ` +
-        `${names[active]}` +
-        ` about your portfolio, a holding, or the research you’re reading.</span></div>`;
+    const scroll=captureScroll($("#chatLog"),conversation.id,conversation.messages.map(m=>m.text).join("").length+":"+conversation.messages.length);
+    if(conversation.followNext){scroll.atBottom=true;conversation.followNext=false;}
+    patchLog($("#chatLog"),
+      (conversation.origin ? `<aside class="chat-pinned"><button class="chat-context-origin" data-agent-action="inspect-context"><strong>${esc(conversation.origin.label || "Saved original post")}</strong><span>Inspect saved review and inputs ⓘ</span></button><p>Saved inputs keep their dates. Added sources are listed separately.</p></aside>` : "") +
+      (conversation.messages.length ? conversation.messages.map(m=>messageCard(m)).join("") : promptCards(esc,conversation.promptCard)));
     if(conversation.lastPath && !conversation.busy) {
       const actions=document.createElement("div");actions.className="chat-save-actions button-row";
       actions.innerHTML=(conversation.ticker?'<button class="pill-btn" data-save-chat="review">Save updated review</button><button class="pill-btn" data-save-chat="brief">Apply answer to brief</button>':'')+(conversation.origin?.claim_id?'<button class="pill-btn" data-record-chat>Record new stance</button>':'')+'<span class="help">Discussion is saved automatically. These actions create a separate research record.</span>';
@@ -97,9 +102,10 @@ export function setupAgentUI(host) {
     $("#discussTurnState").textContent = conversation.progress || "Reading the supplied evidence";
     updateModelChip();
     updateContextLabel();
+    restoreScroll($("#chatLog"),scroll,$("#chatNewActivity"));
   }
   function updateContextLabel() {
-    $("#discussSees").textContent = current().origin ? "Saved facts + added sources" : state.ticker ? "Holding context" : "Portfolio";
+    $("#discussSees").textContent = current().origin ? "Saved inputs + added sources" : (current().ticker || (state.view==="ticker" && state.ticker)) ? "Holding context" : "Portfolio";
     $("#discussSees").title =
       "Prompt context: policy, snapshot" +
       (state.ticker ? ", " + state.ticker : "") +
@@ -331,6 +337,7 @@ export function setupAgentUI(host) {
     );
   }
   function renderGroup() {
+    const scroll=captureScroll($("#groupBody"),group.id,group.messages.map(m=>m.text).join("").length+":"+group.messages.length);
     const target = $("#groupTargetSelect"),
       previous = target.value;
     target.innerHTML =
@@ -367,11 +374,11 @@ export function setupAgentUI(host) {
       ` investment.</small></button><button type="button" class="group-preset-card"` +
       ` data-agent-action="preset" data-preset="risk"><strong>Portfolio fit</strong><small>Discuss` +
       ` concentration, account placement and the trade-offs.</small></button></div></div>`;
-    $("#groupBody").innerHTML =
-      source + (group.messages.length ? group.messages.map((m) => messageCard(m, true)).join("") : empty);
+    patchLog($("#groupBody"),source + (group.messages.length ? group.messages.map((m) => messageCard(m, true)).join("") : empty));
     $("#groupSourceContext").hidden = false;
     $("#groupSourceContext").innerHTML = $("#agentContexts").innerHTML;
     renderGroupModels();
+    restoreScroll($("#groupBody"),scroll,$("#groupNewActivity"));
   }
   function busyTab(agent, busy) {
     const tab = $(`[role=tab][data-agent="${agent}"]`);
@@ -396,6 +403,8 @@ export function setupAgentUI(host) {
     const history = [...conversation.history];
     conversation.history.push({ role: "user", text: question });
     conversation.messages.push({ role: "user", text: question });
+    const sentUser=conversation.messages.at(-1), historyUser=conversation.history.at(-1);
+    conversation.followNext=true;
     const reply = { role: "assistant", agent, status: "running", text: "" };
     conversation.messages.push(reply);
     conversation.title ||= question.slice(0, 90);
@@ -415,6 +424,8 @@ export function setupAgentUI(host) {
         web: true,
         ticker: conversation.ticker || (state.view === "ticker" ? state.ticker : ""),
         discussion_origin: conversation.origin,
+        discussion_previous:conversation.origin?conversation.lastPath:undefined,
+        prompt_card:conversation.promptCard || "",
         chart: state.view === "ticker" && state.tab === "chart" ? state.chartContext : null,
         question,
         attachments: state.attachments.map((a) => ({ ...a })),
@@ -424,10 +435,11 @@ export function setupAgentUI(host) {
       const result = await pollJob(job.id, (j) => {
         reply.text = j.error || j.text || j.drafts.answer || "";
         reply.status = j.status;
-        conversation.progress = j.progress.at(-1) || "";
+        conversation.progress = readableActivity(j.progress.at(-1));
+        sentUser.context_paths=j.context_paths || {};historyUser.context_paths=j.context_paths || {};
         if (active === agent) {
           renderChat();
-          $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
+
         }
       });
       if (result.status === "completed") {
@@ -529,11 +541,13 @@ export function setupAgentUI(host) {
               ? "failed"
               : "waiting";
         }
-        session.progress = j.error || j.progress.at(-1) || "";
+        session.progress = j.error || readableActivity(j.progress.at(-1));
+        const user=session.messages.findLast(m=>m.role==="user");
+        if(user){user.context_paths=j.context_paths || {};session.history.findLast(m=>m.role==="user").context_paths=j.context_paths || {};}
         if (j.error) replies.at(-1).text = j.error;
         if (active === "group") {
           renderGroup();
-          $("#groupBody").scrollTop = $("#groupBody").scrollHeight;
+
         }
       });
       if (result.status === "completed") {
@@ -698,26 +712,39 @@ export function setupAgentUI(host) {
     renderContextPicker();
     $("#contextSearch").focus();
   }
-  function promptContext() {
-    modal(
-      "Prompt context",
-      `<p>Your investment policy, imported snapshot, brief and journal are supplied with each` +
-        ` question.</p><p class="help">` +
-        `${esc(state.ticker ? "Current ticker: " + state.ticker : "Whole portfolio")}` +
-        `</p>` +
-        `${
-          state.attachments
-            .map(
-              (a) =>
-                `<p>${esc(a.path)}${a.page ? " · PDF page " + a.page : ""}${a.selection ? " · selected passage" : ""}</p>`,
-            )
-            .join("") || '<p class="muted">No extra files attached.</p>'
-        }`,
-    );
+  function readableActivity(value="") {
+    if(/webSearch|web_search/i.test(value))return "Searching public sources";
+    if(/webFetch|web_fetch/i.test(value))return "Reading a public source";
+    return value.replace(/^(answer|seat \d+|recap):\s*/,"") || "Reading the supplied evidence";
   }
+  function promptContext() {
+    const c=current();
+    return inspectContext({discussion_origin:c.origin,discussion_previous:c.origin?c.lastPath:undefined,ticker:c.ticker || (state.view==="ticker"?state.ticker:""),agent:active,chart:state.view==="ticker" && state.tab==="chart"?state.chartContext:undefined,attachments:state.attachments});
+  }
+  document.addEventListener('selectionchange',()=>{
+    if(!getSelection()?.isCollapsed)return;
+    const log=active==='group'?$("#groupBody"):$("#chatLog");
+    if(log._deferred){log._deferred=false;active==='group'?renderGroup():renderChat();}
+  });
+  wireScroll($("#chatLog"),$("#chatNewActivity"));
+  wireScroll($("#groupBody"),$("#groupNewActivity"));
   panel.addEventListener("click", (event) => {
     const t = event.target.closest("button");
     if (!t) return;
+    if(t.dataset.chatPrompt){
+      const prompt=chatPrompts.find(p=>p.id===t.dataset.chatPrompt);if(!prompt || active==="group")return;
+      const owner=active,conversation=chats[owner],previous=$("#chatInput").value,previousCard=conversation.promptCard;
+      const mark=()=>document.querySelectorAll('[data-chat-prompt]').forEach(card=>card.setAttribute('aria-pressed',String(card.dataset.chatPrompt===conversation.promptCard)));
+      conversation.promptCard=prompt.id;conversation.draft=prompt.question;mark();
+      $("#chatInput").value=prompt.question;$("#chatInput").focus({preventScroll:true});
+      toast("Question loaded · edit it, then Send",()=>{
+        if(chats[owner]!==conversation || conversation.busy)return;
+        conversation.draft=previous;conversation.promptCard=previousCard;
+        if(active===owner){$("#chatInput").value=previous;mark();}
+      });
+      return;
+    }
+    if(t.dataset.turnContext){inspectContext({context_path:t.dataset.turnContext}).catch(e=>toast(e.message));return;}
     if (t.dataset.agent) {
       event.preventDefault();
       event.stopPropagation();
@@ -736,6 +763,7 @@ export function setupAgentUI(host) {
       updateContextLabel();
       return;
     }
+    if(t.dataset.agentAction === "inspect-context"){promptContext().catch(e=>toast(e.message));return;}
     if (t.dataset.agentAction === undefined) return;
     event.preventDefault();
     event.stopPropagation();
@@ -873,13 +901,14 @@ export function setupAgentUI(host) {
   switchTab("codex");
   return {
     openGroup,
-    async discuss({origin,agent="codex",model="",effort="",ticker="",question=""}) {
+    async discuss({origin,agent="codex",model="",effort="",ticker="",question="",start=false}) {
       if(chats[agent]?.busy){toast("Finish or stop this agent’s current reply first");return;}
       switchTab(agent);chats[agent]={...fresh(model,effort),origin,ticker};
       state.attachments=[];chats[agent].attachments=state.attachments;
       $("#appShell").classList.remove("dock-closed");renderContexts();renderChat();
-      $("#chatInput").value=question || "Explain this saved research in plain English. What matters most, what could change the view, and what evidence is missing?";
-      await submitChat({preventDefault(){}});
+      $("#chatInput").value=question;chats[agent].draft=question;
+      if(start)await submitChat({preventDefault(){}});
+      else $("#chatInput").focus({preventScroll:true});
     },
     debate(question) {
       if (group.busy) {

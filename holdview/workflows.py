@@ -21,8 +21,8 @@ from .evidence_matches import confirmed_sources
 REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
 Write in plain English and address the reader as 'you'. Explain necessary financial jargon.
 Avoid phrases such as 'preserve hold/wait as an explicit option', 'the owner', and 'retain exposure'.
-Keep the synthesis concise while preserving the context needed for the decision. Detailed research is saved separately below it.
-Lead with ## Decision summary: one short paragraph stating the view, its main reason,
+Keep the synthesis concise while preserving the context needed for the decision. Detailed research is saved separately below it. Use a short, direct judgment in the opening when supported (for example, "Holding seems reasonable"), then its reason and the condition that would change it. Do not bury the judgment in phrases about preserving options. A small sourced Mermaid diagram may replace a dense explanation when it adds clarity; never invent figures or certainty.
+Lead with ## Decision summary: put the short judgment in bold as the first sentence, followed by one short paragraph stating the main reason,
 and its main condition. Be clear when evidence does not support a recommendation. Preserve a hold/wait option.
 Then use these headings:
 ### Reasons to hold — at most three short bullets, with supporting evidence.
@@ -277,6 +277,11 @@ class Jobs:
                     'effort': requested_effort, 'web': bool(data.get('web', False)),
                     'web_used': None if data.get('web') else False,
                     'task': prompt.partition('\n\n# TASK\n')[2]}
+        if job['kind'] in {'chat', 'group'}:
+            from .chat_context import record_turn
+            context_path = record_turn(self.store, job, data, prompt, role, provider, requested_model, requested_effort, INSTRUCTIONS)
+            with self.lock:
+                job.setdefault('context_paths', {})[role] = context_path
         def on_event(event):
             with self.lock:
                 if public_research and event.get('type') == 'activity.updated' and event.get('activity', {}).get('kind') in {'webSearch','webFetch'}:
@@ -558,7 +563,8 @@ class Jobs:
                             agent=data.get("agent", "codex"), question=str(data.get("question", "")),
                             title=str(data.get("title") or data.get("question", ""))[:90], history=data.get("history") or [],
                             participants=data.get("participants") or [], group_turns=job.get("turns") or [],
-                            model=data.get("model", ""), effort=data.get("effort", ""))
+                            model=data.get("model", ""), effort=data.get("effort", ""),
+                            context_paths=job.get("context_paths", {}), prompt_card=data.get("prompt_card", ""))
             saved_body = body
             if kind == 'brief':
                 path = save_brief(self.store,ticker,ident,job['provenance']['brief_hash'],markdown_record(meta,saved_body),job['agent'],job['models'])

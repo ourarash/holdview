@@ -93,7 +93,7 @@ def test_article_discussion_needs_no_tracked_claim_and_continues_after_reload(br
     page.reload()
     page.get_by_role('button',name='Toggle agents',exact=True).click()
     expect(page.locator('#chatLog')).to_contain_text('Which evidence matters most?')
-    expect(page.locator('.chat-pinned')).to_contain_text('Original facts stay pinned')
+    expect(page.locator('.chat-pinned')).to_contain_text('Saved inputs keep their dates')
 
 
 def test_continue_review_keeps_frozen_context_and_saves_a_new_dated_review(browser_page,app):
@@ -108,10 +108,28 @@ def test_continue_review_keeps_frozen_context_and_saves_a_new_dated_review(brows
     page.on('request',lambda r:submitted.append(r.post_data_json) if r.method=='POST' and r.url.endswith('/api/jobs') else None)
     page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review');page.reload()
     page.get_by_role('button',name='Continue in chat →',exact=True).click()
+    expect(page.locator('.chat-prompt-card')).to_have_count(5)
+    assert not submitted, 'Opening a conversation must not start a job'
+    page.get_by_role('button',name='Explain in plain English',exact=False).click()
+    expect(page.locator('#chatInput')).to_have_value(__import__('re').compile('Explain this in plain English'))
+    assert not submitted, 'Choosing a prompt must leave it editable and unsent'
+    draft=page.locator('#chatInput').input_value()
+    page.locator('.chat-pinned button').click()
+    expect(page.get_by_role('dialog')).to_contain_text('2026-10-01')
+    expect(page.get_by_role('dialog')).to_contain_text('123.45')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    expect(page.locator('#chatInput')).to_have_value(draft)
+    page.get_by_role('button',name='Send',exact=True).click()
     expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
     expect(page.locator('#agentStatus')).to_have_text('Ready')
     assert submitted[-1]['model']=='test-quick'
     assert submitted[-1]['discussion_origin']['hash']==digest(original)
+    page.locator('#chatLog .message-context').first.click()
+    expect(page.get_by_role('dialog')).to_contain_text('Actual inputs and instructions saved for this turn')
+    expect(page.get_by_role('dialog')).to_contain_text('123.45')
+    expect(page.get_by_role('dialog')).to_contain_text('Humanize and tighten the draft')
+    expect(page.get_by_role('dialog')).to_contain_text(draft)
+    page.get_by_role('button',name='Close dialog',exact=True).click()
     page.get_by_role('button',name='Save updated review',exact=True).click()
     page.wait_for_function('document.querySelector("#toast")?.textContent.includes("New review saved")')
     assert store.path(path).read_text()==original
@@ -225,3 +243,69 @@ def test_panel_budget_reclamps_on_open_and_drag_release_restores_selection(brows
     expect(right).to_have_attribute('aria-valuenow','300')
     page.reload();page.locator('#appShell:not([inert])').wait_for()
     assert page.evaluate('localStorage.getItem("holdview-right-width")')=='300'
+
+
+def test_streaming_chat_preserves_reading_position_and_offers_new_activity(browser_page):
+    page=browser_page
+    text='\n\n'.join('Evidence paragraph '+str(i)+'. A long explanation that lets you read earlier material while the agent continues.' for i in range(55))
+    job={'id':'scroll-test','kind':'chat','status':'running','text':text,'drafts':{'answer':text},'progress':[], 'path':'','models':[],'error':''}
+    page.route('**/api/jobs',lambda route:route.fulfill(json=job))
+    page.route('**/api/job?id=scroll-test',lambda route:route.fulfill(json=job))
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    page.locator('#chatInput').fill('Explain the evidence')
+    page.get_by_role('button',name='Send',exact=True).click()
+    log=page.locator('#chatLog')
+    expect(log).to_contain_text('Evidence paragraph 54')
+    log.evaluate('(el)=>el.scrollTop=0')
+    page.wait_for_function('document.querySelector("#chatLog")._following===false')
+    job['text']+='\n\nA later finding arrived while you read.';job['drafts']['answer']=job['text']
+    expect(page.locator('#chatNewActivity')).to_be_visible()
+    assert log.evaluate('(el)=>el.scrollTop')<2
+    page.locator('#chatNewActivity').click()
+    page.wait_for_function('(()=>{const e=document.querySelector("#chatLog");return e.scrollHeight-e.scrollTop-e.clientHeight<9})()')
+    expect(page.locator('#chatNewActivity')).to_be_hidden()
+    job['status']='cancelled'
+    expect(page.locator('#agentStatus')).to_have_text('Ready')
+
+
+def test_file_reviews_use_reading_layout_cash_diagram_and_local_mermaid(browser_page,app):
+    import io,json
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject,NameObject
+    from holdview.demo import sample_pdf
+    from holdview.research import upload_pdf
+    from holdview.store import markdown_record,digest
+    source='STATEMENTS OF CASH FLOWS For the Three Months Ended June 30, 2026 (in millions) Net income $ 12 Net cash provided by operating activities 1,201.25 900 Capital expenditures (1,500.5) (800)'
+    writer=PdfWriter(clone_from=io.BytesIO(sample_pdf()));stream=DecodedStreamObject()
+    stream.set_data(('BT /F1 10 Tf 20 760 Td ('+source.replace('(','\\(').replace(')','\\)')+') Tj ET').encode());writer.pages[0][NameObject('/Contents')]=writer._add_object(stream)
+    raw=io.BytesIO();writer.write(raw)
+    store=app['store'];report=upload_pdf(store,'Synthetic cash statement.pdf',raw.getvalue(),tickers='TEST')
+    pack={'as_of':'2026-06-30','policy_status':{'policy_known':True},'signals':[], 'attachments':[{'path':report['path'],'hash':report['hash']}], 'portfolio':{'total':'123.45'}}
+    store.write('reviews/evidence-reading.md',markdown_record({},'# Frozen fact pack\n\n```json\n'+json.dumps(pack)+'\n```'))
+    path='reviews/review-TEST-reading.md'
+    body='## Decision summary\n\n[Inference] **Holding seems reasonable.** Watch whether cash improves.\n\n### Reasons to hold\n\n[Fact] The statement supplies operating cash and capital spending. [Statement](<'+report['path']+'#page=1>)\n\n```mermaid\nflowchart LR\n A[Contracts] --> B[Delivery]\n B --> C[Customer cash]\n```\n\n```mermaid\npie title Synthetic composition example\n "Services" : 60\n "Products" : 40\n```\n\n### Main risks\n\n```mermaid\nflowchart LR\n A[Safe] --> B[<img src=https://example.com/blocked onerror=alert(1)>]\n```\n\nFurther supporting detail stays available in the complete review.'
+    store.write(path,markdown_record({'kind':'review','ticker':'TEST','created':'2026-06-30','evidence':'reviews/evidence-reading.md'},body))
+    original=store.path(path).read_bytes();page=browser_page;external=[]
+    page.on('request',lambda r:external.append(r.url) if 'example.com/blocked' in r.url else None)
+    page.goto(app['url']+'/#view=file&path='+__import__('urllib.parse',fromlist=['quote']).quote(path,safe=''));page.reload()
+    expect(page.locator('.review-takeaway')).to_contain_text('Holding seems reasonable.')
+    assert 'Georgia' not in page.locator('.review-takeaway .markdown').evaluate('(el)=>getComputedStyle(el).fontFamily')
+    expect(page.get_by_role('region',name='Cash-flow comparison')).to_contain_text('Three Months Ended June 30, 2026')
+    expect(page.get_by_role('region',name='Cash-flow comparison')).to_contain_text('1.2B')
+    expect(page.locator('.generated-diagram svg')).to_have_count(2,timeout=25000)
+    expect(page.locator('.generated-diagram-error')).to_have_count(1)
+    assert not external
+    expect(page.locator('.review-original')).not_to_have_attribute('open','')
+    page.get_by_role('button',name='Full report',exact=True).click()
+    expect(page.locator('.review-original')).to_have_attribute('open','')
+    assert digest(store.path(path).read_bytes())==digest(original)
+    expect(page.locator('.technical-file-details summary')).to_have_text('Technical file details')
+    page.set_viewport_size({'width':390,'height':844})
+    assert page.locator('body').evaluate('(el)=>el.scrollWidth<=innerWidth+1')
+    page.get_by_role('button',name='Log decision from this review',exact=True).click()
+    expect(page.locator('#journalForm [name=ticker]')).to_have_value('TEST')
+    page.get_by_role('radio',name='Watch',exact=True).check()
+    page.get_by_label('Why this decision?',exact=True).fill('Disposable review reading test')
+    page.get_by_role('button',name='Save decision',exact=True).click()
+    expect(page.locator('#modal')).not_to_be_visible()
+    assert store.journal()[0]['review']==path
