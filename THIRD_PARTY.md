@@ -30,3 +30,7 @@ Vendored browser libraries, served locally without a CDN:
   attribution links remain visible beside charts.
 
 Private broker research PDFs are not distributed with the application or tests.
+
+PDF figure clipping uses the installed pypdfium2/PDFium renderer and Pillow.
+Their upstream licenses and PDFium dependency notices ship with those packages;
+no broker images or private PDF crops are distributed with Holdview.

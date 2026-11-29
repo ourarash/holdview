@@ -1,5 +1,6 @@
 import { highlightPdfQuote, citationNotice } from "./pdf-citations.js";
 import { freshnessNotice } from "./file-freshness.js";
+import { setupPdfClips } from "./pdf-clips-ui.js";
 export function setupPdfViewer({
   state,
   $,
@@ -11,10 +12,19 @@ export function setupPdfViewer({
   stopChart,
   writeRoute,
   focusLabel,
+  modal, toast, refresh, openFile,
 }) {
   let pdfTask, pdfRender;
+  const clips = setupPdfClips({ state, api, esc, modal, toast, showError, refresh, openFile });
   async function openPdf(path, page = 1, citation = null) {
+    clips.cancel(); state.pdfGeometry = null;
     path = decodeURIComponent(path);
+    if (citation?.clip) {
+      const info = await api('/api/research/clip?id=' + encodeURIComponent(citation.clip));
+      if (!info.source_matches) throw Error('The original PDF is missing or has changed. The archived figure is still visible in the brief; its source region cannot be highlighted in a different version.');
+      path = info.source_path; page = info.page;
+      citation = { ...citation, rect: info.rect, expected_hash: info.source_hash };
+    }
     const doc = state.data.research.find((d) => d.path === path);
     if (!doc) throw Error("Original PDF is not in the research library");
     if (state.view !== "pdf")
@@ -29,7 +39,7 @@ export function setupPdfViewer({
     const opening = (state.pdfOpenSeq = (state.pdfOpenSeq || 0) + 1);
     const current = () => state.view === "pdf" && state.pdfOpenSeq === opening;
     state.pdfCitation = citation ? { ...citation, page: Number(page) || 1 } : null;
-    state.pdfCitationScroll = Boolean(citation?.quote);
+    state.pdfCitationScroll = Boolean(citation?.quote || citation?.rect);
     writeRoute({
       view: "pdf",
       path,
@@ -37,6 +47,7 @@ export function setupPdfViewer({
       citation: citation ? "1" : "",
       quote: citation?.quote,
       context: citation?.context,
+      clip: citation?.clip,
     });
     state.selection = null;
     state.page = Number(page) || 1;
@@ -49,7 +60,7 @@ export function setupPdfViewer({
     lib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.min.mjs";
     state.pdfLib = lib;
     pdfTask = lib.getDocument({
-      url: "/api/file?path=" + encodeURIComponent(path),
+      url: "/api/file?path=" + encodeURIComponent(path) + '&expected_hash=' + encodeURIComponent(citation?.expected_hash || doc.hash),
     });
     state.pdf = await pdfTask.promise;
     if (!current()) return;
@@ -73,6 +84,7 @@ export function setupPdfViewer({
         `${button(focusLabel(), "focus")}` +
         `${button("+ Add page to agent", "pdf-attach-page")}` +
         `${button("+ Add whole PDF", "pdf-attach-doc")}` +
+        `<button class="pill-btn" data-pdf-clip-start>Clip figure to brief</button>` +
         `<a class="pill-btn" href="/api/file?path=` +
         `${encodeURIComponent(path)}` +
         `" target="_blank" rel="noopener">Open separately ↗</a></div></div></div><div` +
@@ -157,6 +169,7 @@ export function setupPdfViewer({
         citation: state.pdfCitation?.page === state.page ? "1" : "",
         quote: state.pdfCitation?.page === state.page ? state.pdfCitation.quote : "",
         context: state.pdfCitation?.page === state.page ? state.pdfCitation.context : "",
+        clip: state.pdfCitation?.page === state.page ? state.pdfCitation.clip : "",
       },
       true,
     );
@@ -168,6 +181,7 @@ export function setupPdfViewer({
     await drawPdf();
   }
   async function drawPdf() {
+    clips.cancel(); state.pdfGeometry = null;
     const seq = ++state.pdfSeq;
     if (state.view !== "pdf" || !$("#pdfStage")) return;
     if (pdfRender)
@@ -216,7 +230,7 @@ export function setupPdfViewer({
     if (seq !== state.pdfSeq) return;
     const overlay = $("#pdfQuoteOverlay"),
       notice = $("#pdfCitationNotice");
-    const count =
+    let count =
       state.pdfCitation?.page === state.page
         ? highlightPdfQuote({
             layer,
@@ -225,6 +239,12 @@ export function setupPdfViewer({
             quote: state.pdfCitation.quote,
           })
         : 0;
+    if (state.pdfCitation?.page === state.page && state.pdfCitation.rect) {
+      const [x, y, w, h] = state.pdfCitation.rect;
+      const mark = document.createElement('div'); mark.className = 'pdf-region-mark';
+      Object.assign(mark.style, { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: h * 100 + '%' });
+      overlay.append(mark); count = 1;
+    }
     notice.hidden = !state.pdfCitation;
     notice.innerHTML = citationNotice({
       citation: state.pdfCitation,
@@ -232,8 +252,10 @@ export function setupPdfViewer({
       esc,
       button,
     });
+    if (state.pdfCitation?.rect) notice.innerHTML = `<strong>Source figure highlighted · page ${state.page}</strong><p>The outline marks the region saved in your brief, checked against the original PDF version.</p>${button('Clear highlight', 'pdf-clear-citation')}`;
     if (state.pdfCitationScroll && count) overlay.firstElementChild?.scrollIntoView({ block: "center" });
     state.pdfCitationScroll = false;
+    state.pdfGeometry = { width: base.width, height: base.height, rotation: base.rotation };
     if ($("#printedPageLabel"))
       $("#printedPageLabel").textContent =
         "Printed label: " + (state.pdfPages[state.page - 1]?.label || state.page);

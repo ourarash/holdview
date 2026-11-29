@@ -156,8 +156,12 @@ function markdown(text) {
       continue;
     }
     for (const attr of [...el.attributes])
-      if (attr.name.startsWith("on") || ["style", "srcdoc", "src"].includes(attr.name))
+      if (attr.name.startsWith("on") || ["style", "srcdoc", "srcset", "src"].includes(attr.name) && !(el.tagName === 'IMG' && attr.name === 'src' && /^\/api\/research\/clip\.png\?id=[a-f0-9]{64}$/.test(attr.value)))
         el.removeAttribute(attr.name);
+    if (el.tagName === 'IMG') {
+      if (!el.hasAttribute('src')) { el.remove(); continue; }
+      el.className = 'pdf-source-figure'; el.loading = 'lazy';
+    }
     if (el.tagName === "A") {
       const href = el.getAttribute("href") || "";
       if (
@@ -724,6 +728,7 @@ document.addEventListener("click", async (e) => {
         paragraph?.querySelectorAll("a, button").forEach((node) => node.remove());
         return await openPdf(path, Number(params.get("page") || 1), {
           quote: params.get("quote") || "",
+          clip: params.get("clip") || "",
           context: paragraph?.textContent.replace(/\s+/g, " ").trim().slice(0, 400) || "",
         });
       }
@@ -1065,6 +1070,7 @@ const setupPdfViewerInstance = setupPdfViewer({
   stopChart: () => charts.stop(),
   writeRoute: (...args) => router.write(...args),
   focusLabel: () => reading.focusLabel(),
+  modal, toast, refresh, openFile,
 });
 const setupJobsUIInstance = setupJobsUI({
   state,

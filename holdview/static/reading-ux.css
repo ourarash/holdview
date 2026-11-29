@@ -12,3 +12,15 @@ pre.diagram-pending{font-size:0;min-height:45px}pre.diagram-pending:before{conte
 .message-evidence-label{display:inline-block;font:500 10px/1.5 var(--font-reading);color:var(--text-muted);padding:1px 5px;border:1px solid var(--border);border-radius:4px;margin-right:5px}.chat-message-card p>.message-evidence-label:first-child{display:table;margin:0 0 6px}
 .review-takeaway .markdown>p>strong:first-of-type{display:block;margin:8px 0 9px}.review-takeaway .markdown>p>.claim-pill:first-child{display:table;margin-bottom:6px}
 .chat-prompt-card[aria-pressed=true]{border-color:var(--primary);background:color-mix(in srgb,var(--primary) 6%,var(--surface-card))}
+
+/* Original PDF figures: local pixels, explicit source and reversible insertion. */
+.pdf-source-figure { display:block; max-width:100%; height:auto; margin:1.5rem auto .6rem; border:1px solid var(--border); border-radius:6px; background:white; }
+.pdf-clip-preview { display:block; max-width:100%; max-height:45vh; object-fit:contain; margin:1rem auto; background:white; }
+#pdfClipForm { display:grid; gap:1rem; }
+#pdfClipForm label { display:grid; gap:.4rem; }
+.pdf-clip-markdown { width:100%; min-height:200px; }
+.pdf-crop-layer { position:absolute; inset:0; z-index:10; cursor:crosshair; touch-action:none; background:#0002; }
+.pdf-crop-box { position:absolute; border:2px dashed #2365b8; box-shadow:0 0 0 1px white; background:#9ccaff24; pointer-events:none; }
+.pdf-crop-controls { display:flex; gap:.7rem; flex-wrap:wrap; align-items:center; padding:1rem; background:var(--bg-card); border:1px solid var(--border); border-radius:8px; position:sticky; top:0; z-index:11; }
+.pdf-crop-controls span { flex:1 1 240px; }
+.pdf-region-mark { position:absolute; border:3px solid #e5a13a; background:#efbd4e22; box-shadow:0 0 0 2px white; pointer-events:none; }

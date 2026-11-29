@@ -237,6 +237,9 @@ class App:
         if route == '/api/review/presentation':
             from .review_presentation import presentation
             return presentation(s, data['path'])
+        if route in {'/api/research/clip/preview', '/api/research/clip/save', '/api/research/clip/undo'}:
+            from . import pdf_clips
+            return getattr(pdf_clips, route.rsplit('/', 1)[1])(s, data)
         if route == '/api/discussion/context':
             from .chat_context import describe, saved_turn
             if data.get('context_path'):
@@ -482,7 +485,10 @@ def make_server(app, port=0, *, remote_only=False):
                     if target.suffix not in {".md", ".txt", ".csv", ".pdf"}:
                         raise ValueError("Unsupported workspace file")
                     if target.suffix == ".pdf":
-                        return self.send(target.read_bytes(), content_type="application/pdf")
+                        content = target.read_bytes()
+                        if q.get('expected_hash') and digest(content) != q['expected_hash'][0]:
+                            raise ValueError('The original PDF version changed. Reopen it from your library.')
+                        return self.send(content, content_type="application/pdf")
                     text = target.read_text(encoding="utf-8")
                     return self.send({"path": relative, "content": text, "hash": digest(text), **file_capabilities(relative)})
                 if path.path in {'/api/research/reader', '/api/research/archive'}:
@@ -522,6 +528,11 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send(target.read_bytes(), content_type="application/pdf" if target.suffix.lower() == ".pdf" else "text/plain; charset=utf-8")
                 if path.path == "/api/pdf/pages":
                     return self.send({"pages": pdf_pages(app.store, q["path"][0])})
+                if path.path in {'/api/research/clip', '/api/research/clip.png'}:
+                    from .pdf_clips import get
+                    image = path.path.endswith('.png')
+                    result = get(app.store, q.get('id', [''])[0], image=image)
+                    return self.send(result, content_type='image/png') if image else self.send(result)
                 if path.path == "/api/prices":
                     ticker = q.get("ticker", [""])[0]
                     source = q.get("source", [""])[0]

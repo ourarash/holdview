@@ -1,7 +1,91 @@
+import re
+
 import pytest
 from playwright.sync_api import expect
 
 pytestmark=pytest.mark.e2e_browser
+
+
+def test_source_pdf_clip_preview_brief_link_and_zoom(browser_page, app):
+    from urllib.parse import quote
+    page = browser_page
+    doc = app['api']('/api/state')['research'][0]
+    original = app['store'].path(doc['path']).read_bytes()
+    page.goto(app['url'] + '/#view=pdf&path=' + quote(doc['path'], safe='') + '&page=2')
+    expect(page.locator('#pdfTextLayer span').first).to_be_visible()
+    page.get_by_role('button', name='Clip figure to brief', exact=True).click()
+    crop = page.locator('.pdf-crop-layer')
+    expect(crop).to_be_focused()
+    box = crop.bounding_box()
+    page.mouse.move(box['x'] + box['width'] * .1, box['y'] + box['height'] * .1)
+    page.mouse.down(); page.mouse.move(box['x'] + box['width'] * .85, box['y'] + box['height'] * .4, steps=6); page.mouse.up()
+    page.get_by_role('button', name='Preview selection', exact=True).click()
+    expect(page.locator('.pdf-clip-preview')).to_be_visible()
+    expect(page.locator('#modalBody')).to_contain_text('page 2')
+    page.locator('#pdfClipForm [name=caption]').fill('Source figure for my brief')
+    page.locator('#pdfClipForm [name=ticker]').fill('TEST')
+    page.get_by_role('button', name='Add to brief', exact=True).click()
+    figure = page.locator('img.pdf-source-figure')
+    expect(figure).to_be_visible()
+    assert figure.evaluate('(img) => img.complete && img.naturalWidth > 0')
+    path = app['store'].path('briefs/TEST.md')
+    text = path.read_text()
+    assert doc['path'].replace(' ', '%20') in text
+    source = page.get_by_role('link', name=re.compile('Source:.*p. 2'))
+    source.click()
+    expect(page.locator('.pdf-region-mark')).to_be_visible()
+    expect(page.locator('#pdfCitationNotice')).to_contain_text('Source figure highlighted')
+    before = page.locator('.pdf-region-mark').bounding_box()['width']
+    page.get_by_label('PDF zoom', exact=True).select_option('75')
+    page.wait_for_function('(w) => Math.abs((document.querySelector(".pdf-region-mark")?.getBoundingClientRect().width ?? w) - w) > 1', arg=before)
+    page.reload()
+    expect(page.locator('.pdf-region-mark')).to_be_visible()
+    assert app['store'].path(doc['path']).read_bytes() == original
+    # Insertion survives reload; Undo is guarded against later edits.
+    page.goto(app['url'] + '/#view=file&path=briefs%2FTEST.md')
+    page.reload()
+    expect(figure).to_be_visible()
+    page.get_by_role('link', name=re.compile('Source:.*p. 2')).click()
+    expect(page.locator('.pdf-region-mark')).to_be_visible()
+
+
+def test_clip_cancels_when_page_changes_and_images_cannot_load_remote_urls(browser_page, app):
+    from urllib.parse import quote
+    page = browser_page
+    doc = app['api']('/api/state')['research'][0]
+    page.goto(app['url'] + '/#view=pdf&path=' + quote(doc['path'], safe=''))
+    expect(page.locator('#pdfTextLayer span').first).to_be_visible()
+    page.get_by_role('button', name='Clip figure to brief', exact=True).click()
+    page.get_by_role('button', name='Next ›', exact=True).click()
+    expect(page.locator('.pdf-crop-layer')).to_have_count(0)
+    app['store'].write('briefs/TEST.md', '# TEST\n\n![blocked](https://example.com/tracker.png)\n\n<img src="/api/file?path=settings.md" srcset="https://example.com/a.png 1x">')
+    requests = []
+    page.on('request', lambda r: requests.append(r.url))
+    page.goto(app['url'] + '/#view=file&path=briefs%2FTEST.md')
+    page.reload()
+    expect(page.locator('#mainContent .markdown')).to_be_visible()
+    expect(page.locator('#mainContent .markdown img')).to_have_count(0)
+    assert not any('example.com' in url for url in requests)
+
+
+def test_pdf_figure_phone_preview_and_undo(browser_page, app):
+    from urllib.parse import quote
+    page = browser_page; page.set_viewport_size({'width': 390, 'height': 844})
+    doc = app['api']('/api/state')['research'][0]
+    page.goto(app['url'] + '/#view=pdf&path=' + quote(doc['path'], safe=''))
+    expect(page.locator('#pdfTextLayer span').first).to_be_visible()
+    page.get_by_role('button', name='Clip figure to brief', exact=True).click()
+    page.get_by_role('button', name='Whole page', exact=True).click()
+    page.get_by_role('button', name='Preview selection', exact=True).click()
+    expect(page.locator('.pdf-clip-preview')).to_be_visible()
+    assert page.locator('#modal').evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
+    page.screenshot(path='/tmp/holdview-pdf-clip-phone.png')
+    page.locator('#pdfClipForm [name=ticker]').fill('TEST')
+    page.get_by_role('button', name='Add to brief', exact=True).click()
+    expect(page.locator('img.pdf-source-figure')).to_be_visible()
+    page.locator('#toast').get_by_role('button', name='Undo', exact=True).click()
+    expect(page.locator('img.pdf-source-figure')).to_have_count(0)
+    assert app['store'].path('briefs/TEST.md').read_text() == ''
 
 
 def test_cached_candles_do_not_wait_for_indicators_or_workspace_refresh(browser_page):

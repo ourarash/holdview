@@ -28,7 +28,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
         await openPdf(
           route.path,
           Number(route.page) || 1,
-          route.citation || route.quote ? { quote: route.quote || "", context: route.context || "" } : null,
+          route.citation || route.quote || route.clip ? { quote: route.quote || "", context: route.context || "", clip: route.clip || "" } : null,
         );
       else if (route.view === "ticker" && /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(route.ticker || ""))
         navigate(
