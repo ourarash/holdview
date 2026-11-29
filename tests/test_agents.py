@@ -111,3 +111,33 @@ def test_agy_web_allowlist_does_not_enable_commands_or_writes(monkeypatch,web):
     assert set(turn['autoApproveTools'])==(WEB_TOOLS if web else set())
     assert turn['mayWrite'] is False
     assert turn['sandboxPolicy']['networkAccess'] is False
+
+
+def test_claim_catalog_refuses_direct_tool_models_or_unknown_metadata(tmp_path,monkeypatch):
+    import json
+    from holdview.agents import verify_claim_catalog
+    monkeypatch.setenv('CODEX_HOME',str(tmp_path))
+    path=tmp_path/'models_cache.json'
+    path.write_text(json.dumps({'models':[{'slug':'safe','tool_mode':'code_mode_only'},{'slug':'direct','tool_mode':'direct'}]}))
+    class Client:
+        def request(self,*args):return {'config':{}}
+    verify_claim_catalog(Client(),{'model':'safe'},'')
+    for model in ('direct','unknown'):
+        with pytest.raises(ValueError,match='verified Codex model'):verify_claim_catalog(Client(),{'model':model},'')
+
+
+def test_research_subprocess_does_not_inherit_the_desktop_tool_pipe(tmp_path,monkeypatch):
+    from holdview.agents import Runner
+    seen={}
+    class Halt(Exception):pass
+    class Client:
+        def __init__(self,**kwargs):seen.update(kwargs)
+        def start(self):raise Halt()
+        def close(self):pass
+    monkeypatch.setenv('CODEX_APP_TOOLS_PIPE_PATH','synthetic-host-pipe')
+    monkeypatch.setenv('CODEX_PERMISSION_PROFILE','synthetic-host-permissions')
+    monkeypatch.setenv('CODEX_HOME',str(tmp_path))
+    monkeypatch.setattr('holdview.agents.CodexAppServer',Client)
+    with pytest.raises(Halt):Runner().run('codex','Synthetic transport isolation check')
+    assert 'CODEX_APP_TOOLS_PIPE_PATH' not in seen['env'] and 'CODEX_PERMISSION_PROFILE' not in seen['env']
+    assert seen['env']['CODEX_HOME']==str(tmp_path)

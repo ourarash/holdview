@@ -1062,7 +1062,23 @@ class ClaudeAgentClient:
         session.started = True
         session.busy = True
         session.last_used = time.monotonic()
-        await client.query(prompt)
+        pictures = [item for item in params.get('input', []) if item.get('type') == 'localImage']
+        if pictures:
+            import base64
+            content = [{'type': 'text', 'text': prompt}]
+            for item in pictures:
+                path = Path(item['path'])
+                raw = path.read_bytes()
+                if len(raw) > 8_000_000 or path.suffix.lower() not in {'.png', '.jpg', '.jpeg'}:
+                    raise ValueError('This needs a PNG/JPEG smaller than 8 MB')
+                content.append({'type': 'image', 'source': {'type': 'base64',
+                    'media_type': 'image/png' if path.suffix.lower() == '.png' else 'image/jpeg',
+                    'data': base64.b64encode(raw).decode()}})
+            async def messages():
+                yield {'type': 'user', 'message': {'role': 'user', 'content': content}}
+            await client.query(messages())
+        else:
+            await client.query(prompt)
         self._emit("turn/started", {"threadId": session.thread_id, "turnId": turn_id})
         session.drain = asyncio.ensure_future(self._drain(session, turn_id, client))
 

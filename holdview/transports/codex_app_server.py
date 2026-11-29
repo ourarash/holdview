@@ -49,8 +49,10 @@ class CodexAppServer:
         on_message: Callable[[dict[str, Any]], None] | None = None,
         on_failure: Callable[[BaseException], None] | None = None,
         request_timeout: float = 15.0,
+        env: dict[str, str] | None = None,
     ) -> None:
         self.executable = executable
+        self.env = env
         self.cwd = str(Path(cwd).resolve())
         self.on_message = on_message or (lambda _message: None)
         self.on_failure = on_failure or (lambda _error: None)
@@ -85,6 +87,7 @@ class CodexAppServer:
                 self._proc = subprocess.Popen(
                     [executable, "app-server"],
                     cwd=self.cwd,
+                    env=self.env,
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
