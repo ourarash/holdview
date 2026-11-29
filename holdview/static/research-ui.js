@@ -25,24 +25,30 @@ export function setupResearchTools({
     );
     let mode = "workspace",
       sequence = 0,
-      timer;
+      timer, renderedQuery="";
     async function run() {
       const query = $("#searchInput")?.value.trim();
       if (query == null) return;
+      renderedQuery=query;
       const seq = ++sequence,
         target = $("#searchResults");
-      target.innerHTML = "";
+      target.innerHTML = "";selected=-1;
+      const actions=[["Home","home","view"],["Portfolio","portfolio","view"],["Journal","journal","view"],["Import positions or PDFs","import","action"],["Evaluate an article","add-claim","action"],["Open Agents","agents","action"]];
+      if(mode==="workspace")for(const [label,key,type] of actions.filter(([label])=>!query || label.toLowerCase().includes(query.toLowerCase()))) {
+        const control=document.createElement("button");control.className="search-hit triage-row";control.textContent=label;control.dataset.command=label;
+        control.onclick=()=>{$("#modal").close();document.dispatchEvent(new CustomEvent('holdview-command',{detail:{key,type}}));};target.append(control);
+      }
       if (!query) return;
       const symbol = query.toUpperCase(),
         exact = /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(symbol);
       if (mode === "workspace" && exact)
-        target.innerHTML =
+        target.insertAdjacentHTML("beforeend",
           `<button class="search-chart-result" data-chart-ticker="` +
           `${esc(symbol)}` +
           `"><span class="ticker-pill">` +
           `${esc(symbol)}` +
           `</span><span><strong>Open chart</strong><small>Yahoo Finance · no API` +
-          ` key</small></span><span>↵</span></button>`;
+          ` key</small></span><span>↵</span></button>`);
       try {
         const result = await api(
           (mode === "workspace" ? "/api/search?q=" : "/api/symbols?q=") + encodeURIComponent(query),
@@ -99,7 +105,13 @@ export function setupResearchTools({
       clearTimeout(timer);
       timer = setTimeout(run, 200);
     };
-    $("#searchInput").onkeydown = (e) => {
+    let selected=-1;
+    $("#searchInput").onkeydown = async (e) => {
+      if(["ArrowDown","ArrowUp","Enter"].includes(e.key)){e.preventDefault();clearTimeout(timer);if(e.target.value.trim()!==renderedQuery)await run();}
+      const choices=[...$("#searchResults").querySelectorAll("button")];
+      if(["ArrowDown","ArrowUp"].includes(e.key) && choices.length){e.preventDefault();selected=(selected+(e.key==="ArrowDown"?1:-1)+choices.length)%choices.length;choices.forEach((b,i)=>b.classList.toggle("search-selected",i===selected));choices[selected].scrollIntoView({block:"nearest"});return;}
+      if(e.key==="Enter" && selected>=0 && choices[selected]){e.preventDefault();choices[selected].click();return;}
+      if(e.key==="Enter") {const exact=choices.find(b=>b.dataset.command?.toLowerCase()===e.target.value.trim().toLowerCase());if(exact){e.preventDefault();exact.click();return;}}
       if (
         e.key === "Enter" &&
         mode === "workspace" &&
@@ -112,7 +124,7 @@ export function setupResearchTools({
         run();
       }
     };
-    $("#searchInput").focus();
+    run();$("#searchInput").focus();
   }
   function events() {
     modal(

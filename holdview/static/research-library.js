@@ -16,14 +16,7 @@ export function researchLibrary({ state, esc, button }) {
   ];
   const info = (path) => state.data.files.find((f) => f.path === path);
   const nav =
-    `<nav class="ws-subtabs" aria-label="Research views">` +
-    `${tabs
-      .map(
-        ([key, label]) =>
-          `<button data-action="research-mode" data-mode="${key}" class="${mode === key ? "active" : ""}">${label}</button>`,
-      )
-      .join("")}` +
-    `</nav>`;
+    `<nav class="research-navigation" aria-label="Research views"><label>Research area <select name="researchArea" aria-label="Research area">${tabs.map(([key,label])=>`<option value="${key}" ${mode===key?'selected':''}>${label}</option>`).join('')}</select></label></nav>`;
   function folded(rows, render, label) {
     const current = rows.filter((r) => !info(r.path)?.older),
       old = rows.filter((r) => info(r.path)?.older);

@@ -58,7 +58,7 @@ export function setupJournalUI({
         ` later.</p></div><div class="button-row">` +
         `${button("Decision scorecard", "scorecard")}` +
         `${button("+ Log decision", "journal", "", true)}` +
-        `</div></div><div class="list-controls">` +
+        `</div></div><details class="journal-filters" ${available.length?'open':''}><summary>Filter decisions</summary><div class="list-controls">` +
         `${select("Ticker", "journalTicker", [["", "All tickers"], ...[...new Set(available.map((j) => j.ticker).concat(f.ticker || []))].sort()], f.ticker)}` +
         `${select("Action", "journalAction", [["", "All actions"], "hold", "trim", "add", "sell", "watch"], f.action)}` +
         `${field("From", "journalFrom", "date", f.from || "")}` +
@@ -73,7 +73,7 @@ export function setupJournalUI({
           ],
           f.sort || "newest",
         )}` +
-        `</div><p class="help">` +
+        `</div></details><p class="help">` +
         `${entries.length}` +
         ` of ` +
         `${available.length}` +
@@ -88,7 +88,7 @@ export function setupJournalUI({
     const current = state.data.portfolio.queue.find((q) => q.ticker === j.ticker)?.price || h?.price;
     const move = current && j.price ? (Number(current) / Number(j.price) - 1) * 100 : null;
     return (
-      `<article class="card" style="background:var(--surface-note)"><div` +
+      `<article class="card ${j.void?'journal-voided-entry':''}" style="background:var(--surface-note)"><div` +
       ` class="card-header"><strong><button class="ticker-link" data-ticker="` +
       `${j.ticker}` +
       `">` +
@@ -174,7 +174,7 @@ export function setupJournalUI({
       decisionForm({
         ticker,
         tickers: options,
-        recheck: suggestions.recheck || dateInput(28),
+        recheck: suggestions.recheck || dateInput(state.data.portfolio.settings.max_review_days),
         proposal,
         esc,
         money,
@@ -203,11 +203,6 @@ export function setupJournalUI({
         : "Choose a ticker to record available prices.";
       if (!symbol) return;
       try {
-        await api("/api/prices/refresh-all", {
-          tickers: [symbol, "SPY"],
-          use_cache: true,
-        });
-        await refresh(false);
         const result = await api("/api/quotes?ticker=" + symbol);
         if (!form.isConnected || version !== baselineVersion) return;
         const held = state.data.portfolio.holdings.find((h) => h.ticker === symbol);
@@ -245,8 +240,8 @@ export function setupJournalUI({
         const matching = state.data.reviews.filter(
           (r) => r.kind === "review" && r.ticker === data.ticker.toUpperCase(),
         );
-        const review = matching.find((r) => r.path === state.reviewPath) || matching[0];
-        data.review = review?.path || "";
+        const review = origin.review ? matching.find((r) => r.path === origin.review) : matching[0];
+        data.review = origin.review || review?.path || "";
         data.provenance = review
           ? {
               evidence: review.evidence,
@@ -255,13 +250,13 @@ export function setupJournalUI({
               policy_hash: review.policy_hash,
             }
           : {};
-        await api("/api/journal", data);
+        const saved=await api("/api/journal", data);
         $("#modal").close();
         await refresh(false);
         state.lastDecisionTicker = data.ticker.toUpperCase();
         if (origin.view === "ticker") navigate("ticker", origin.ticker, "review", origin.review);
         else navigate("journal");
-        toast("Decision saved to your journal");
+        toast("Decision saved to your journal",async()=>{await api('/api/journal/void',{void_of:saved.id,reason:'Undid the save'});await refresh();});
       });
     };
     baselineTask = baselines();
@@ -285,10 +280,10 @@ export function setupJournalUI({
     form.onsubmit = (e) => {
       e.preventDefault();
       formTask(form, async () => {
-        await api("/api/journal/void", { void_of: id, ...Object.fromEntries(new FormData(form)) });
+        const saved=await api("/api/journal/void", { void_of: id, ...Object.fromEntries(new FormData(form)) });
         $("#modal").close();
         await refresh();
-        toast("Decision voided; original preserved");
+        toast("Decision voided; original preserved",async()=>{await api('/api/journal/restore',{void_of:id,void_created:saved.created});await refresh();});
       });
     };
   }

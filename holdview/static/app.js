@@ -47,13 +47,9 @@ const money = (v, d = 0) =>
       });
 const percent = (v) => (v == null ? "Unknown" : Number(v).toFixed(1) + "%");
 const dateInput = (days = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return [
-    d.getFullYear(),
-    String(d.getMonth() + 1).padStart(2, "0"),
-    String(d.getDate()).padStart(2, "0"),
-  ].join("-");
+  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:state.data?.portfolio?.settings?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+  const d=new Date(Date.UTC(Number(parts.year),Number(parts.month)-1,Number(parts.day)+days));
+  return d.toISOString().slice(0,10);
 };
 const state = {
   data: null,
@@ -87,11 +83,10 @@ const statusBadge = (s) =>
   `</span>`;
 const button = (label, action, extra = "", primary = false) =>
   `<button class="${primary ? "primary-pill" : "pill-btn"}" data-action="${action}" ${extra}>${label}</button>`;
-function toast(text) {
-  $("#toast").textContent = text;
-  $("#toast").hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($("#toast").hidden = true), 4500);
+function toast(text, undo=null) {
+  const target=$("#toast");target.replaceChildren(document.createTextNode(text));
+  if(undo){const button=document.createElement("button");button.className="text-button";button.textContent="Undo";button.onclick=async()=>{button.disabled=true;try{await undo();target.hidden=true;}catch(e){showError(e);}};target.append(button);}
+  target.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>target.hidden=true,undo?15000:4500);
 }
 async function api(path, data) {
   const r = await fetch(
@@ -291,6 +286,7 @@ function renderView() {
 }
 document.addEventListener("change", (event) => {
   const name = event.target.name;
+  if(name==="researchArea")return navigate("research","",event.target.value);
   if (name === "research-pdf") {
     state.selectedReports = [...document.querySelectorAll("input[name=research-pdf]:checked")].map(
       (x) => x.value,
@@ -566,6 +562,7 @@ async function editFile(path) {
     },
   });
 }
+document.addEventListener('holdview-command',(e)=>{const {key,type}=e.detail;if(type==='view')return navigate(key);if(key==='add-claim')return claimUI.addDialog();if(key==='agents'){$('#appShell').classList.remove('dock-closed');return;}if(key==='import')return importDialog();});
 function searchDialog() {
   researchTools.search();
 }

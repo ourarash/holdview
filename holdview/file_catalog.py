@@ -105,7 +105,11 @@ def catalog(store):
     for f in files:
         path=f['path'];folder=path.split('/')[0];meta={}
         if f['type']=='md' and path not in reports:
-            try: meta,_=read_record(store.path(path))
+            try:
+                meta,body=read_record(store.path(path))
+                if not meta and folder=='notes' and body.lstrip().startswith('{'):
+                    candidate=json.loads(body)
+                    if isinstance(candidate,dict) and {'id','kind','status','provenance'} <= candidate.keys():meta={'kind':'data','description':'Internal saved agent run'}
             except (ValueError,TypeError): meta={}
             if not isinstance(meta,dict): meta={}
         if path in edits and edits[path]['hash']==digest(store.path(path).read_bytes()):

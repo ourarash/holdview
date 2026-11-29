@@ -309,7 +309,7 @@ def test_simple_decision_requires_a_choice_and_keeps_selected_review_and_optiona
     assert saved['action'] == 'hold'
     assert saved['invalidation'] == ''
     assert saved['trigger_value'] == '155.25'
-    assert saved['recheck'] == (date.today() + timedelta(days=28)).isoformat()
+    assert saved['recheck'] == (app['store'].today() + timedelta(days=app['store'].settings()['max_review_days'])).isoformat()
 
 
 def test_pdf_citation_highlights_exact_text_and_survives_zoom_and_reload(browser_page, app):
@@ -1284,7 +1284,7 @@ def test_compact_research_navigation_and_responsive_balances(browser_page, app):
         assert box.evaluate('(e) => e.scrollWidth <= e.clientWidth + 1')
     page.goto(app['url'] + '/#view=research')
     expect(page.get_by_role('navigation', name='Research views')).to_be_visible()
-    page.get_by_role('button', name='Reviews', exact=True).click()
+    page.get_by_role('combobox',name='Research area',exact=True).select_option('reviews')
     expect(page.get_by_role('heading', name='Saved reviews')).to_be_visible()
     expect(page.get_by_role('heading', name='Digests', exact=True)).to_have_count(0)
 

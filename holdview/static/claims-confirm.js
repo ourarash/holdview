@@ -13,7 +13,12 @@ export function claimConfirmation({ cap, proposed, old, evaluateNext = false, es
   const row = (key, title, body, controls) => `<section class="claim-confirm-row" data-claim-row="${key}">
     <div class="claim-confirm-reading"><div><small>${title}</small><p data-claim-summary="${key}">${body}</p></div>
     <button type="button" class="text-button" data-claim-edit="${key}" aria-label="Edit ${title.toLowerCase()}">Edit</button></div>${editor(key, controls)}</section>`;
-  const posted = (proposed.posted_at || "").replace("T", " ").replace(/(Z|\+00:00)$/, " UTC");
+  const originalTime=proposed.posted_at || "";
+  const clock=originalTime.match(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?/)?.[0].replace(" ","T") || "";
+  const zone=originalTime.match(/(Z|[+-]\d{2}:\d{2}|ET|PT|EST|EDT|PST|PDT|UTC|GMT)$/)?.[0].replace("Z","UTC") || "";
+  const zones=["","UTC","ET","PT",...(zone && !["UTC","ET","PT"].includes(zone)?[zone]:[])];
+  const publishedControls=`<input type="hidden" name="posted_at" value="${esc(originalTime)}"><label class="form-field">Publication date and time<input name="post_clock" aria-label="Publication date and time" type="datetime-local" step="1" value="${esc(clock)}" required></label>`+
+    select('source_timezone','Timezone from the source',zones.map(z=>[z,z || 'Choose the source timezone']),zone,true)+`<p class="help">Keep the timezone shown by the original post. A date alone cannot establish a price-tracking start.</p>`;
   return `<form id="claimConfirm" class="claim-form claim-confirm-form" novalidate>
     <p class="help">${evaluateNext ? "Check the author’s claim below. Confirming starts the AI’s source research and evaluation." : "Check that this captures the author’s view. The AI assessment comes after you save it."}</p>
     <section class="claim-confirm-quote"><blockquote data-claim-summary="quote">${esc(proposed.quote || cap.text)}</blockquote>
@@ -21,10 +26,10 @@ export function claimConfirmation({ cap, proposed, old, evaluateNext = false, es
     ${editor("quote", `<label class="form-field">Exact quote<textarea name="quote" rows="3" required>${esc(proposed.quote || cap.text)}</textarea></label>`)}</section>
     ${row("author", "Source", "", field("author", "Author / username", proposed.author, "required") + field("platform", "Website or app", proposed.platform, 'placeholder="e.g. Reddit or The Motley Fool" required'))}
     ${row("call", "Author’s view", "", field("tickers", "Stock symbols", Array.isArray(proposed.tickers) ? proposed.tickers.join(", ") : proposed.ticker || "", 'placeholder="e.g. NVDA"') +
-      select("direction", "What does the author expect?", [["", "Choose the author’s view"], ...["Long","Short","Avoid","Neutral"].map((key) => [key,directionLabel(key)])], proposed.direction || "", true) +
+      `<fieldset class="decision-action-group"><legend>What does the author expect?</legend><div class="decision-actions">${['Long','Short','Avoid','Neutral'].map(key=>`<label class="decision-choice"><input type="radio" name="direction" value="${key}" ${proposed.direction===key?'checked':''} required><span>${directionLabel(key)}</span></label>`).join('')}</div></fieldset>` +
       select("type", "What is the prediction based on?", [["", "Choose a topic"], ...["Fundamental","Technical","Hype","Event"].map((key) => [key,typeLabel(key)])], proposed.type || "", true))}
-    ${row("posted", "Published", "", field("posted_at", "Post time (include timezone)", posted, 'placeholder="2026-11-20 14:32 ET" required'))}
-    ${row("horizon", "Tracking period", "", field("horizon_count", "Timeframe stated by the author", proposed.vague ? "" : proposed.horizon_count, 'type="number" min="1" max="365"') +
+    ${row("posted", "Published", "", publishedControls)}
+    ${row("horizon", "Tracking period", "", `<div class="button-row">${[[1,'weeks','1 week'],[1,'months','1 month'],[3,'months','3 months'],[6,'months','6 months'],[12,'months','1 year'],['','months','Not stated']].map(([n,u,label])=>`<button type="button" class="filter-pill" data-period-count="${n}" data-period-unit="${u}">${label}</button>`).join('')}</div>`+field("horizon_count", "Custom timeframe stated by the author", proposed.vague ? "" : proposed.horizon_count, 'type="number" min="1" max="365"') +
       select("horizon_unit", "Timeframe unit", ["months", "weeks", "days"], proposed.horizon_unit || "months") + '<p class="help">Leave the length blank if the author did not give one. Holdview uses one month for chart calls or six months for other calls and records that assumption.</p>')}
     <div class="claim-stated-details">
     ${row("target", "Price target", "", field("target", "Price target stated by the author", proposed.target, 'type="number" step="any"') + select("target_kind", "Target unit", [["price", "USD"], ["percent", "% change"]], proposed.target_kind || "price") + '<p class="help">A price prediction, such as “will reach $200.” A suggestion to buy below a price is a purchase threshold.</p>')}
@@ -88,12 +93,20 @@ export function bindClaimConfirmation(form) {
     if (control.dataset.claimEdit) edit(control.dataset.claimEdit);
     else { form.querySelector(`[data-claim-editor="${control.dataset.claimDone}"]`).hidden = true; update(); }
   });
-  form.addEventListener("input", update);
+  form.addEventListener("input",(e)=>{
+    if(['post_clock','source_timezone'].includes(e.target.name)) {
+      const clock=val('post_clock'),zone=val('source_timezone');
+      form.elements.posted_at.value=clock && zone?clock+(/^[+-]/.test(zone)?zone:' '+zone):'';
+    }
+    update();
+  });
+  form.querySelectorAll('[data-period-count]').forEach(button=>button.onclick=()=>{form.elements.horizon_count.value=button.dataset.periodCount;form.elements.horizon_unit.value=button.dataset.periodUnit;update();});
   form.addEventListener("invalid", (event) => {
     const box = event.target.closest("[data-claim-editor]");
     if (box) { box.hidden = false; box.closest("[data-claim-row]")?.removeAttribute("hidden"); }
   }, true);
   update();
+  if(!val('direction'))form.querySelector('[data-claim-editor="call"]').hidden=false;
   // Only unresolved required facts appear as inputs on the initial screen.
   form.querySelectorAll("[required]").forEach((input) => {
     if (!input.value) input.closest("[data-claim-editor]")?.removeAttribute("hidden");

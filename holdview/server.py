@@ -240,6 +240,8 @@ class App:
             return pretrade(s, data)
         if route == "/api/journal":
             return s.log_decision(data, portfolio(s), data.get("provenance"))
+        if route == "/api/journal/restore":
+            return s.restore_decision(data)
         if route == "/api/journal/void":
             return s.void_decision(data)
         if route == "/api/journal/fill":

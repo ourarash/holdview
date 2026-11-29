@@ -76,7 +76,7 @@ def test_article_discussion_needs_no_tracked_claim_and_continues_after_reload(br
     page=browser_page;submitted=[]
     page.on('request',lambda r:submitted.append(r.post_data_json) if r.method=='POST' and r.url.endswith('/api/jobs') else None)
     page.get_by_role('button',name='Research',exact=True).click()
-    page.get_by_role('button',name='Claim tracker',exact=True).click()
+    page.get_by_role('combobox',name='Research area',exact=True).select_option('claims')
     page.locator('[data-claim-add]').first.click()
     page.locator('#claimAdd textarea[name=text]').fill('NVDA will rise. A pasted article to evaluate in conversation.')
     page.locator('#claimAdd details > summary').click()
@@ -137,3 +137,23 @@ def test_late_daily_calculations_cannot_replace_a_requested_weekly_chart(browser
     page.unroute('**/api/signals/read');page.unroute('**/api/signals/settings?**')
     expect(page.locator('.chart-card .card-subtitle')).to_contain_text('Weekly')
     expect(page.locator('#chartMount canvas').first).to_be_visible()
+
+
+def test_command_search_and_decision_undo_are_keyboard_accessible(browser_page,app):
+    page=browser_page
+    page.keyboard.press('ControlOrMeta+k')
+    page.get_by_role('textbox',name='Search',exact=True).fill('Journal')
+    page.get_by_role('textbox',name='Search',exact=True).press('ArrowDown')
+    page.get_by_role('textbox',name='Search',exact=True).press('Enter')
+    expect(page.get_by_role('heading',name='Decision journal',exact=True)).to_be_visible()
+    expect(page.locator('.journal-filters')).not_to_have_attribute('open','')
+    page.get_by_role('button',name='+ Log decision',exact=True).click()
+    page.locator('#journalForm [name=ticker]').fill('NVDA')
+    page.get_by_role('radio',name='Hold',exact=True).check()
+    page.get_by_label('Why this decision?',exact=True).fill('A disposable UI rehearsal')
+    page.get_by_role('button',name='Save decision',exact=True).click()
+    page.locator('#toast').get_by_role('button',name='Undo',exact=True).click()
+    expect(page.locator('.journal-voided-entry')).to_have_count(0)
+    assert not app['store'].journal()
+    assert len(app['store'].rows('journal/decisions.csv'))==1
+    assert app['store'].rows('journal/voids.csv')[0]['reason']=='Undid the save'

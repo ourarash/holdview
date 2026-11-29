@@ -14,7 +14,7 @@ pytestmark=pytest.mark.e2e_browser
 
 def tracker(page):
     page.get_by_role('button',name='Research',exact=True).click()
-    page.get_by_role('button',name='Claim tracker',exact=True).click()
+    page.get_by_role('combobox',name='Research area',exact=True).select_option('claims')
     expect(page.get_by_role('heading',name='Claim tracker',exact=True)).to_be_visible()
 
 
@@ -79,7 +79,7 @@ def test_paste_propose_confirm_evaluate_correct_and_person_route(browser_page,ap
     page.get_by_role('button',name='Correct claim details',exact=True).click()
     assert not page.locator('#notice').inner_text(),page.locator('#notice').inner_text()
     page.get_by_role('button',name='Edit author’s view',exact=True).click()
-    page.get_by_label('What does the author expect?',exact=True).select_option('Avoid')
+    page.get_by_role('radio',name='Says to avoid',exact=True).check()
     page.get_by_label('Why are you correcting it?',exact=True).fill('Synthetic correction')
     page.get_by_role('button',name='Save correction',exact=True).click()
     expect(page.locator('.claim-original')).to_contain_text('Says to avoid')
@@ -201,15 +201,16 @@ def test_manual_claim_does_not_guess_a_direction_type_or_post_time(browser_page,
     page.locator('.claim-toolbar').get_by_role('button',name='+ Add claim',exact=True).click()
     page.get_by_label('Or paste the post',exact=True).fill('Stay nimble.')
     page.get_by_role('button',name='Enter the details myself',exact=True).click()
-    expect(page.get_by_label('What does the author expect?',exact=True)).to_have_value('')
+    expect(page.locator('input[name=direction]:checked')).to_have_count(0)
     expect(page.get_by_label('What is the prediction based on?',exact=True)).to_have_value('')
-    expect(page.get_by_label('Post time (include timezone)',exact=True)).to_have_value('')
+    expect(page.get_by_label('Publication date and time',exact=True)).to_have_value('')
     assert not records(app['store'],'claims')
     page.get_by_label('Author / username',exact=True).fill('@synthetic_manual')
     page.get_by_label('Website or app',exact=True).fill('Example')
-    page.get_by_label('What does the author expect?',exact=True).select_option('Neutral')
+    page.get_by_role('radio',name='No price direction',exact=True).check()
     page.get_by_label('What is the prediction based on?',exact=True).select_option('Hype')
-    page.get_by_label('Post time (include timezone)',exact=True).fill('2026-11-20 14:32 ET')
+    page.get_by_label('Publication date and time',exact=True).fill('2026-11-20T14:32')
+    page.get_by_label('Timezone from the source',exact=True).select_option('ET')
     page.get_by_role('button',name='Log claim',exact=True).click()
     expect(page.locator('.claim-outcome')).to_contain_text('No price score')
     assert records(app['store'],'claims')[0]['direction']=='Neutral'

@@ -18,7 +18,7 @@ def seed(app):
 
 def following(page):
     page.get_by_role('button',name='Research',exact=True).click()
-    page.get_by_role('button',name='Following',exact=True).click()
+    page.get_by_role('combobox',name='Research area',exact=True).select_option('following')
     expect(page.get_by_role('heading',name='Following',exact=True)).to_be_visible()
 
 

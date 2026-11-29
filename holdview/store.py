@@ -219,7 +219,8 @@ class Store:
     def journal(self, ticker=None, *, include_voided=False):
         entries = self.rows("journal/decisions.csv")
         events = self.rows("journal/events.csv")
-        voids = {row["void_of"]: row for row in self.rows("journal/voids.csv")}
+        reversals={(r['void_of'],r['void_created']) for r in self.rows('journal/void-reversals.csv')}
+        voids = {row["void_of"]: row for row in self.rows("journal/voids.csv") if (row['void_of'],row['created']) not in reversals}
         for entry in entries:
             entry["void"] = voids.get(entry["id"])
             entry["events"] = [e for e in events if e["decision_id"] == entry["id"]]
@@ -253,6 +254,15 @@ class Store:
             self.append("journal/voids.csv", record)
             return record
 
+    def restore_decision(self, data):
+        with self.lock:
+            entry=next((r for r in self.journal(include_voided=True) if r['id']==data.get('void_of')),None)
+            if not entry or not entry['void'] or entry['void']['created']!=data.get('void_created'):
+                raise ValueError('this needs the current void record to Undo')
+            result={'void_of':entry['id'],'void_created':entry['void']['created'],'created':now()}
+            self.append('journal/void-reversals.csv',result)
+            return result
+
     def log_decision(self, data, portfolio, provenance=None):
         ticker = str(data.get("ticker", "")).strip().upper()
         if not ticker or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^" for c in ticker):
@@ -272,6 +282,14 @@ class Store:
         spy = latest_quote(self, "SPY")
         details = {**(provenance or {}), "quote": quote, "spy_quote": spy,
                    "queue_state": next((q["queue_state"] for q in portfolio["queue"] if q["ticker"] == ticker), {"triggers": [], "positions": digest("[]")})}
+        if data.get('review'):
+            selected=str(data['review'])
+            if not selected.startswith('reviews/') or not selected.endswith('.md') or not self.path(selected).is_file():
+                raise ValueError('this needs the saved review selected for this decision')
+            review,_=read_record(self.path(selected))
+            if review.get('kind')!='review' or review.get('ticker')!=ticker:
+                raise ValueError('this needs a saved review for '+ticker)
+            details.update({k:review.get(k) for k in ('evidence','snapshot','brief_hash','policy_hash')})
         if data.get("proposal"):
             from .portfolio import pretrade
             proposal = data["proposal"]
