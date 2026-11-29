@@ -74,9 +74,15 @@ def test_settings_are_per_ticker_and_interval_and_never_silently_accept_unknowns
             save_config(store, 'TEST', data)
 
 
-def test_live_candles_are_explicitly_excluded_until_closed(store):
+def test_live_candles_are_explicitly_excluded_until_closed(store, monkeypatch):
+    current = datetime(2025, 1, 2, 15, 31, tzinfo=timezone.utc)
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return current.astimezone(tz) if tz else current.replace(tzinfo=None)
+    monkeypatch.setattr('holdview.signals.datetime', FixedDateTime)
     prices = rows()
-    prices.append({**prices[-1], 'date': store.today().isoformat()})
+    prices.append({**prices[-1], 'date': current.date().isoformat()})
     store.put_rows('prices/TEST.csv', prices)
     result = reading(store, 'TEST')
     assert result['live_bars_excluded'] == 1
