@@ -78,3 +78,16 @@ def test_workflow_persists_verified_action_metadata_and_computes_agreement(demo)
     assert review['action_events'][0]['source']=='sources/event.md'
     p=portfolio(demo,raw=True)
     assert any(t.startswith('Sourced event:') for q in p['queue'] if q['ticker']=='NVDA' for t in q['triggers'])
+
+
+def test_latest_review_uses_created_time_and_distinguishes_legacy_analysis_from_missing_review(demo):
+    older = saved_review(demo, events=False)
+    demo.write('reviews/aaa-newer-legacy.md', markdown_record(
+        {'kind':'review','ticker':'NVDA','created':'2090-01-02T15:00:00+00:00'},
+        '# Saved review\nThis older format has no structured verdict.'))
+    result = action_for(demo, 'NVDA', portfolio(demo, raw=True))
+    assert result['review']['path'] == 'reviews/aaa-newer-legacy.md'
+    assert result['review']['verdict'] is None
+    assert 'Saved 2090-01-02 · verdict not recorded' in result['conflict']
+    assert 'no structured action verdict' in result['review']['freshness_reason']
+    assert 'Review: No saved review' in action_for(demo, 'UNKNOWN', portfolio(demo, raw=True))['conflict']

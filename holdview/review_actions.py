@@ -1,6 +1,6 @@
 """Explicit, source-linked agent judgments; no verdict inferred from free text."""
 import json
-from datetime import date
+from datetime import date, datetime, timezone
 from urllib.parse import urlsplit
 
 from .store import digest
@@ -15,6 +15,18 @@ Only include material developments that warrant reconsidering the holding. Never
 Use events: [] when none qualifies. Each independent pass supplies its own verdict. Synthesis must not invent agreement.
 These are research judgments, never orders, and cannot override code concentration/trigger rules.
 '''
+
+
+def latest_review(store, ticker):
+    """Use saved creation time, not filename sort order or verdict availability."""
+    def created(row):
+        try:
+            value = datetime.fromisoformat(row.get('created', '').replace('Z', '+00:00'))
+            return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+        except (ValueError, TypeError):
+            return datetime.min.replace(tzinfo=timezone.utc)
+    return max((r for r in store.records('reviews') if r.get('kind') == 'review' and r.get('ticker') == ticker),
+               key=lambda r: (created(r), r['path']), default=None)
 
 
 def structured(answer):

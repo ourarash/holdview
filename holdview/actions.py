@@ -75,14 +75,21 @@ def action_for(store, ticker, p, technical=None):
     label = 'Consider trim' if breaches else 'Review now' if due else 'Hold' if h else 'Watch'
     layer = 'rules' if breaches or due else 'baseline'
     tax = tax_context(store, h) if h else []
-    review = next((r for r in store.records('reviews') if r.get('kind') == 'review' and r.get('ticker') == ticker), None)
-    review_view = {'verdict': None, 'stale': None, 'agreement': None, 'path': review['path'] if review else None}
+    from .review_actions import latest_review
+    review = latest_review(store, ticker)
+    review_view = {'verdict': None, 'stale': None, 'agreement': None, 'path': review['path'] if review else None,
+                   'created': review.get('created') if review else None}
+    review_status = 'No saved review'
+    if review:
+        review_status = f"Saved {str(review.get('created') or 'date unavailable')[:10]} · verdict not recorded"
+        review_view['freshness_reason'] = 'This saved review has no structured action verdict. Open it to read the analysis; a new review can record an explicit verdict.'
     if review and review.get('action_assessment'):
         from .review_actions import freshness
         assessment = review['action_assessment']
         stale, reason = freshness(store, review)
         review_view.update(verdict=assessment['verdict'], agreement=assessment['agreement'],
                            stale=stale, freshness_reason=reason)
+        review_status = assessment['verdict']
         if layer == 'baseline' and not review_view['stale']:
             label, layer = assessment['verdict'], 'review'
             chips.append({'kind': 'inference', 'text': assessment['reason'], 'source': review['path']})
@@ -112,7 +119,7 @@ def action_for(store, ticker, p, technical=None):
         chips.append({'kind': 'context', 'text': 'No rule-triggered action in the available data' if h else 'Not in your imported holdings'})
     return {'ticker': ticker, 'label': label, 'layer': layer, 'chips': chips[:4], 'all_chips': chips,
             'tax': tax, 'unavailable': unavailable, 'review': review_view, 'created': now(),
-            'conflict': f"Trend: {trend} · Review: {review_view['verdict'] or 'unavailable'}"
+            'conflict': f"Trend: {trend} · Review: {review_status}"
                         f"{' (stale)' if review_view['stale'] else ''} · Rules: {'; '.join(c['text'] for c in chips if c['kind']=='rule') or 'none triggered in available data'}"
                         f" · Tax: {tax[0]['text'] if tax else 'unavailable'}",
             'explanation': 'Cap breaches take precedence over due rechecks and triggers. Sourced events can require a review; '
