@@ -97,6 +97,22 @@ class App:
 
     def post(self, route, data):
         s = self.store
+        if route.startswith('/api/claims/'):
+            from .claims.store import capture, confirm
+            if route == '/api/claims/capture':
+                if data.get('read_url'):
+                    from .claims.capture import capture_page
+                    return capture_page(s, data.get('url'))
+                return capture(s, data)
+            if route == '/api/claims/confirm':
+                return confirm(s, data)
+            if route == '/api/claims/refresh':
+                from .claims.store import claims
+                from .claims.scoring import score_all
+                tickers = sorted({r['ticker'] for r in claims(s) if r['ticker']} | {r.get('benchmark','SPY') for r in claims(s)} | {'SPY'})
+                prices = refresh_many(s, tickers, use_cache=False)
+                score_all(s, persist=True)
+                return prices
         if route.startswith('/api/following/'):
             from .following import service as following
             if route == '/api/following/settings':
@@ -344,6 +360,24 @@ def make_server(app, port=0, *, remote_only=False):
             try:
                 if path.path == "/api/state":
                     return self.send(app.state())
+                if path.path == '/api/claims':
+                    from .claims.views import all_views
+                    from .signals import exact_json
+                    return self.send(json.loads(exact_json(all_views(app.store))))
+                if path.path == '/api/claims/detail':
+                    from .claims.views import detail
+                    from .signals import exact_json
+                    return self.send(json.loads(exact_json(detail(app.store, q.get('id',[''])[0]))))
+                if path.path == '/api/claims/capture':
+                    from .claims.store import get_capture
+                    return self.send(get_capture(app.store,q.get('id',[''])[0]))
+                if path.path == '/api/claims/image':
+                    from .claims.store import get_capture
+                    captured = get_capture(app.store,q.get('id',[''])[0])
+                    if not captured['image']:
+                        raise ValueError('Screenshot unavailable for this capture')
+                    target = app.store.path(captured['image'])
+                    return self.send(target.read_bytes(),content_type='image/png' if target.suffix=='.png' else 'image/jpeg')
                 if path.path == '/api/following/search':
                     from .following.sec import SEC
                     from .following.service import people, items

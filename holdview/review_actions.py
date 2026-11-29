@@ -95,6 +95,10 @@ def agreement(passes):
 def freshness(store, review):
     from .file_catalog import catalog, input_signature
     from .following.service import signature, facts
+    from .claims.store import signature as claims_signature, facts as claims_facts
+    if (review.get('claims_hash') is not None and review['claims_hash'] != claims_signature(store,review['ticker']) or
+            review.get('claims_hash') is None and claims_facts(store,review['ticker'])['items']):
+        return True, 'New or corrected public claims are available.'
     current = signature(store, review['ticker'])
     if (review.get('following_hash') is not None and current != review['following_hash']
             or review.get('following_hash') is None and facts(store, review['ticker'])['items']):

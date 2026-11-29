@@ -74,6 +74,8 @@ class Jobs:
         from .quotes import latest_quote
         from .following.service import facts as following_facts
         payload['following'] = following_facts(self.store, ticker or None)
+        from .claims.store import facts as public_claims
+        payload['public_claims'] = public_claims(self.store, ticker or None)
         if ticker:
             payload["market_quote"] = latest_quote(self.store, ticker)
             from .signal_evidence import pack as signal_pack
@@ -123,10 +125,12 @@ class Jobs:
         provenance['signals_hash'] = digest(json.dumps(payload['signals'], sort_keys=True))
         from .following.service import signature as following_signature
         provenance['following_hash'] = following_signature(self.store, ticker)
+        from .claims.store import signature as claims_signature
+        provenance['claims_hash'] = claims_signature(self.store, ticker)
         return text, provenance
 
     def submit(self, kind, data):
-        if kind not in {"overview", "chat", "review", "brief", "digest", "group", "investigation", "signal", "transcript", "event_discovery", "congress"}:
+        if kind not in {"overview", "chat", "review", "brief", "digest", "group", "investigation", "signal", "transcript", "event_discovery", "congress", 'claim_extract', 'claim_evaluate'}:
             raise ValueError("Unknown agent workflow")
         ticker = str(data.get("ticker", "")).upper().strip()
         if ticker and any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^" for c in ticker):
@@ -151,6 +155,30 @@ class Jobs:
                 raise ValueError("No new reports: selected PDFs were already digested, or none were selected")
             data = {**data, "attachments": fresh}
         data = dict(data)
+        if kind.startswith('claim_'):
+            if agent not in {'codex','claude'}:
+                raise ValueError('This needs Codex or Claude for a tool-free claim turn')
+            from .claims.store import get_capture, get_claim
+            from .claims.evaluation import historical_signals
+            data['web'] = False
+            if kind == 'claim_evaluate':
+                claim = get_claim(self.store, data.get('claim_id'))
+                ticker = claim['ticker']
+                data['ticker'] = ticker
+                data['claim_id'] = claim['id']
+                payload = json.loads(self.context(ticker,data.get('attachments'))[0]) if ticker else {'policy_status': {'policy_known': False}, 'signals': []}
+                payload.update(claim=claim, capture=get_capture(self.store, claim['capture_id']),
+                               historical_signals=historical_signals(self.store, claim) if ticker else {'available': False})
+            else:
+                payload = {'capture': get_capture(self.store, data.get('capture_id')), 'policy_status': {'policy_known': False}, 'signals': []}
+            data['_claim_context'] = json.dumps(payload, default=str)
+            if len(data['_claim_context']) > 400_000:
+                raise ValueError('This needs a smaller claim evidence pack')
+            data['_images'] = [self.store.path(payload['capture']['image'])] if payload['capture']['image'] else []
+            selected_agents = data.get('participants') or [agent]
+            if not isinstance(selected_agents,list) or not 1 <= len(selected_agents) <= 3 or any(a not in {'codex','claude'} for a in selected_agents):
+                raise ValueError('This needs one to three Codex/Claude evaluators; Agy cannot disable its native tools')
+            data['participants'] = list(dict.fromkeys(selected_agents))
         if kind == 'congress':
             from .following.congress import official_url
             official_url(data.get('official_url'))
@@ -164,7 +192,9 @@ class Jobs:
                 raise ValueError('Only holding reviews support targeted updates')
             data['_retained'] = retained_passes(self.store, data['reuse_review'], ticker, data.get('rerun_roles'))
         # Freeze evidence synchronously at submission, before any agent starts.
-        if kind == 'congress':
+        if kind.startswith('claim_'):
+            context, provenance = data['_claim_context'], {'capture_id': payload['capture']['id'], 'capture_hash': payload['capture']['hash']}
+        elif kind == 'congress':
             selected = attach_context(self.store, data['attachments'])
             data['attachments'] = [{**a, 'hash': evidence['hash']} for a, evidence in zip(data['attachments'], selected)]
             context = json.dumps({'attachments': selected, 'policy': self.store.path('AGENTS.md').read_text(),
@@ -201,9 +231,10 @@ class Jobs:
                 return json.loads(json.dumps(self.jobs[ident]))
         # Completed reviews can be reopened after restarting the local server.
         for record in self.store.records('reviews'):
-            if record.get('kind') in {'review', 'congress'} and record['path'].endswith('-' + ident + '.md'):
+            if record.get('kind') in {'review', 'congress', 'claim_extract', 'claim_evaluate'} and record['path'].endswith('-' + ident + '.md'):
                 return {'id': ident, 'kind': record['kind'], 'ticker': record['ticker'],
                     'congress_candidates': record.get('congress_candidates', []),
+                    'claim_candidates': record.get('claim_candidates', []), 'claim_evaluations':record.get('claim_evaluations', []),
                     'created': record['created'], 'status': 'completed', 'path': record['path'],
                     'agent': '', 'text': record['body'], 'drafts': {}, 'progress': [], 'error': '',
                     'models': record.get('agents', []), 'agent_calls': record.get('agent_calls', {}),
@@ -211,7 +242,7 @@ class Jobs:
                     'web_research': record.get('web_research'),
                     'signal_checks': record.get('signal_checks', {}),
                     'retained_contexts': record.get('retained_contexts', {}), 'reused_from': record.get('reused_from'),
-                    'provenance': {key: record.get(key) for key in ('snapshot', 'attachments', 'evidence')}}
+                    'provenance': {key: record.get(key) for key in ('snapshot', 'attachments', 'evidence', 'capture_id', 'capture_hash')}}
         raise ValueError("Job is no longer active. Saved results remain in the workspace.")
 
     def stop(self, ident):
@@ -245,8 +276,9 @@ class Jobs:
                         job['web_research']['observed_roles'] = sorted(set(job['web_research']['observed_roles']) | {role})
                     message = str(event.get("text") or event.get("activity", {}).get("kind", "Working"))
                     job["progress"] = (job["progress"] + [role + ": " + message])[-20:]
+        extra = {'tool_less': True, 'images': data.get('_images', [])} if job['kind'].startswith('claim_') else {}
         result = self.runner.run(provider, prompt, model=requested_model,
-                                 effort=requested_effort, web=bool(data.get("web", False)), on_event=on_event, cancel=self.cancels[ident])
+                                 effort=requested_effort, web=bool(data.get("web", False)), on_event=on_event, cancel=self.cancels[ident], **extra)
         with self.lock:
             job["drafts"][role] = result["text"]
             job["models"].append({"role": role, "agent": result["agent"], "model": result["model"]})
@@ -351,6 +383,23 @@ class Jobs:
                 body, suggestions, notes = ingest_requests(self.store, body, ticker=ticker, requested_by=f"briefs/{ticker}.md", allowed_tickers={ticker}, persist=False)
                 job.update(evidence_suggestions=suggestions, evidence_notes=notes)
                 path = f"briefs/{ticker}.md"
+            elif kind in {'claim_extract','claim_evaluate'}:
+                from .claims.evaluation import EXTRACT, EVALUATE, extraction, evaluation
+                if kind == 'claim_extract':
+                    text = self._call(job, data, prefix+EXTRACT)
+                    job['claim_candidates'] = extraction(self.store, text, data['capture_id'])
+                    body = '# Proposed claims\n\nConfirm proposed fields in Claim tracker. No claim has been logged yet.'
+                else:
+                    job['claim_evaluations'] = []
+                    for provider in data['participants']:
+                        text = self._call(job, data, prefix+EVALUATE, role=provider, agent=provider,
+                                          model=data.get('model','') if provider==data['agent'] else '',
+                                          effort=data.get('effort','') if provider==data['agent'] else '')
+                        record = evaluation(self.store, text, data['claim_id'], provider, job['models'][-1]['model'],
+                                            json.loads(context))
+                        job['claim_evaluations'].append(record)
+                    body = '# Claim evaluation\n\nSaved '+str(len(job['claim_evaluations']))+' independent evaluations.'
+                path = f'reviews/{kind}-{ident}.md'
             elif kind == 'congress':
                 from .following.congress import TASK, candidates, propose
                 body = self._call(job, data, prefix+TASK+'\nOfficial filing URL: '+data['official_url'])
@@ -429,6 +478,8 @@ class Jobs:
             meta['signal_checks'] = job.get('signal_checks', {})
             if kind == 'congress':
                 meta['congress_candidates'] = job['congress_candidates']
+            if kind.startswith('claim_'):
+                meta.update(claim_candidates=job.get('claim_candidates',[]), claim_evaluations=job.get('claim_evaluations',[]))
             if kind == 'review':
                 meta.update(action_assessment=job.get('action_assessment'), action_events=job.get('action_events', []),
                             action_event_checks=job.get('action_event_checks', {}))

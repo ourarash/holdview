@@ -35,7 +35,10 @@ def save_defaults(store, data, kind='review'):
 
 
 def refresh_all(store):
-    prices = refresh_many(store)
+    from .claims.store import claims
+    claim_tickers = {r['ticker'] for r in claims(store) if r['ticker']} | {r['benchmark'] for r in claims(store) if r['ticker']}
+    existing = {h['ticker'] for h in portfolio(store)['holdings']} | {r['ticker'] for r in store.rows('watchlist.csv')} | {'SPY'} if claim_tickers else set()
+    prices = refresh_many(store, sorted(existing | claim_tickers)) if claim_tickers else refresh_many(store)
     statuses = {}
     for ticker in sorted(set(prices['results']) | set(prices['errors'])):
         result = prices['results'].get(ticker, {})
@@ -63,6 +66,9 @@ def refresh_all(store):
         except ValueError as exc:
             signals[ticker] = {'error': str(exc)}
     from .following.service import refresh as refresh_following
+    from .claims.scoring import score_all
+    if claim_tickers:
+        score_all(store,persist=True)
     return {'tickers': statuses, 'signals': signals, 'following': refresh_following(store, p=p), **prices}
 
 
