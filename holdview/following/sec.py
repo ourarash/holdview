@@ -40,7 +40,7 @@ class SEC:
             raise ValueError('This needs SEC submissions for the requested CIK')
         return value
 
-    def company(self, ticker):
+    def company(self, ticker=None):
         entries = self.store.rows('filings/tickers.csv')
         if not entries:
             raw = self.get('https://www.sec.gov/files/company_tickers.json')
@@ -48,6 +48,8 @@ class SEC:
                 raise ValueError('This needs the expected SEC company/ticker mapping')
             entries = [{'ticker': r['ticker'], 'cik': cik(r['cik_str']), 'name': r['title']} for r in raw.values()]
             self.store.put_rows('filings/tickers.csv', entries)
+        if ticker is None:
+            return entries
         row = next((r for r in entries if r['ticker'] == ticker), None)
         if not row:
             raise ValueError('This needs a sourced issuer CIK for '+ticker+'; funds/cash may have no Form 4 coverage')
@@ -136,6 +138,9 @@ class SEC:
         if query.isdigit():
             value = self.submissions(query)
             return [{'cik': cik(query), 'name': value['name']}]
+        listed = [r for r in self.company() if query.casefold() in r['name'].casefold()]
+        if listed:
+            return [{'cik': cik(r['cik']), 'name': r['name']} for r in listed[:10]]
         if form not in {'13F-HR', '4'}:
             raise ValueError('This needs a fund or insider search')
         data = self.get('https://efts.sec.gov/LATEST/search-index?'+urlencode({'q': query, 'forms': form, 'from': 0, 'size': 30}))
@@ -147,7 +152,7 @@ class SEC:
             row = hit.get('_source', {})
             for name in row.get('display_names') or []:
                 match = re.fullmatch(r'(.*?)\s*\(CIK\s+(\d{1,10})\)', name)
-                if match:
+                if match and all(token in match[1].casefold() for token in query.casefold().split()):
                     ident = cik(match[2])
                     result[ident] = {'cik': ident, 'name': match[1].strip()}
         return list(result.values())[:10]

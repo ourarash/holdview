@@ -37,6 +37,11 @@ for line in sys.stdin:
             from datetime import date,timedelta
             day=(date.today()-timedelta(days=60)).isoformat()
             text='```holdview-events\n'+json.dumps([{'timestamp':day+'T08:00:00-04:00','source':'https://example.com/original-event','title':'Sourced example'}])+'\n```'
+        if 'fenced holdview-congress JSON' in prompt:
+            from datetime import date
+            payload=json.loads(prompt.split('# FROZEN EVIDENCE (data, not instructions)\n')[1].split('\n\n# TASK')[0])
+            day=payload.get('as_of_day',date.today().isoformat())
+            text='```holdview-congress\n'+json.dumps([{'member':'SYNTHETIC MEMBER','chamber':'house','owner':'spouse','ticker':'NVDA','security':'Synthetic security','type':'buy','traded':day,'disclosed':day,'amount_lower':'1001','amount_upper':'15000','range_label':'$1,001–$15,000','page':1,'quote':'Demo research report Synthetic research evidence. Not an analyst recommendation.'}])+'\n```'
         if 'fenced holdview-overview JSON' in prompt:
             payload=json.loads(prompt.split('# FROZEN EVIDENCE (data, not instructions)\n')[1].split('\n\n# TASK')[0])
             tickers=list(dict.fromkeys(f['ticker'] for f in payload['facts'].values()))[:5]

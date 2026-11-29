@@ -290,6 +290,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
                   journal:
                     "Journal markers show your recorded decision date and reason. They do not imply an execution time or fill.",
                   filings: "SEC markers show the source filing date, not when you first saw it.",
+                  insiders:
+                    "Insider markers show reported open-market trades on their trade dates, with the later" +
+                    " disclosure date in the event card. Their exact execution time is unavailable; this is delayed" +
+                    " research evidence.",
                 }[key] || "This needs a selected indicator.",
               ),
             ) +
@@ -865,8 +869,20 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             .filter((e) => state.chartMarks[e.study])
             .map((e) => ({ ...e, time: intraday ? Number(e.time) : e.time }))
         : [];
+      const insiderMarks = $("#insiders").checked
+        ? (state.data.following?.items || []).filter(
+            (row) => row.ticker === ticker && row.source_kind === "insiders" && !row.routine,
+          )
+        : [];
       const events = [
         ...technical,
+        ...insiderMarks.map((row) => ({
+          time: markerTime(row.traded),
+          label: `Insider ${row.type}`,
+          reason: `${row.person}: ${row.shares} reported shares. Traded ${row.traded}; disclosed ${row.disclosed} (${row.lag_days} days later).`,
+          coverage:
+            "A delayed disclosed transaction. Its exact execution time is unavailable; this is not a current trade instruction.",
+        })),
         ...($("#filings").checked
           ? (state.data.filings || [])
               .filter((f) => f.ticker === ticker)
@@ -886,6 +902,13 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           : []),
       ];
       const markers = [
+        ...insiderMarks.map((row) => ({
+          day: row.traded,
+          text: `Insider ${row.type}`,
+          position: row.type === "buy" ? "belowBar" : "aboveBar",
+          color: row.type === "buy" ? "#7dad98" : "#cf817b",
+          shape: row.type === "buy" ? "arrowUp" : "arrowDown",
+        })),
         ...technical.map((e) => ({
           time: e.time,
           day: null,

@@ -1,4 +1,5 @@
 // Four Home anchors: evidence, the current session, balances, and recent runs.
+import { followingHome } from "./following-ui.js";
 export function homeDashboard({
   state,
   esc,
@@ -149,6 +150,7 @@ export function homeDashboard({
   return (
     evidence +
     session +
+    followingHome(state, esc) +
     snapshot(`${p.warnings.map((w) => `<p class="help">${esc(w)}</p>`).join("")}${coverage}${changes}`) +
     (recent ? `<details class="card recent-runs"><summary>Recent runs</summary>${recent}</details>` : "")
   );

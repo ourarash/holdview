@@ -1,6 +1,7 @@
 import { freshnessBadge } from "./file-freshness.js";
 import { sourceLibrary } from "./source-prep.js";
 import { reviewerSummary } from "./reviewer-info.js";
+import { followingPage } from "./following-ui.js";
 
 export function researchLibrary({ state, esc, button }) {
   const mode = state.researchMode || "sources";
@@ -10,6 +11,7 @@ export function researchLibrary({ state, esc, button }) {
     ["briefs", "Briefs"],
     ["digests", "Digests"],
     ["investigations", "Investigations"],
+    ["following", "Following"],
   ];
   const info = (path) => state.data.files.find((f) => f.path === path);
   const nav =
@@ -31,6 +33,7 @@ export function researchLibrary({ state, esc, button }) {
         : "")
     );
   }
+  if (mode === "following") return nav + followingPage({ state, esc });
   if (mode === "reviews") {
     const rows = state.data.reviews
       .filter((r) => r.kind === "review")

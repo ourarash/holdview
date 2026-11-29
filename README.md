@@ -95,6 +95,20 @@ Chart choices survive reload. Chat/Group and reviews started from a chart receiv
 its visible candles, indicator settings/values and comparison data in their frozen
 evidence. Very large windows explicitly include their last 500 visible candles.
 
+**Studies & Settings** groups overlays, oscillator panes, portfolio levels and
+signal markers. Choose Clean, Trend, Mean Reversion or Levels to start. Each curve
+has a live legend with click-to-explain details and click-to-mute. Vertical scrolling
+moves the page; swipe horizontally to pan, or use Command/Ctrl-scroll, pinch and
+the chart's +/−/Fit controls to zoom. The trend gauge uses the same backend values
+as the chart; [signal methodology](docs/signals.md) explains its scoring limits.
+
+**Research → Following** shows delayed insider, fund and confirmed Congress
+disclosures. Insider retrieval uses your SEC contact; funds and Congress are
+opt-in. Refresh disclosures manually or through Refresh all. Cards can add a
+ticker to your watchlist or review queue, or start a brief. Funds support reported
+top-ten overlap; followed entities have disclosure-date outcomes against SPY.
+See [sources, confirmation and coverage](docs/disclosed-activity.md).
+
 1. Open **Home → Get fresh data** to check Downloads for Merrill holdings,
    tax lots, activity and realized gain/loss exports. Preview the pack, then
    confirm the import. Originals stay unchanged in Downloads; safe copies and

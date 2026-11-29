@@ -11,6 +11,7 @@ export const overlayChoices = [
   ["lots", "Tax-lot lines", "#a598c7", "lots"],
   ["journal", "Journal decisions", "#72a9c5", "journal"],
   ["filings", "SEC filing markers", "#cf817b", "filings"],
+  ["insiders", "Disclosed insider trades", "#7dad98", "insiders"],
 ];
 export const paneNames = {
   rsi: "RSI",

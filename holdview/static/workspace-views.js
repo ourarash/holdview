@@ -1,6 +1,7 @@
 import { miniSignal } from "./signal-ui.js";
 import { actionPill, actionContext } from "./action-ui.js";
 import { homeDashboard } from "./home-dashboard.js";
+import { followingStrip } from "./following-ui.js";
 
 // Holdview data in the visual components of the supplied mock.
 export function workspaceViews({
@@ -294,6 +295,7 @@ export function workspaceViews({
       `${button("Refresh SEC filings", "filings", `data-symbol="${esc(state.ticker)}"`)}` +
       `</div></div>` +
       actionContext(state.data.actions?.[state.ticker], esc) +
+      followingStrip(state, state.ticker, esc) +
       `<div class="invalidation-bar"><span class="eyebrow">What would change my` +
       ` mind</span><span>` +
       `${esc(journal?.invalidation || "Add thesis invalidation criteria when you log a decision.")}` +

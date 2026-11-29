@@ -37,7 +37,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
           ["home", "portfolio", "research", "journal"].includes(route.view) ? route.view : "home",
           "",
           route.view === "research"
-            ? ["sources", "reviews", "briefs", "digests", "investigations"].includes(route.tab)
+            ? ["sources", "reviews", "briefs", "digests", "investigations", "following"].includes(route.tab)
               ? route.tab
               : "sources"
             : route.view === "journal"

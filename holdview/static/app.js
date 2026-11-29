@@ -1,4 +1,5 @@
 import { setupSignalUI } from "./signal-ui.js";
+import { setupFollowingUI } from "./following-ui.js";
 import { setupActionUI } from "./action-ui.js";
 import { setupTickerView } from "./ticker-view.js";
 import { setupJobsUI } from "./jobs-ui.js";
@@ -228,7 +229,14 @@ function renderFiles() {
 function navigate(view, ticker = "", tab, reviewPath = "") {
   if (view === "ticker" && state.data) reading.prepare(ticker);
   if (view === "research")
-    tab = state.researchMode = ["sources", "reviews", "briefs", "digests", "investigations"].includes(tab)
+    tab = state.researchMode = [
+      "sources",
+      "reviews",
+      "briefs",
+      "digests",
+      "investigations",
+      "following",
+    ].includes(tab)
       ? tab
       : state.researchMode || "sources";
   else if (view === "journal")
@@ -1130,6 +1138,25 @@ const charts = setupCharts({
   refresh,
   renderContexts,
   modal,
+});
+setupFollowingUI({
+  state,
+  api,
+  esc,
+  modal,
+  refresh,
+  renderView,
+  navigate,
+  workflow: (kind, data) => workflowForm(kind, data.ticker),
+  toast,
+  showError,
+  pollJob,
+  agentOptions: () =>
+    agentOptions()
+      .map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`)
+      .join(""),
+  mountModelPicker,
+  openPdf,
 });
 const balances = balanceViews({ state, esc, money, percent, button });
 const reading = setupReadingControls({ state, balances, navigate, editFile, showError });

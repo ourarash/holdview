@@ -357,6 +357,10 @@ def make_server(app, port=0, *, remote_only=False):
                     from .following.service import overlap
                     from .signals import exact_json
                     return self.send(json.loads(exact_json(overlap(app.store, q.get('id', [''])[0], portfolio(app.store, raw=True)))))
+                if path.path == '/api/following/score':
+                    from .following.scorecard import scorecard
+                    from .signals import exact_json
+                    return self.send(json.loads(exact_json(scorecard(app.store, q.get('kind', [''])[0], q.get('id', [''])[0]))))
                 if path.path == '/api/following/proposals':
                     from .following.service import load
                     index = load(app.store, 'congress-proposals', [])

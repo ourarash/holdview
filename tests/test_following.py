@@ -148,3 +148,46 @@ def test_following_facts_are_in_reviews_overviews_and_source_flags_are_explicit(
     assert service.settings(demo)['sources']=={'insiders':True,'funds':False,'congress':False}
     with pytest.raises(ValueError,match='Following settings'):service.save_settings(demo,{'unknown':True})
     with pytest.raises(ValueError,match='positive'):service.save_settings(demo,{'large_amount':'NaN'})
+
+
+def test_disclosure_scorecard_never_scores_from_private_trade_date_or_invents_missing_returns(demo):
+    from holdview.following.scorecard import scorecard
+    from holdview.market import prices_for_chart
+    service.save(demo,'people',[{'kind':'insiders','id':'0000000456','name':'SYNTHETIC OWNER','created':'2026-01-01'}])
+    prices=prices_for_chart(demo,'SPY')['rows']
+    # A late disclosure begins at the next observed session open, not the trade.
+    disclosed=prices[10]['date']
+    service.retain(demo,[{**four()[0],'ticker':'NVDA','traded':prices[0]['date'],'disclosed':disclosed}])
+    result=scorecard(demo,'insiders','456')
+    record=result['records'][0]
+    assert record['samples']==1 and record['too_few'] is True
+    outcome=record['outcomes'][0]
+    assert outcome['entry']==prices[11]['date'] and outcome['entry']>disclosed
+    assert isinstance(record['average_vs_spy_pct'],D)
+    service.retain(demo,[{**four()[0],'id':'missing-history','ticker':'UNKNOWN','disclosed':disclosed}])
+    result=scorecard(demo,'insiders','456')
+    assert result['records'][0]['samples']==1 and result['excluded']
+    assert 'next cached SPY session open strictly after disclosure' in result['methodology']
+
+
+def test_fund_previous_quarter_exit_cannot_trigger_after_reentry(demo):
+    service.save(demo,'people',[{'kind':'funds','id':'0000000123','name':'SYNTHETIC FUND'}])
+    service.save_settings(demo,{'sources':{'insiders':True,'funds':True,'congress':False}})
+    service.map_cusip(demo,{'cusip':'000000001','ticker':'NVDA','source':'https://issuer.example/security'})
+    base={'source_kind':'funds','manager_id':'0000000123','person':'SYNTHETIC FUND','source_url':'https://www.sec.gov/synthetic.xml',
+          'ticker':None,'cusip':'000000001','put_call':'','share_type':'SH','disclosed':demo.today().isoformat(),'routine':False}
+    service.retain(demo,[{**base,'id':'old-exit','quarter':'2026-06-30','type':'sell','change':'exited','cut_pct':'100'},
+                          {**base,'id':'new-entry','quarter':'2026-09-30','type':'buy','change':'new','cut_pct':None}])
+    assert service.triggers(demo,'NVDA',{'ticker':'NVDA'},None)==[]
+
+
+def test_sec_name_search_uses_reported_names_and_ciks(demo):
+    class Source(SEC):
+        def __init__(self):self.store=demo
+        def get(self,url,**kwargs):
+            if url.endswith('company_tickers.json'):
+                return {'0':{'ticker':'FICT','cik_str':123,'title':'SYNTHETIC LISTED MANAGER'}}
+            return {'hits':{'hits':[{'_source':{'display_names':['ALPHA SYNTHETIC MANAGER (CIK 0000000456)','UNRELATED FILER (CIK 0000000999)']}}]}}
+    source=Source()
+    assert source.search_managers('SYNTHETIC LISTED')[0]['cik']=='0000000123'
+    assert source.search_managers('ALPHA SYNTHETIC')==[{'cik':'0000000456','name':'ALPHA SYNTHETIC MANAGER'}]

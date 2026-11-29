@@ -211,8 +211,14 @@ def triggers(store, ticker, holding, journal):
             if row.get('amount') is not None and dec(row['amount']) >= dec(cfg['large_amount']):
                 result.append({'key': 'insider-large:'+row['id'], 'text': 'Insider buying: a reported open-market buy exceeds your threshold', 'source': row['source_url']})
     if cfg['fund_exit_on']:
+        funds = [r for r in values if r['source_kind'] == 'funds']
+        latest = {r['manager_id']: max(f['quarter'] for f in funds if f['manager_id'] == r['manager_id']) for r in funds}
+        for manager in latest:
+            latest[manager] = load(store, 'fund-'+manager, {}).get('latest', {}).get('quarter', latest[manager])
+        fresh_after = (store.today()-timedelta(days=cfg['history_days'])).isoformat()
         for row in values:
             if (row.get('ticker') == ticker and row['source_kind'] == 'funds' and not row['put_call'] and row['share_type'] == 'SH'
+                    and row['quarter'] == latest[row['manager_id']] and row['disclosed'] >= fresh_after
                     and unhandled(row) and row.get('cut_pct') is not None and dec(row['cut_pct']) >= dec(cfg['fund_cut_pct'])):
                 result.append({'key': 'fund-cut:'+row['id'], 'text': 'Fund exited' if row['change'] == 'exited' else 'Followed fund cut its reported position', 'source': row['source_url']})
     for row in load(store, 'review-requests', []):
