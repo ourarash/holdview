@@ -186,7 +186,7 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
         "Copy path",
         async () => copy((await api("/api/files/info?path=" + encodeURIComponent(file.path))).absolute_path),
       ],
-      ["Copy relative path", () => copy(file.path)],
+      ["Copy relative path", () => copy(file.location || file.path)],
     );
     if (!state.data.remote?.enabled)
       actions.push(["Reveal in Finder", () => api("/api/files/reveal", { path: file.path })]);
@@ -276,13 +276,14 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
       const f=state.data.files.find((f)=>f.path===infoButton.dataset.fileInfo),report=state.data.research.find((r)=>r.path===f.path),review=state.data.reviews.find((r)=>r.path===f.path);
       const values={Type:f.role || f.type, Publisher:report?.provider || "Not recorded", Date:report?.report_date || review?.created || f.sort_date || "Not recorded", Size:sizeText(f.size)};
       if(report?.pages)values.Pages=report.pages;
+      if(report)values['Original supplied filename']=report.original_name || "Not recorded for this older import";
       if(review?.agents)values.Agents=review.agents.map((a)=>a.agent+" · "+a.model).join("; ");
       modal(f.title || f.name,'<p>'+esc(f.description || review?.focus || report?.report_type || "Saved "+(f.role || "document"))+ '</p>'+factsTable(values,esc)+
         '<p>'+esc(f.freshness_reason || "No freshness change recorded.")+'</p>'+ (report?.source_url?'<p><a target="_blank" rel="noopener" href="'+esc(report.source_url)+'">Original source ↗</a></p>':"")+
         (review?.attachments?.length?'<details><summary>Sources used ('+review.attachments.length+')</summary><ul>'+review.attachments.map((a)=>'<li>'+esc(state.data.research.find((r)=>r.path===a.path)?.name || a.name || a.path)+'</li>').join("")+'</ul></details>':"")+
-        '<details><summary>Filename and path</summary><p class="selectable-text">'+esc(f.path)+'</p></details><div class="button-row"><button class="pill-btn" id="fileInfoOpen">Open</button><button class="pill-btn" id="fileInfoCopy">Copy path</button>'+(report?'<button class="pill-btn" id="fileInfoEdit">Edit details</button>':"")+'</div>');
+        '<details><summary>Filename and path</summary><p class="selectable-text">'+esc(f.location || f.path)+'</p></details><div class="button-row"><button class="pill-btn" id="fileInfoOpen">Open</button><button class="pill-btn" id="fileInfoCopy">Copy path</button>'+(report?'<button class="pill-btn" id="fileInfoEdit">Edit details</button>':"")+'</div>');
       $("#fileInfoOpen").onclick=()=>{$("#modal").close();openFile(f.path);};
-      $("#fileInfoCopy").onclick=()=>copy(f.path);
+      $("#fileInfoCopy").onclick=async()=>copy((await api('/api/files/info?path='+encodeURIComponent(f.path))).absolute_path);
       if(report)$("#fileInfoEdit").onclick=()=>reportDetails(f);
       return;
     }

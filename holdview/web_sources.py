@@ -5,10 +5,11 @@ from urllib.parse import urlparse
 
 def saved_web_sources(store):
     sources = []
-    for path in store.path('research/web').glob('*-metadata.json'):
+    for path in (store.root/'research').rglob('*metadata.json'):
         source = json.loads(path.read_text())
+        if not isinstance(source,dict) or not any(k in source for k in ('archive','reader','context')):continue
         for key in ('archive', 'reader', 'context'):
-            if not str(source.get(key, '')).startswith('research/web/'):
+            if not str(source.get(key, '')).startswith('research/'):
                 raise ValueError(f'this needs a research/web/{key} path in the saved source record')
             store.path(source[key])
         if not all(source.get(key) for key in ('ticker', 'kind', 'captured', 'hash')):

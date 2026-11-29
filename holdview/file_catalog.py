@@ -110,6 +110,8 @@ def catalog(store):
                 if not meta and folder=='notes' and body.lstrip().startswith('{'):
                     candidate=json.loads(body)
                     if isinstance(candidate,dict) and {'id','kind','status','provenance'} <= candidate.keys():meta={'kind':'data','description':'Internal saved agent run'}
+                if not meta and folder=='notes' and path.endswith('-run.md') and re.search(r'^Job: \d{8}T\d{12}Z-[a-f0-9]{8}\s*$',body,re.M):
+                    meta={'kind':'data','description':'Internal agent run shortcut'}
             except (ValueError,TypeError): meta={}
             if not isinstance(meta,dict): meta={}
         if path in edits and edits[path]['hash']==digest(store.path(path).read_bytes()):

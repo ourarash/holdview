@@ -1,3 +1,4 @@
+import { organizeFiles } from "./file-organization-ui.js";
 import { factsTable } from "./ui-format.js";
 import { setupPanelLayout } from "./panel-layout.js";
 import { setupSignalUI } from "./signal-ui.js";
@@ -725,6 +726,7 @@ document.addEventListener("click", async (e) => {
     const a = t.dataset.action,
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
+    if(a==="organize-files")return organizeFiles({api,esc,modal,refresh,toast});
     if(a==="chat-artifact") {
       $("#modal").close();
       const path=t.dataset.path, record=state.data.reviews.find(r=>r.path===path);

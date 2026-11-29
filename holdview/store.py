@@ -58,6 +58,27 @@ def _read_record_cached(filename, mtime_ns, ctime_ns, size):
     return {}, text
 
 
+@lru_cache(maxsize=16)
+def _read_aliases(path,mtime,ctime,size):
+    values=json.loads(Path(path).read_text())
+    if not isinstance(values,dict) or any(not isinstance(k,str) or not isinstance(v,str) for k,v in values.items()):
+        raise ValueError('this needs a valid file alias map')
+    return values
+
+
+@lru_cache(maxsize=16)
+def _reverse_aliases(items):
+    mapping=dict(items);destinations=set(mapping.values());result={}
+    for old in mapping:
+        if old in destinations:continue
+        key=old;seen=set()
+        while key in mapping:
+            if key in seen or len(seen)>=8:raise ValueError('this needs a valid file alias map without loops')
+            seen.add(key);key=mapping[key]
+        result[key]=old
+    return result
+
+
 DEFAULT_SETTINGS = {
     "position_cap_pct": 15, "stock_sector_cap_pct": 40,
     "price_move_pct": 5, "max_review_days": 90,
@@ -100,13 +121,31 @@ class Store:
         if not (self.root / "settings.md").exists():
             self.write("settings.md", markdown_record(DEFAULT_SETTINGS, "# Workspace settings\n\nNumeric thresholds are used by code. Investment judgment belongs in AGENTS.md."))
 
+    def alias_map(self):
+        path=self.root/'research/aliases.json'
+        if not path.exists():return {}
+        stat=path.stat()
+        return _read_aliases(str(path),stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size)
+
+    def identities(self):
+        mapping=self.alias_map()
+        return _reverse_aliases(tuple(sorted(mapping.items())))
+
     def path(self, relative):
-        if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
+        if not isinstance(relative,str) or not relative or Path(relative).is_absolute():
             raise ValueError("Use a relative workspace file path")
-        p = (self.root / relative).resolve()
-        if not p.is_relative_to(self.root) or p == self.root:
+        original=(self.root/relative).resolve()
+        if not original.is_relative_to(self.root) or original==self.root:
             raise ValueError("File must stay inside the workspace")
-        return p
+        key=str(original.relative_to(self.root));mapping=self.alias_map();seen=set()
+        while key in mapping:
+            if key in seen or len(seen)>=8:raise ValueError('this needs a valid file alias map without loops')
+            seen.add(key);key=mapping[key]
+            if Path(key).is_absolute():raise ValueError('File alias must stay inside the workspace')
+            target=(self.root/key).resolve()
+            if not target.is_relative_to(self.root) or target==self.root:raise ValueError('File alias must stay inside the workspace')
+        target=(self.root/key).resolve()
+        return target if target.exists() or not original.exists() else original
 
     def write(self, relative, text, *, immutable=False):
         path = self.path(relative)
@@ -163,11 +202,12 @@ class Store:
         return datetime.now(ZoneInfo(self.settings()["timezone"])).date()
 
     def records(self, folder):
-        out = []
-        for path in sorted(self.path(folder + "/_").parent.glob("*.md"), reverse=True):
+        out = [];identities=self.identities()
+        for path in sorted(self.path(folder + "/_").parent.rglob("*.md"), reverse=True):
             meta, body = read_record(path)
-            out.append({**meta, "path": str(path.relative_to(self.root)), "body": body})
-        return out
+            location=str(path.relative_to(self.root))
+            out.append({**meta, "path": identities.get(location,location), "location":location,"body": body})
+        return sorted(out,key=lambda r:(str(r.get('created') or ''),r['path']),reverse=True)
 
     def snapshot(self, previous=False):
         snapshots = self.rows("snapshots/index.csv")
@@ -209,11 +249,11 @@ class Store:
     def files(self):
         from .files import capabilities
         roots = {"research", "briefs", "digests", "reviews", "journal", "prices", "filings", "chats", "exports", "snapshots", "investigations", "signals", "notes", "sources"}
-        result = []
+        result = [];identities=self.identities()
         for path in self.root.rglob("*"):
             rel = path.relative_to(self.root)
             if path.is_file() and path.suffix.lower() in {".md", ".txt", ".csv", ".pdf"} and (len(rel.parts) == 1 or rel.parts[0] in roots):
-                result.append({"path": str(rel), "name": path.name, "size": path.stat().st_size, "type": path.suffix[1:], **capabilities(str(rel))})
+                result.append({"path": identities.get(str(rel),str(rel)), "location":str(rel), "name": path.name, "size": path.stat().st_size, "type": path.suffix[1:], **capabilities(str(rel))})
         return sorted(result, key=lambda x: x["path"])
 
     def journal(self, ticker=None, *, include_voided=False):

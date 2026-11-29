@@ -217,12 +217,22 @@ class App:
         if route == "/api/research/details":
             from .report_details import update_report
             return update_report(s,data)
+        if route in {'/api/files/organize/preview','/api/files/organize/apply','/api/files/organize/rollback'}:
+            from .file_organization import preview,apply,rollback
+            with s.lock:
+                if any(j['status'] in {'queued','running'} for j in self.jobs.jobs.values()):raise ValueError('this needs agent jobs to finish before organizing files')
+                if route.endswith('/preview'):return preview(s)
+                if route.endswith('/rollback'):return rollback(s,data.get('manifest',''))
+                return apply(s,data.get('signature',''))
+        if route == '/api/research/prepare':
+            from .pdf_identity import prepare_pdf
+            return prepare_pdf(s,data['name'],base64.b64decode(data['data'],validate=True))
         if route == "/api/research/upload":
             try:
                 content = base64.b64decode(data["data"], validate=True)
             except ValueError:
                 raise ValueError("Invalid PDF upload") from None
-            return upload_pdf(s, data["name"], content, data.get("report_date", ""), tickers=data.get("tickers"), source_url=data.get("source_url", ""), captured=data.get("captured", ""))
+            return upload_pdf(s, data["name"], content, data.get("report_date", ""), tickers=data.get("tickers"), source_url=data.get("source_url", ""), captured=data.get("captured", ""), details=data.get('details'))
         if route == "/api/discussion/save":
             from .discussions import save_answer
             return save_answer(s,data)

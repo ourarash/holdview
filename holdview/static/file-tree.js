@@ -2,7 +2,23 @@ import { freshnessBadge } from "./file-freshness.js";
 
 export function fileTree({ files, state, esc }) {
   const row = (file, raw = false) => {
-    const name = raw ? file.name : file.title || file.name;
+    const fullName = raw ? file.name : file.title || file.name;
+    let name = fullName, detail = "";
+    if (!raw && file.group === "company") {
+      for (const prefix of [`${file.tickers[0]} - `, `${file.tickers[0]} · `])
+        if (name.startsWith(prefix)) name = name.slice(prefix.length);
+      if (file.role === "pdf") {
+        name = name.replace(/\.pdf$/i, "");
+        const day = file.sort_date?.slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(day || "")) {
+          detail = day;
+          for (const prefix of [`${day} - `, `Captured ${day} - `])
+            if (name.startsWith(prefix)) name = name.slice(prefix.length);
+          for (const suffix of [` - ${day}`, ` · ${day}`])
+            if (name.endsWith(suffix)) name = name.slice(0, -suffix.length);
+        }
+      } else if (file.role === "review") detail = file.description || "";
+    }
     return (
       `<div class="sidebar-file-row ` +
       `${file.older ? "is-older " : ""}${raw ? "" : "role-file-row"}` +
@@ -11,16 +27,16 @@ export function fileTree({ files, state, esc }) {
       `" ` +
       `${!raw && file.role === "settings" ? 'data-settings-panel="true"' : ""}` +
       ` ` +
-      `${["policy", "settings"].includes(file.role) ? `aria-label="${esc(name)}"` : !raw && file.type === "md" ? `aria-label="${esc(name)} document"` : ""}` +
-      `><span class="tree-file-name">` +
+      `${["policy", "settings"].includes(file.role) ? `aria-label="${esc(fullName)}"` : !raw ? `aria-label="${esc(fullName)}${file.type === "md" ? " document" : ""}"` : ""}` +
+      `><span class="tree-file-caption"><span class="tree-file-name">` +
       `${esc(name)}` +
-      `</span>${raw || file.type !== "md" ? `<span class="tree-tag">${esc(file.type.toUpperCase())}</span>` : ""}</button>` +
+      `</span>${detail ? `<span class="tree-file-detail">${esc(detail)}</span>` : ""}</span>${raw || file.type !== "md" ? `<span class="tree-tag">${esc(file.type.toUpperCase())}</span>` : ""}</button>` +
       `${freshnessBadge(file, esc)}` +
-      `<button class="sidebar-file-info" data-file-info="${esc(file.path)}" aria-label="About ${esc(name)}">i</button>` +
+      `<button class="sidebar-file-info" data-file-info="${esc(file.path)}" aria-label="About ${esc(fullName)}">i</button>` +
       `<button type="button" class="sidebar-row-more" data-file-menu="` +
       `${esc(file.path)}` +
       `" aria-label="More actions for ` +
-      `${esc(name)}` +
+      `${esc(fullName)}` +
       `" aria-haspopup="menu" aria-expanded="false">…</button></div>`
     );
   };
@@ -72,7 +88,7 @@ export function fileTree({ files, state, esc }) {
   if (state.sidebarMode === "folders") {
     const root = {};
     for (const file of files) {
-      const parts = file.path.split("/");
+      const parts = (file.location || file.path).split("/");
       let node = root;
       for (const part of parts.slice(0, -1)) node = node[part] ??= {};
       (node.$files ??= []).push(file);

@@ -15,6 +15,13 @@ def entry(store,path):
     return next(r for r in catalog(store) if r['path']==path)
 
 
+def test_legacy_run_shortcuts_stay_in_data_without_hiding_user_notes(store):
+    store.write('notes/orcl-review-run.md','# Review\n\nJob: 20261128T152216195741Z-685d4e9e\n')
+    store.write('notes/morning-run.md','# Notes from my morning run\n\nRead the new report.')
+    assert entry(store,'notes/orcl-review-run.md')['group']=='data'
+    assert entry(store,'notes/morning-run.md')['group']=='research'
+
+
 def pdf(store,name,day='',tickers='',provider='',series=''):
     writer=PdfWriter(clone_from=io.BytesIO(sample_pdf()));writer.add_metadata({'/Title':name})
     data=io.BytesIO();writer.write(data)

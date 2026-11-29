@@ -1,3 +1,4 @@
+import {preparePdfImports,pdfImportPreview,pdfImportDetails} from "./pdf-import-preview.js";
 export function setupImportUI({ api, esc, modal, refresh, toast, manualImportDialog }) {
   const $ = (s) => document.querySelector(s);
   async function encode(file) {
@@ -69,6 +70,8 @@ export function setupImportUI({ api, esc, modal, refresh, toast, manualImportDia
       const encoded = await Promise.all(csv.map(encode));
       const result = csv.length ? await api("/api/import/merrill/preview", { files: encoded }) : null;
       if (!target.isConnected) return;
+      const prepared=await preparePdfImports(api,pdf);
+      if(!target.isConnected)return;
       const summary = result?.summary;
       if (result && !result.files.length && !pdf.length) {
         target.innerHTML =
@@ -163,7 +166,7 @@ export function setupImportUI({ api, esc, modal, refresh, toast, manualImportDia
                 "".concat(pdf.length) +
                 ` original PDF(s): ` +
                 "".concat(pdf.map((f) => esc(f.name)).join(", ")) +
-                `</p><label class="form-field">Report date (optional)<input type="date"` +
+                `</p>${pdfImportPreview(prepared,esc)}<label class="form-field">Set one report date for all selected PDFs (optional)<input type="date"` +
                 ` id="packReportDate"></label>`
             : "",
         ) +
@@ -185,11 +188,8 @@ export function setupImportUI({ api, esc, modal, refresh, toast, manualImportDia
                 : {}),
             });
           }
-          for (const file of pdf)
-            await api("/api/research/upload", {
-              ...(await encode(file)),
-              report_date: $("#packReportDate").value,
-            });
+          for (const [index,item] of prepared.entries())
+            await api("/api/research/upload",{...item.encoded,details:{...pdfImportDetails(target,index),...($("#packReportDate").value?{report_date:$("#packReportDate").value}:{})}});
           $("#modal").close();
           await refresh();
           toast(imported?.message || "Original research PDFs imported");

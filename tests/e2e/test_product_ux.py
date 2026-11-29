@@ -157,3 +157,71 @@ def test_command_search_and_decision_undo_are_keyboard_accessible(browser_page,a
     assert not app['store'].journal()
     assert len(app['store'].rows('journal/decisions.csv'))==1
     assert app['store'].rows('journal/voids.csv')[0]['reason']=='Undid the save'
+
+
+def test_organize_preview_moves_files_and_old_pdf_citations_still_open(browser_page,app):
+    from holdview.store import markdown_record,now
+    store=app['store'];report=store.rows('research/index.csv')[0];original=store.path(report['path']).read_bytes()
+    rows=store.rows('research/index.csv');rows[0].update(tickers='NVDA',provider='Synthetic publisher',report_type='Research report',report_date='2026-11-20');store.put_rows('research/index.csv',rows)
+    review='reviews/review-NVDA-organization.md'
+    store.write(review,markdown_record({'kind':'review','ticker':'NVDA','created':now()},'## Decision summary\n\n[Original source](<'+report['path']+'#page=2>)'))
+    page=browser_page;page.reload()
+    page.get_by_role('button',name='Organize files…',exact=True).click()
+    expect(page.get_by_role('dialog')).to_contain_text('research/NVDA/reports/')
+    page.locator('#applyFileOrganization').click()
+    expect(page.locator('#organizationStatus')).to_contain_text('Moved')
+    assert store.path(report['path']).read_bytes()==original
+    assert '/NVDA/reports/' in str(store.path(report['path']))
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    page.get_by_role('link',name='Original source',exact=True).click()
+    expect(page.locator('#pdfCanvas')).to_be_visible()
+    expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
+    expect(page.locator('#pdfTextLayer')).to_contain_text('Risks and invalidation')
+
+
+def test_pdf_arrival_previews_size_supported_identity_and_real_destination(browser_page,app,tmp_path):
+    import io
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject,NameObject
+    from holdview.demo import sample_pdf
+    writer=PdfWriter(clone_from=io.BytesIO(sample_pdf()))
+    stream=DecodedStreamObject();stream.set_data(b'BT /F1 16 Tf 40 760 Td (CFRA Stock Report) Tj 0 -24 Td (Ticker: NVDA) Tj 0 -24 Td (Report Date: 2026-11-20) Tj ET')
+    writer.pages[0][NameObject('/Contents')]=writer._add_object(stream)
+    output=io.BytesIO();writer.write(output);pdf=tmp_path/'PdfLoader_9.pdf';pdf.write_bytes(output.getvalue())
+    page=browser_page;count=len(app['store'].rows('research/index.csv'))
+    page.get_by_role('button',name='Research',exact=True).click()
+    page.get_by_role('combobox',name='Research area',exact=True).select_option('sources')
+    page.get_by_role('button',name='Upload PDFs',exact=True).click()
+    page.locator('#uploadForm [name=files]').set_input_files(pdf)
+    expect(page.locator('#pdfImportPreparation')).to_contain_text('KB')
+    expect(page.locator('#pdfImportPreparation')).to_contain_text('research/NVDA/reports/2026-11-20 - CFRA - Stock Report.pdf')
+    assert len(app['store'].rows('research/index.csv'))==count
+    page.get_by_role('button',name='Add PDFs',exact=True).click()
+    expect(page.locator('#modal')).not_to_be_visible()
+    row=next(r for r in app['store'].rows('research/index.csv') if r.get('original_name')=='PdfLoader_9.pdf')
+    assert row['path']=='research/NVDA/reports/2026-11-20 - CFRA - Stock Report.pdf'
+    assert app['store'].path(row['path']).read_bytes()==output.getvalue()
+    tree_row=page.locator('#fileTree [data-file="'+row['path']+'"]')
+    expect(tree_row.locator('.tree-file-name')).to_have_text('CFRA - Stock Report')
+    expect(tree_row.locator('.tree-file-detail')).to_have_text('2026-11-20')
+
+
+def test_panel_budget_reclamps_on_open_and_drag_release_restores_selection(browser_page):
+    page=browser_page
+    page.evaluate('localStorage.setItem("holdview-left-width","160");localStorage.setItem("holdview-right-width","760")')
+    page.reload();page.locator('#appShell:not([inert])').wait_for()
+    left=page.get_by_role('separator',name='Resize Files panel',exact=True)
+    left.focus();left.press('End')
+    expect(left).to_have_attribute('aria-valuenow','520')
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    assert page.locator('.main-area').bounding_box()['width']>=359
+    assert page.locator('.repo-sidebar').bounding_box()['width']<=321
+    box=left.bounding_box();page.mouse.move(box['x']+5,box['y']+100);page.mouse.down()
+    page.mouse.move(box['x']-20,box['y']+100,steps=4);page.mouse.up()
+    assert page.locator('body').evaluate('(e)=>e.style.userSelect')!='none'
+    right=page.get_by_role('separator',name='Resize Agents panel',exact=True)
+    right.focus();right.press('Home')
+    expect(right).to_have_attribute('aria-valuenow','300')
+    page.reload();page.locator('#appShell:not([inert])').wait_for()
+    assert page.evaluate('localStorage.getItem("holdview-right-width")')=='300'

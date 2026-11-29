@@ -18,7 +18,8 @@ def capabilities(path):
 
 def rename_file(store, path, name, expected_hash):
     target = store.path(path)
-    path = str(target.relative_to(store.root))
+    location=str(target.relative_to(store.root))
+    path=store.identities().get(location,location)
     if not name.strip() or Path(name).name != name or name in {".", ".."} or any(ord(c) < 32 or c in "/\\" for c in name):
         raise ValueError("Choose a filename without folders or control characters")
     info = capabilities(path)

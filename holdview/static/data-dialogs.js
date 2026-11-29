@@ -1,3 +1,4 @@
+import {preparePdfImports,pdfImportPreview,pdfImportDetails} from "./pdf-import-preview.js";
 export function setupDataDialogs({
   state,
   $,
@@ -163,24 +164,19 @@ export function setupDataDialogs({
         ` accept="application/pdf,.pdf" multiple required></label>` +
         `${field("Report date (optional, from document)", "report_date", "date")}` +
         `<p class="help">Stored locally without changing the original. Duplicate content is skipped.` +
-        ` Maximum 30 MB per file.</p><button class="primary-pill" type="submit">Add PDFs</button></form>`,
+        ` Maximum 30 MB per file.</p><div id="pdfImportPreparation" aria-live="polite"></div><button class="primary-pill" type="submit">Add PDFs</button></form>`,
     );
+    const uploadForm=$("#uploadForm");let preparing=Promise.resolve([]),version=0;
+    uploadForm.elements.files.onchange=()=>{
+      const current=++version,target=$("#pdfImportPreparation");target.textContent="Reading printed document labels…";
+      preparing=preparePdfImports(api,[...uploadForm.elements.files.files]);
+      preparing.then(items=>{if(current===version && target.isConnected)target.innerHTML=pdfImportPreview(items,esc);}).catch(error=>{if(current===version)target.textContent=error.message;});
+    };
     $("#uploadForm").onsubmit = (e) => {
       e.preventDefault();
       formTask(e.target, async () => {
-        const files = e.target.elements.files.files;
-        for (const file of files) {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          if (bytes.length > 30 * 1024 * 1024) throw Error("PDF exceeds 30 MB");
-          let binary = "";
-          for (let i = 0; i < bytes.length; i += 32768)
-            binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
-          await api("/api/research/upload", {
-            name: file.name,
-            data: btoa(binary),
-            report_date: e.target.elements.report_date.value,
-          });
-        }
+        const prepared=await preparing;
+        for(const [index,item] of prepared.entries())await api("/api/research/upload",{...item.encoded,details:{...pdfImportDetails(uploadForm,index),...(uploadForm.elements.report_date.value?{report_date:uploadForm.elements.report_date.value}:{})}});
         $("#modal").close();
         await refresh();
         toast("Original PDFs added");
