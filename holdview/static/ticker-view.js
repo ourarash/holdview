@@ -15,6 +15,7 @@ export function setupTickerView({
   washView,
   focusLabel,
   renderChart,
+  loadPublicClaims,
 }) {
   async function loadTickerTab() {
     const target = $("#tickerContent");
@@ -147,6 +148,7 @@ export function setupTickerView({
           .map(journalCard)
           .join("") || '<div class="card"><p>No decisions yet.</p></div>');
     else await renderChart(target);
+    if (["brief", "lots"].includes(state.tab)) await loadPublicClaims?.(target, state.ticker);
   }
 
   return { loadTickerTab };

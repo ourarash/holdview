@@ -15,7 +15,10 @@ chromium`); text and screenshot inputs work without browser capture support.
 Captures retain bounded visible text (up to 80,000 characters), page metadata,
 a viewport screenshot, source URL and capture time. A truncated-text flag is
 retained when needed. Files and screenshot hashes are checked before reuse.
-A screenshot-only quote requires your explicit transcription confirmation. Research activity on Home can reopen a saved proposal or an active claim run. Closing a progress dialog leaves later forms alone; nothing is logged without confirmation.
+A screenshot-only quote requires your explicit transcription confirmation.
+**Home → Recent runs → Research activity → View progress / View run** reopens
+a saved proposal or an active claim run. Closing a progress dialog leaves later
+forms alone; nothing is logged without confirmation.
 
 Codex or Claude proposes fields from the capture; you confirm them before a
 claim is logged. These turns disable web, shell/write tools, MCP and unrelated

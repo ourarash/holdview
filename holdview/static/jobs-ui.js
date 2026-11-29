@@ -13,12 +13,12 @@ export function setupJobsUI({
 }) {
   function jobActivity() {
     const byId = new Map(state.data.jobs.map((job) => [job.id, job]));
-    for (const review of state.data.reviews.filter((record) => record.kind === "review")) {
+    for (const review of state.data.reviews.filter((record) => ["review", "claim_extract", "claim_evaluate"].includes(record.kind))) {
       const id = review.path.match(/-(\d{8}T\d{12}Z-[a-f0-9]+)\.md$/)?.[1];
       if (id && !byId.has(id)) byId.set(id, { ...review, id, status: "completed" });
     }
     const jobs = [...byId.values()]
-      .filter((j) => ["review", "overview", "brief", "digest"].includes(j.kind))
+      .filter((j) => ["review", "overview", "brief", "digest", "claim_extract", "claim_evaluate"].includes(j.kind))
       .sort((a, b) => b.created.localeCompare(a.created))
       .slice(0, 4);
     if (!jobs.length) return "";
@@ -31,7 +31,7 @@ export function setupJobsUI({
               `<div class="triage-row"><div><strong>` +
               "".concat(esc(j.ticker || "Portfolio")) +
               ` · ` +
-              "".concat(esc(j.kind)) +
+              "".concat(esc(({claim_extract:"Read public call",claim_evaluate:"Evaluate claim"})[j.kind] || j.kind)) +
               `</strong><small>` +
               "".concat(esc(j.status)) +
               ` · ` +
@@ -66,6 +66,10 @@ export function setupJobsUI({
     showJob(job).catch(showError);
   }
   async function showJob(job) {
+    if (job.kind?.startsWith("claim_")) {
+      document.dispatchEvent(new CustomEvent("holdview-claim-job", {detail:job}));
+      return;
+    }
     const viewSeq = (state.jobViewSeq = (state.jobViewSeq || 0) + 1);
     state.job = job.id;
     state.view = "job";

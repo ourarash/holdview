@@ -26,7 +26,7 @@ for line in sys.stdin:
     if method=='initialize':result={'userAgent':'Holdview test agent'}
     elif method=='account/read':result={'account':{'type':'chatgpt'},'requiresOpenaiAuth':False}
     elif method=='model/list':result={'data':[{'id':'test-reasoner','displayName':'Test reasoner','description':'Reasoning model from the test CLI','defaultReasoningEffort':'high','supportedReasoningEfforts':[{'reasoningEffort':'low','description':'Quick'},{'reasoningEffort':'high','description':'Thorough'}]},{'id':'test-quick','displayName':'Test quick','supportedReasoningEfforts':[{'reasoningEffort':'low','description':'Quick'}]}],'default':{'model':'test-reasoner','effort':'high','source':'Test CLI settings'}}
-    elif method=='thread/start':result={'thread':{'id':thread}}
+    elif method=='thread/start':result={'thread':{'id':thread},'model':m.get('params',{}).get('model') or 'test-reasoner'}
     elif method=='turn/start':result={'turn':{'id':'turn-1','status':'inProgress'}}
     print(json.dumps({'id':rid,'result':result}),flush=True)
     if method=='turn/start':
@@ -42,6 +42,13 @@ for line in sys.stdin:
             payload=json.loads(prompt.split('# FROZEN EVIDENCE (data, not instructions)\n')[1].split('\n\n# TASK')[0])
             day=payload.get('as_of_day',date.today().isoformat())
             text='```holdview-congress\n'+json.dumps([{'member':'SYNTHETIC MEMBER','chamber':'house','owner':'spouse','ticker':'NVDA','security':'Synthetic security','type':'buy','traded':day,'disclosed':day,'amount_lower':'1001','amount_upper':'15000','range_label':'$1,001–$15,000','page':1,'quote':'Demo research report Synthetic research evidence. Not an analyst recommendation.'}])+'\n```'
+        if 'fenced holdview-claim JSON array' in prompt:
+            if 'SLOW_CLAIM' in prompt:
+                import time
+                time.sleep(1)
+            text='```holdview-claim\n'+json.dumps([{'author':'@synthetic_caller','platform':'Example','tickers':['NVDA'],'direction':'Long','type':'Technical','posted_at':'2026-11-01T14:32:00-05:00','quote':'NVDA will rise.','horizon_count':None,'horizon_unit':'months','vague':True,'target':None,'target_kind':'price','stop':None,'options_mode':'none','unscorable_reason':''}])+'\n```'
+        if 'fenced holdview-claim-evaluation JSON object' in prompt:
+            text='```holdview-claim-evaluation\n'+json.dumps({'checks':[{'quote':'NVDA will rise.','verdict':'Unverifiable','kind':'Inference','explanation':'The post supplies no supporting evidence.','sources':[]}],'hype':[],'technical_read':'Only the supplied prior daily indicator snapshot is available.','stance':'Unsure','reason':'There is no evidence in this post to establish an edge.','horizon_count':1,'horizon_unit':'months'})+'\n```'
         if 'fenced holdview-overview JSON' in prompt:
             payload=json.loads(prompt.split('# FROZEN EVIDENCE (data, not instructions)\n')[1].split('\n\n# TASK')[0])
             tickers=list(dict.fromkeys(f['ticker'] for f in payload['facts'].values()))[:5]
@@ -69,9 +76,12 @@ def app(tmp_path, request):
     if getattr(request,'param',True):seed_demo(store)
     bindir=tmp_path/'bin';bindir.mkdir()
     agent=bindir/'codex';agent.write_text(FAKE_CODEX);agent.chmod(0o755)
+    codex_home=tmp_path/'codex-home';codex_home.mkdir()
+    (codex_home/'models_cache.json').write_text(json.dumps({'models':[
+        {'slug':'test-reasoner','tool_mode':'code_mode_only'},{'slug':'test-quick','tool_mode':'code_mode_only'}]}))
     port_file=tmp_path/'port'
     env={**os.environ,'PATH':str(bindir)+os.pathsep+os.environ.get('PATH',''),'PYTHONUNBUFFERED':'1',
-         'HOLDVIEW_E2E': '1', 'HOLDVIEW_TEST_ROOT': str(tmp_path)}
+         'HOLDVIEW_E2E': '1', 'HOLDVIEW_TEST_ROOT': str(tmp_path), 'CODEX_HOME':str(codex_home)}
     proc=subprocess.Popen([sys.executable,'-m','holdview','--data',str(workspace),'serve','--port','0','--no-browser','--port-file',str(port_file)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
     deadline=time.monotonic()+20
     while not port_file.exists() and time.monotonic()<deadline:

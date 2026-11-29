@@ -12,6 +12,7 @@ export function researchLibrary({ state, esc, button }) {
     ["digests", "Digests"],
     ["investigations", "Investigations"],
     ["following", "Following"],
+    ["claims", "Claim tracker"],
   ];
   const info = (path) => state.data.files.find((f) => f.path === path);
   const nav =
@@ -34,6 +35,7 @@ export function researchLibrary({ state, esc, button }) {
     );
   }
   if (mode === "following") return nav + followingPage({ state, esc });
+  if (mode === "claims") return nav + '<div id="claimTracker"></div>';
   if (mode === "reviews") {
     const rows = state.data.reviews
       .filter((r) => r.kind === "review")

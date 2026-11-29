@@ -368,6 +368,11 @@ export function setupAgentUI(host) {
     const conversation = chats[agent],
       question = $("#chatInput").value.trim();
     if (!question || conversation.busy) return;
+    if (/^\/claim(?:\s|$)/i.test(question)) {
+      $("#chatInput").value = "";
+      document.dispatchEvent(new CustomEvent("holdview-add-claim", {detail: question.replace(/^\/claim\s*/i, "")}));
+      return;
+    }
     hidePopovers();
     const history = [...conversation.history];
     conversation.history.push({ role: "user", text: question });

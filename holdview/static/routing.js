@@ -16,6 +16,11 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
     const route = Object.fromEntries(new URLSearchParams(hash.slice(1)));
     restoring = true;
     try {
+      if (route.view === "research" && route.tab === "claims") {
+        state.claimTab = ["claims", "people", "leaderboard", "person", "detail"].includes(route.claimView) ? route.claimView : "claims";
+        state.claimId = route.claim || "";
+        state.claimPerson = route.person || "";
+      }
       document.querySelector("#modal")?.close();
       if (route.view === "file" && route.path) await openFile(route.path);
       else if (route.view === "job" && route.id) await openJob(route.id);
@@ -37,7 +42,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
           ["home", "portfolio", "research", "journal"].includes(route.view) ? route.view : "home",
           "",
           route.view === "research"
-            ? ["sources", "reviews", "briefs", "digests", "investigations", "following"].includes(route.tab)
+            ? ["sources", "reviews", "briefs", "digests", "investigations", "following", "claims"].includes(route.tab)
               ? route.tab
               : "sources"
             : route.view === "journal"

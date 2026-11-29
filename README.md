@@ -109,6 +109,14 @@ ticker to your watchlist or review queue, or start a brief. Funds support report
 top-ten overlap; followed entities have disclosure-date outcomes against SPY.
 See [sources, confirmation and coverage](docs/disclosed-activity.md).
 
+**Research → Claim tracker** keeps public stock calls and tests their outcomes.
+Use **+ Claim** or `/claim <url>` in the agent dock, then check the proposed fields
+before logging. Text and screenshot inputs support posts from your signed-in
+Chrome. Codex/Claude can evaluate the captured claim against your facts and saved
+reports. **People** shows completed independent calls, open interim marks and
+unscorable calls separately; **Leaderboard** keeps small samples out of rankings.
+See [capture, scoring and source limits](docs/claims.md).
+
 1. Open **Home → Get fresh data** to check Downloads for Merrill holdings,
    tax lots, activity and realized gain/loss exports. Preview the pack, then
    confirm the import. Originals stay unchanged in Downloads; safe copies and

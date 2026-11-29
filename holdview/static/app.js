@@ -1,5 +1,6 @@
 import { setupSignalUI } from "./signal-ui.js";
 import { setupFollowingUI } from "./following-ui.js";
+import { setupClaimsUI } from "./claims-ui.js";
 import { setupActionUI } from "./action-ui.js";
 import { setupTickerView } from "./ticker-view.js";
 import { setupJobsUI } from "./jobs-ui.js";
@@ -236,6 +237,7 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
       "digests",
       "investigations",
       "following",
+      "claims",
     ].includes(tab)
       ? tab
       : state.researchMode || "sources";
@@ -247,7 +249,9 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
   state.ticker = view === "ticker" ? ticker : "";
   state.tab = tab;
   state.reviewPath = reviewPath;
-  router.write({ view, ticker, tab, review: reviewPath || undefined });
+  router.write({ view, ticker, tab, review: reviewPath || undefined,
+    ...(view === "research" && tab === "claims"
+      ? { claimView: state.claimTab || "claims", claim: state.claimId, person: state.claimPerson } : {}) });
   $$("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   $("#appShell").classList.remove("sidebar-open");
   renderView();
@@ -273,6 +277,7 @@ function renderView() {
       portfolioView();
   else if (state.view === "research") {
     content.innerHTML = researchView();
+    if (state.researchMode === "claims") claimUI.mount().catch(showError);
   } else if (state.view === "journal") {
     content.innerHTML = journalView();
     const target = $("#scorecardPanel");
@@ -1070,6 +1075,7 @@ const setupTickerViewInstance = setupTickerView({
   washView,
   focusLabel: () => reading.focusLabel(),
   renderChart: (target) => charts.render(target),
+  loadPublicClaims: (target, ticker) => claimUI.strip(target, ticker),
 });
 const signalUI = setupSignalUI({
   state,
@@ -1139,6 +1145,7 @@ const charts = setupCharts({
   renderContexts,
   modal,
 });
+const claimUI = setupClaimsUI({state, api, esc, modal, navigate, pollJob, showError, toast, mountModelPicker});
 setupFollowingUI({
   state,
   api,
