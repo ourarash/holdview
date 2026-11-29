@@ -683,8 +683,14 @@ def test_candle_intervals_keep_intraday_timestamps_daily_baselines_and_overlays(
     assert len(app['api']('/api/prices?ticker=NVDA&source=yahoo&interval=1h')['rows'])==4
     assert app['store'].path('prices/NVDA.csv').read_bytes()==baseline
     expect(page.locator('#chartMount')).to_have_attribute('data-calculations-ready','true')
+    # Exercise a chosen viewport, after Lightweight Charts has applied it.
+    # Its initial fit-to-data range is committed on the next animation frame.
+    page.evaluate('chartUnderTest.timeScale().setVisibleLogicalRange({from:-2,to:5})')
+    page.wait_for_function('''() => {
+        const range=chartUnderTest.timeScale().getVisibleLogicalRange();
+        return range && Math.abs(range.from+2)<0.001 && Math.abs(range.to-5)<0.001;
+    }''')
     before=page.evaluate('chartUnderTest.timeScale().getVisibleLogicalRange()')
-    assert before and before['from']<=0.01 and before['to']>=2.99, before
     page.set_viewport_size({'width':960,'height':1000})
     page.wait_for_function('chartUnderTest.options().width === document.querySelector("#chartMount").clientWidth')
     assert page.evaluate('chartUnderTest.timeScale().getVisibleLogicalRange()')==pytest.approx(before)
