@@ -1,3 +1,4 @@
+import { sizeText } from "./ui-format.js";
 import { renderChatModelOptions } from "./proseview-model-picker.js";
 
 // Proseview's dock, composer, model controls and Group surfaces, wired to
@@ -67,11 +68,30 @@ export function setupAgentUI(host) {
   function renderChat() {
     const conversation = chats[active];
     if (!conversation) return;
+    state.discussionOrigin=conversation.origin;
+    queueMicrotask(renderContexts);
     $("#chatLog").innerHTML =
-      conversation.messages.map((m) => messageCard(m)).join("") ||
+      (conversation.origin ? `<aside class="chat-pinned"><strong>${esc(conversation.origin.path ? "Continuing saved research" : "Article discussion")}</strong><p>${esc(conversation.origin.label || conversation.origin.path || "Saved original post")} · Original facts stay pinned. Added files are supplied separately.</p></aside>` : "") + conversation.messages.map((m) => messageCard(m)).join("") ||
       `<div class="discuss-empty"><strong>What would you like to explore?</strong><span>Ask ` +
         `${names[active]}` +
         ` about your portfolio, a holding, or the research you’re reading.</span></div>`;
+    if(conversation.lastPath && !conversation.busy) {
+      const actions=document.createElement("div");actions.className="chat-save-actions button-row";
+      actions.innerHTML=(conversation.ticker?'<button class="pill-btn" data-save-chat="review">Save updated review</button><button class="pill-btn" data-save-chat="brief">Apply answer to brief</button>':'')+(conversation.origin?.claim_id?'<button class="pill-btn" data-record-chat>Record new stance</button>':'')+'<span class="help">Discussion is saved automatically. These actions create a separate research record.</span>';
+      actions.onclick=async(e)=>{
+        const control=e.target.closest('[data-save-chat],[data-record-chat]');if(!control)return;
+        if(control.hasAttribute('data-record-chat'))return document.dispatchEvent(new CustomEvent('holdview-record-stance',{detail:{id:conversation.origin.claim_id,path:conversation.lastPath}}));
+        control.disabled=true;
+        try { const answer=await api('/api/file?path='+encodeURIComponent(conversation.lastPath));
+          const brief=state.data.files.find(f=>f.path===`briefs/${conversation.ticker}.md`);
+          const expected=brief?(await api('/api/file?path='+encodeURIComponent(brief.path))).hash:null;
+          const result=await api('/api/discussion/save',{path:conversation.lastPath,hash:answer.hash,ticker:conversation.ticker,kind:control.dataset.saveChat,expected_hash:expected});
+          await refresh(false);toast(control.dataset.saveChat==='brief'?'Brief updated · open Brief to compare or Undo':'New review saved; the earlier review is unchanged');
+          host.openFile?.(result.path);
+        }catch(error){toast(error.message);}finally{control.disabled=false;}
+      };
+      $("#chatLog").append(actions);
+    }
     $("#sendChat").disabled = conversation.busy;
     $("#chatLog").setAttribute("aria-busy", String(conversation.busy));
     $("#agentStatus").textContent = conversation.busy ? "Working" : "Ready";
@@ -81,7 +101,7 @@ export function setupAgentUI(host) {
     updateContextLabel();
   }
   function updateContextLabel() {
-    $("#discussSees").textContent = state.ticker ? "Holding context" : "Portfolio";
+    $("#discussSees").textContent = current().origin ? "Saved facts + added sources" : state.ticker ? "Holding context" : "Portfolio";
     $("#discussSees").title =
       "Prompt context: policy, snapshot" +
       (state.ticker ? ", " + state.ticker : "") +
@@ -90,10 +110,11 @@ export function setupAgentUI(host) {
   function switchTab(agent) {
     if (![...Object.keys(names), "group"].includes(agent)) return;
     if (active === "group") group.draft = $("#groupInput").value;
-    else chats[active].draft = $("#chatInput").value;
+    else {chats[active].draft = $("#chatInput").value;chats[active].attachments=state.attachments;}
     hidePopovers();
     active = agent;
     state.agent = agent;
+    if(agent!=="group"){state.attachments=chats[agent].attachments || [];state.discussionOrigin=chats[agent].origin;queueMicrotask(renderContexts);}
     $$("[role=tab][data-agent]").forEach((b) => {
       const on = b.dataset.agent === agent;
       b.classList.toggle("active", on);
@@ -394,7 +415,8 @@ export function setupAgentUI(host) {
         model: conversation.model,
         effort: conversation.effort,
         web: true,
-        ticker: state.view === "ticker" ? state.ticker : "",
+        ticker: conversation.ticker || (state.view === "ticker" ? state.ticker : ""),
+        discussion_origin: conversation.origin,
         chart: state.view === "ticker" && state.tab === "chart" ? state.chartContext : null,
         question,
         attachments: state.attachments.map((a) => ({ ...a })),
@@ -410,12 +432,14 @@ export function setupAgentUI(host) {
           $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
         }
       });
-      if (result.status === "completed")
+      if (result.status === "completed") {
+        conversation.lastPath=result.path;
         conversation.history.push({
           role: "assistant",
           agent,
           text: result.text,
         });
+      }
       await refresh(false);
     } catch (error) {
       reply.text = error.message;
@@ -622,7 +646,7 @@ export function setupAgentUI(host) {
         const restored = {
           ...fresh(r.model, r.effort),
           id: r.id,
-          title: r.title,
+          title: r.title, origin:r.discussion_origin, ticker:r.ticker, lastPath:r.path, attachments:r.attachments || [],
           history: r.messages.map((m) => ({ ...m })),
           messages: r.messages.map((m) => ({ ...m, status: "completed" })),
         };
@@ -651,7 +675,7 @@ export function setupAgentUI(host) {
           (f) =>
             ["md", "txt", "pdf", "csv"].includes(f.type) &&
             !f.path.includes("evidence-") &&
-            f.path.toLowerCase().includes(q),
+            (f.path+" "+(f.title || "")).toLowerCase().includes(q),
         )
         .slice(0, 60)
         .map(
@@ -661,7 +685,7 @@ export function setupAgentUI(host) {
             `" role="option"><span class="discuss-context-option-icon">` +
             `${f.type === "pdf" ? "▣" : "▤"}` +
             `</span><span class="discuss-context-option-path">` +
-            `${esc(f.path)}` +
+            `${esc(f.title || f.name)}<small>${esc(f.date || "Date not recorded")} · ${sizeText(f.size)}</small>` +
             `</span></button>`,
         )
         .join("") || '<p class="discuss-context-empty">No matching files</p>';
@@ -851,6 +875,14 @@ export function setupAgentUI(host) {
   switchTab("codex");
   return {
     openGroup,
+    async discuss({origin,agent="codex",model="",effort="",ticker="",question=""}) {
+      if(chats[agent]?.busy){toast("Finish or stop this agent’s current reply first");return;}
+      switchTab(agent);chats[agent]={...fresh(model,effort),origin,ticker};
+      state.attachments=[];chats[agent].attachments=state.attachments;
+      $("#appShell").classList.remove("dock-closed");renderContexts();renderChat();
+      $("#chatInput").value=question || "Explain this saved research in plain English. What matters most, what could change the view, and what evidence is missing?";
+      await submitChat({preventDefault(){}});
+    },
     debate(question) {
       if (group.busy) {
         toast("Finish the current Group turn first");
@@ -884,7 +916,7 @@ export function setupAgentUI(host) {
             chats[a] = {
               ...fresh(record.model, record.effort),
               id: record.id,
-              title: record.title,
+              title: record.title,origin:record.discussion_origin,ticker:record.ticker,lastPath:record.path,attachments:record.attachments || [],
               history: record.messages,
               messages: record.messages.map((m) => ({
                 ...m,

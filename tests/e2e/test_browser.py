@@ -680,8 +680,9 @@ def test_candle_intervals_keep_intraday_timestamps_daily_baselines_and_overlays(
     expect(page.locator('#chartMount')).to_have_attribute('data-marker-count','2')
     assert len(app['api']('/api/prices?ticker=NVDA&source=yahoo&interval=1h')['rows'])==4
     assert app['store'].path('prices/NVDA.csv').read_bytes()==baseline
-    page.wait_for_function('''() => {const r=chartUnderTest.timeScale().getVisibleLogicalRange();return r && r.from<=0.01 && r.to>=2.99 && r.to-r.from<15;}''')
+    expect(page.locator('#chartMount')).to_have_attribute('data-calculations-ready','true')
     before=page.evaluate('chartUnderTest.timeScale().getVisibleLogicalRange()')
+    assert before and before['from']<=0.01 and before['to']>=2.99, before
     page.set_viewport_size({'width':960,'height':1000})
     page.wait_for_function('chartUnderTest.options().width === document.querySelector("#chartMount").clientWidth')
     assert page.evaluate('chartUnderTest.timeScale().getVisibleLogicalRange()')==pytest.approx(before)

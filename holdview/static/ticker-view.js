@@ -59,6 +59,7 @@ export function setupTickerView({
           `<div class="button-row">` +
           `${button(focusLabel(), "focus")}` +
           `${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}` +
+          `${button("Continue in chat →","chat-artifact",`data-path="${esc(f.path)}"`)}` +
           `${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}` +
           `</div><div class="markdown reading-sheet">` +
           `${markdown(data.content)}` +

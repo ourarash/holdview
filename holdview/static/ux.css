@@ -26,3 +26,5 @@
 .selectable-text {user-select:text;overflow-wrap:anywhere;}
 @media(min-width:701px){.repo-sidebar {position:relative;}}
 @media(max-width:700px){#workspaceOpening{left:16px;right:16px;top:100px;}.ui-facts {grid-template-columns:minmax(90px,.8fr) minmax(0,1fr);gap:8px 12px;}.sidebar-resize-handle {display:none;}}
+
+.chat-pinned{padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-note);font-size:12px}.chat-pinned p{color:var(--text-muted);font-size:11px;margin:6px 0 0}.chat-save-actions{padding:12px;flex-wrap:wrap}.chat-save-actions .help{font-size:11px}.chat-message-card .markdown{user-select:text}

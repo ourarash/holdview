@@ -53,6 +53,7 @@ export function setupSessionUI({
       `</h2><p class="card-subtitle">One agent turn over your holdings, lots, realized history and` +
       ` policy. Choose a few for full reviews.</p></div><div class="button-row">` +
       `${button(overview ? "Update overview" : "Run portfolio overview", "overview", "", true)}` +
+      `${overview ? button("Continue in chat →","chat-artifact",`data-path="${esc(overview.path)}"`) : ""}` +
       `${button("Setup", "setup")}` +
       `</div></div>` +
       `${

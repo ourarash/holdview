@@ -25,7 +25,7 @@ export function setupClaimsUI({
   showError,
   toast,
   mountModelPicker,
-  compose,
+  compose, discuss,
 }) {
   const $ = (s) => document.querySelector(s);
   let sequence = 0,
@@ -50,10 +50,10 @@ export function setupClaimsUI({
     return loading;
   }
   let resizeTimer;
-  const selectedAgent = () => ["codex", "claude"].includes(state.claimAgent) ? state.claimAgent : "codex";
-  const agentChoices = () => `<fieldset class="claim-agent-choices"><legend>Review with</legend>${["codex", "claude", "agy"].map((name) =>
-    `<label><input type="radio" name="agent" value="${name}" ${name === selectedAgent() ? "checked" : ""} ${name === "agy" ? 'disabled aria-label="Agy — unavailable for public claims"' : ""}><span>${name[0].toUpperCase() + name.slice(1)}</span></label>`).join("")}
-    <button type="button" class="claim-info" data-agy-help aria-label="Why is Agy unavailable?" aria-expanded="false">i</button></fieldset>
+  const selectedAgent = (chat=false) => (chat?["codex","claude","agy"]:["codex","claude"]).includes(state.claimAgent) ? state.claimAgent : "codex";
+  const agentChoices = (chat=false) => `<fieldset class="claim-agent-choices"><legend>Review with</legend>${["codex", "claude", "agy"].map((name) =>
+    `<label><input type="radio" name="agent" value="${name}" ${name === selectedAgent(chat) ? "checked" : ""} ${name === "agy" && !chat ? 'disabled aria-label="Agy — unavailable for public claims"' : ""}><span>${name[0].toUpperCase() + name.slice(1)}</span></label>`).join("")}
+    <button type="button" class="claim-info" data-agy-help ${chat?'hidden':''} aria-label="Why is Agy unavailable?" aria-expanded="false">i</button></fieldset>
     <p class="help claim-agy-note" data-agy-note hidden>Agy works in chat and reviews. For captured posts, Holdview currently supports Codex and Claude because they can read the evidence with all tools switched off. Our Agy connection cannot provide that mode yet.</p>`;
   function bindAgent(form, picker) {
     form.querySelectorAll('[name="agent"]').forEach((input) => input.onchange = () => {
@@ -79,6 +79,7 @@ export function setupClaimsUI({
         );
     }, 120);
   });
+  document.addEventListener("holdview-record-stance",(e)=>evaluateDialog(e.detail.id,{chatPath:e.detail.path || ""}));
   document.addEventListener("holdview-add-claim", (e) =>
     addDialog(e.detail || ""),
   );
@@ -223,19 +224,19 @@ export function setupClaimsUI({
     const form = modal(
       "Evaluate a stock claim",
       `<form id="claimAdd" class="claim-form">
-      <p>Share the article or post. You’ll check the author’s claim, then the AI will research outside sources and evaluate it.</p>
+      <p>Share an article or post to discuss it with AI. It can research outside sources and explain the important claims. Tracking a price prediction is optional.</p>
       <label class="form-field">Post link (optional)<input name="url" type="url" value="${esc(prefill)}" placeholder="https://…"></label>
       <label class="form-field">Or paste the post<textarea name="text" rows="4" placeholder="Paste the original words, including author and time when available"></textarea></label>
       <label class="form-field">Screenshot (optional)<input name="image" type="file" accept="image/png,image/jpeg"></label>
       <p class="help">Links must be publicly readable. If the page needs a login, paste its text or a screenshot instead.</p>
-      <details><summary>Choose AI agent and model</summary>${agentChoices()}<div id="claimExtractModel"></div></details>
-      <p role="status" class="help"></p><div class="button-row"><button class="primary-pill" name="extract">Continue to evaluation</button>
+      <details><summary>Choose AI agent and model</summary>${agentChoices(true)}<div id="claimExtractModel"></div></details>
+      <p role="status" class="help"></p><div class="button-row"><button class="primary-pill" name="chat">Evaluate in chat</button><button class="pill-btn" name="extract">Save tracked prediction</button>
       <button class="pill-btn" type="submit" name="manual">Enter the details myself</button></div></form>`,
     ).querySelector("form");
     const picker = mountModelPicker($("#claimExtractModel"), {
       api,
-      agent: selectedAgent(),
-      label: "claim extraction",
+      agent: selectedAgent(true),
+      label: "article discussion",
     });
     bindAgent(form, picker);
     form.onsubmit = async (e) => {
@@ -277,6 +278,10 @@ export function setupClaimsUI({
         if (!form.isConnected || !$("#modal").open) return;
         if (e.submitter?.name === "manual")
           return confirmDialog(cap, {}, null, person);
+        if(e.submitter?.name==="chat") {
+          $("#modal").close();
+          return await discuss({origin:{capture_id:cap.id,label:cap.url || "Pasted original post"},agent:form.elements.agent.value,...picker.get(),question:"Evaluate this saved article. Give me a clear assessment of its important claims and investment argument. Research relevant independent original sources, cite what you actually read, and say if retrieval fails. Separate what was known at publication from later events. Explain uncertainty specifically; do not turn this into a tracking form."});
+        }
         show("Agent is reading the saved post…");
         const job = await api("/api/jobs", {
           kind: "claim_extract",
@@ -300,7 +305,7 @@ export function setupClaimsUI({
       }
     };
   }
-  function evaluateDialog(id, { autoStart = false } = {}) {
+  function evaluateDialog(id, { autoStart = false, chatPath="" } = {}) {
     const reports = state.data.research || [];
     const matching = reports.filter((r) => (r.tickers || "").split(",").includes(detail?.ticker));
     const reportRow = (r) => {
@@ -370,7 +375,7 @@ export function setupClaimsUI({
           attachments: [...form.querySelectorAll("input[name=report]:checked")].map((el) => {
             const r = reports.find((r) => r.path === el.value);
             return { path: r.path, hash: r.hash };
-          }),
+          }).concat(chatPath?[{path:chatPath}]:[]),
           ...(form.elements.group.checked ? { participants: [agent, agent === "codex" ? "claude" : "codex"] } : {}),
         });
         remember(job); progress.update(job);
@@ -450,7 +455,7 @@ export function setupClaimsUI({
   });
   document.addEventListener("click", (e) => {
     const el = e.target.closest(
-      "[data-check-filter],[data-claim-passage],[data-claim-research],[data-claim-evaluate-add-sources],[data-claim-tab],[data-claim-add],[data-claim-detail],[data-claim-person],[data-claim-evaluate]," +
+      "[data-claim-chat],[data-check-filter],[data-claim-passage],[data-claim-research],[data-claim-evaluate-add-sources],[data-claim-tab],[data-claim-add],[data-claim-detail],[data-claim-person],[data-claim-evaluate]," +
         "[data-claim-watch],[data-claim-brief],[data-claim-info],[data-claim-screenshot],[data-claim-refresh],[data-claim-correct]",
     );
     if (!el) return;
@@ -465,6 +470,11 @@ export function setupClaimsUI({
         const [ei, ci] = el.dataset.claimPassage.split(":").map(Number);
         modal("Quoted source passage", savedPassage(detail, detail.evaluations[ei].checks[ci], esc));
         return;
+      }
+      if(el.hasAttribute("data-claim-chat")) {
+        const row=detail?.root_id===el.dataset.claimChat?detail:await api("/api/claims/detail?id="+encodeURIComponent(el.dataset.claimChat));
+        const latest=[...row.evaluations].sort((a,b)=>b.created.localeCompare(a.created))[0];
+        return discuss({origin:{capture_id:row.capture_id,claim_id:row.root_id,label:row.author+" · "+row.ticker,...(latest?{evaluation_path:latest.facts_path}:{})},agent:latest?.agent || selectedAgent(),model:latest?.model || "",ticker:row.ticker,question:"Discuss this saved claim and its latest assessment. Research independent sources if needed. What does the evidence support, and what has changed?"});
       }
       if (el.hasAttribute("data-claim-evaluate-add-sources")) {
         evaluateDialog(detail.root_id);

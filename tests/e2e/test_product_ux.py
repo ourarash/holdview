@@ -69,3 +69,71 @@ def test_home_leads_with_account_diagrams_and_ticker_requests_are_secondary(brow
     expect(page.get_by_role('region',name='Asset mix',exact=True)).to_be_visible()
     assert page.locator('body').evaluate('(e)=>e.scrollWidth<=innerWidth+1')
     page.screenshot(path='/tmp/holdview-home-phone.png')
+
+
+def test_article_discussion_needs_no_tracked_claim_and_continues_after_reload(browser_page,app):
+    from holdview.claims.store import records
+    page=browser_page;submitted=[]
+    page.on('request',lambda r:submitted.append(r.post_data_json) if r.method=='POST' and r.url.endswith('/api/jobs') else None)
+    page.get_by_role('button',name='Research',exact=True).click()
+    page.get_by_role('button',name='Claim tracker',exact=True).click()
+    page.locator('[data-claim-add]').first.click()
+    page.locator('#claimAdd textarea[name=text]').fill('NVDA will rise. A pasted article to evaluate in conversation.')
+    page.locator('#claimAdd details > summary').click()
+    expect(page.get_by_role('radio',name='Agy',exact=True)).to_be_enabled()
+    page.get_by_role('button',name='Evaluate in chat',exact=True).click()
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
+    assert not records(app['store'],'claims')
+    assert submitted[-1]['kind']=='chat' and submitted[-1]['discussion_origin']['capture_id']
+    conversation=submitted[-1]['conversation_id']
+    page.locator('#chatInput').fill('Which evidence matters most?')
+    page.get_by_role('button',name='Send',exact=True).click()
+    expect(page.locator('#agentStatus')).to_have_text('Ready',timeout=15000)
+    assert submitted[-1]['conversation_id']==conversation
+    page.reload()
+    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    expect(page.locator('#chatLog')).to_contain_text('Which evidence matters most?')
+    expect(page.locator('.chat-pinned')).to_contain_text('Original facts stay pinned')
+
+
+def test_continue_review_keeps_frozen_context_and_saves_a_new_dated_review(browser_page,app):
+    import json
+    from holdview.store import markdown_record,digest
+    store=app['store'];path='reviews/review-NVDA-discussion.md'
+    pack={'as_of':'2026-10-01','policy_status':{'policy_known':True},'signals':[],'portfolio':{'total':'123.45'}}
+    store.write('reviews/evidence-discussion.md',markdown_record({},'# Frozen fact pack\n\n```json\n'+json.dumps(pack)+'\n```'))
+    original=markdown_record({'kind':'review','ticker':'NVDA','created':'2026-10-01','evidence':'reviews/evidence-discussion.md','agents':[{'role':'synthesis','agent':'codex','model':'test-quick'}]},'## Decision summary\n\nAn earlier view.')
+    store.write(path,original)
+    page=browser_page;submitted=[]
+    page.on('request',lambda r:submitted.append(r.post_data_json) if r.method=='POST' and r.url.endswith('/api/jobs') else None)
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review');page.reload()
+    page.get_by_role('button',name='Continue in chat →',exact=True).click()
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
+    expect(page.locator('#agentStatus')).to_have_text('Ready')
+    assert submitted[-1]['model']=='test-quick'
+    assert submitted[-1]['discussion_origin']['hash']==digest(original)
+    page.get_by_role('button',name='Save updated review',exact=True).click()
+    page.wait_for_function('document.querySelector("#toast")?.textContent.includes("New review saved")')
+    assert store.path(path).read_text()==original
+    saved=next(r for r in store.records('reviews') if r.get('from_discussion'))
+    frozen=store.path(saved['evidence']).read_text()
+    assert '123.45' in frozen and '2026-10-01' in frozen
+    assert saved['created']>'2026-10-01'
+
+
+def test_late_daily_calculations_cannot_replace_a_requested_weekly_chart(browser_page):
+    page=browser_page;read=[];settings=[]
+    page.route('**/api/signals/read',lambda route:read.append(route))
+    page.route('**/api/signals/settings?**',lambda route:settings.append(route))
+    page.get_by_role('button',name='Portfolio',exact=True).click()
+    page.get_by_role('button',name='Open trend chart for NVDA',exact=True).click()
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.locator('#chartMount').evaluate('(el)=>el.dataset.originalDaily="yes"')
+    page.get_by_label('Candle interval',exact=True).select_option('1wk')
+    with page.expect_response(lambda response:response.url.endswith('/api/signals/read')):
+        for route in read:route.continue_()
+    expect(page.locator('#chartMount')).to_have_attribute('data-original-daily','yes')
+    for route in settings:route.continue_()
+    page.unroute('**/api/signals/read');page.unroute('**/api/signals/settings?**')
+    expect(page.locator('.chart-card .card-subtitle')).to_contain_text('Weekly')
+    expect(page.locator('#chartMount canvas').first).to_be_visible()

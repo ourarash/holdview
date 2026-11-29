@@ -535,6 +535,7 @@ async function openFile(path) {
       `${esc(state.data.files.find((f) => f.path === path)?.title || path)}` +
       `</h2>` +
       `${button(reading.focusLabel(), "focus")}` +
+      `${path.endsWith(".md") && /^(reviews|digests|investigations)\//.test(path) ? button("Continue in chat →","chat-artifact",`data-path="${esc(path)}"`) : ""}` +
       `${data.editable ? button("Edit", "edit", `data-path="${esc(path)}"`) : ""}` +
       `</div>` +
       `${
@@ -578,17 +579,10 @@ function attach(a) {
 function renderContexts() {
   if (!state.data) return;
   $("#agentContexts").innerHTML =
-    `<span class="ctx-chip on" title="Investment policy is always included">Policy</span><span` +
-    ` class="ctx-chip on" title="Current imported holdings are included">Snapshot</span>` +
-    `${state.ticker ? `<span class="ctx-chip on">${esc(state.ticker)}</span>` : ""}` +
-    "".concat(
-      state.view === "ticker" && state.tab === "chart" && state.chartContext
-        ? `<span class="ctx-chip on" title="Visible candles, indicator values and settings are supplied` +
-            ` with your question">Chart · ` +
-            "".concat(esc(state.chartContext.interval)) +
-            `</span>`
-        : "",
-    ) +
+    (state.discussionOrigin ? `<span class="ctx-chip on">${esc(state.discussionOrigin.label || "Saved research")} · original facts</span>` :
+    `<span class="ctx-chip on">Policy</span><span class="ctx-chip on">Snapshot</span>`+
+    (state.ticker?`<span class="ctx-chip on">${esc(state.ticker)}</span>`:"")+
+    (state.view==="ticker" && state.tab==="chart" && state.chartContext?`<span class="ctx-chip on">Chart · ${esc(state.chartContext.interval)}</span>`:"")) +
     "".concat(
       state.attachments
         .map(
@@ -734,6 +728,13 @@ document.addEventListener("click", async (e) => {
     const a = t.dataset.action,
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
+    if(a==="chat-artifact") {
+      $("#modal").close();
+      const path=t.dataset.path, record=state.data.reviews.find(r=>r.path===path);
+      const file=await api("/api/file?path="+encodeURIComponent(path));
+      const call=(record?.agents || []).find(c=>c.role===t.dataset.role) || record?.agents?.at(-1);
+      return agentUI.discuss({origin:{path,hash:file.hash,label:state.data.files.find(f=>f.path===path)?.title || path},agent:call?.agent || state.data.portfolio.settings.default_agent || "codex",model:call?.model || "",ticker:record?.ticker || state.ticker,question:t.dataset.role?`Explain the ${t.dataset.role} view and its evidence. What are the important uncertainties?`:"Explain this saved research clearly. Lead with what matters for the decision and the evidence behind it. Keep its original dates and distinguish any new research."});
+    }
     if (await sessionUI.action(a, symbol)) return;
     if (await inboxUI.action(a, t)) return;
     if (
@@ -1147,7 +1148,7 @@ const charts = setupCharts({
   renderContexts,
   modal,
 });
-const claimUI = setupClaimsUI({state, api, esc, modal, navigate, pollJob, showError, toast, mountModelPicker, compose: (text) => agentUI.compose(text)});
+const claimUI = setupClaimsUI({state, api, esc, modal, navigate, pollJob, showError, toast, mountModelPicker, compose: (text) => agentUI.compose(text), discuss:(params)=>agentUI.discuss(params)});
 setupFollowingUI({
   state,
   api,
@@ -1214,7 +1215,7 @@ const agentUI = setupAgentUI({
   toast,
   refresh,
   pollJob,
-  renderContexts,
+  renderContexts, openFile,
 });
 const workflows = setupWorkflowUI({
   state,

@@ -97,6 +97,8 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     const current = () =>
       state.view === "ticker" &&
       state.ticker === ticker &&
+      (state.chartInterval || "1d") === interval &&
+      (state.chartSource || (state.data.demo ? "" : "yahoo")) === source &&
       state.tab === "chart" &&
       target.isConnected &&
       sequence === state.chartSeq;

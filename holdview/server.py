@@ -66,7 +66,9 @@ class App:
                                   "title": record.get("title") or question[:90] or record["path"],
                                   "created": record.get("created", ""), "messages": messages,
                                   "participants": record.get("participants", []), "model": record.get("model", ""),
-                                  "effort": record.get("effort", ""), "path": record["path"]}
+                                  "effort": record.get("effort", ""), "path": record["path"],
+                                  "discussion_origin": record.get("discussion_origin"), "ticker":record.get("ticker"),
+                                  "attachments":record.get("attachments",[])}
         return list(conversations.values())
 
     def inbox_state(self, use_cache=True, evidence=None, position_state=None):
@@ -221,6 +223,9 @@ class App:
             except ValueError:
                 raise ValueError("Invalid PDF upload") from None
             return upload_pdf(s, data["name"], content, data.get("report_date", ""), tickers=data.get("tickers"), source_url=data.get("source_url", ""), captured=data.get("captured", ""))
+        if route == "/api/discussion/save":
+            from .discussions import save_answer
+            return save_answer(s,data)
         if route == "/api/brief/change/resolve":
             return resolve_change(s,data)
         if route == "/api/files/save":

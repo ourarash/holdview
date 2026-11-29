@@ -25,6 +25,7 @@ export function reviewView({
         : "Independent views from the same saved facts."
     }` +
     `</p></div>` +
+    `${review ? button("Continue in chat →","chat-artifact",`data-path="${esc(review.path)}"`) : ""}` +
     `${button(review ? "Run new review" : "Run review", "review", `data-symbol="${esc(ticker)}"`)}` +
     `</header>`;
   if (!review)
@@ -157,7 +158,7 @@ export function reviewView({
         `${esc(identity.model)}` +
         `</p>` +
         `${lead ? `<div class="markdown review-perspective-lead">${lead.outerHTML}</div>` : ""}` +
-        `${reviewerInfo({ record: review, role, esc, button })}` +
+        `${reviewerInfo({ record: review, role, esc, button })}${button("Discuss this view","chat-artifact",`data-path="${esc(review.path)}" data-role="${esc(role)}"`)}` +
         `<details><summary>Read full ` +
         `${esc(role || "reviewer")}` +
         ` analysis</summary><div class="markdown">` +

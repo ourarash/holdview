@@ -258,7 +258,7 @@ export function claimDetail(r, esc) {
   const checks = evaluations.flatMap((e) => e.checks);
   return `<div class="claim-page-actions"><button class="text-button" data-claim-tab="claims">← All claims</button>
     <button class="claim-info" data-claim-info="provenance" aria-label="Claim details">i</button></div>
-    <section class="card claim-verdict"><div class="card-header"><h2>AI assessment</h2><button class="${evaluations.length ? "pill-btn" : "primary-pill"}" data-claim-evaluate="${esc(r.root_id)}">${evaluations.length ? "Evaluate again" : "Evaluate"}</button></div>
+    <section class="card claim-verdict"><div class="card-header"><h2>AI assessment</h2><button class="primary-pill" data-claim-chat="${esc(r.root_id)}">${evaluations.length?"Continue in chat →":"Evaluate in chat"}</button><button class="${evaluations.length ? "pill-btn" : "primary-pill"}" data-claim-evaluate="${esc(r.root_id)}">${evaluations.length ? "Evaluate again" : "Evaluate"}</button></div>
       ${evaluations.length ? evaluations.map((e) => `<div class="claim-ai-takeaway"><strong>${esc(e.agent)} · ${esc(e.stance)}</strong>
         <p>${esc({Agree:"The agent supports the author’s direction.",Disagree:"The agent takes the opposite view.",Unsure:"The agent has not backed or rejected this claim."}[e.stance])}</p>
         <details><summary>Why this verdict</summary><p>${esc(e.reason)}</p></details>
