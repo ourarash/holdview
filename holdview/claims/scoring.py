@@ -272,7 +272,11 @@ def score_all(store, *, current=None, persist=False):
 def statistics(rows, scores, groups):
     reps = {g['representative'] for g in groups}
     completed = [scores[r['id']] for r in rows if r['id'] in reps and scores[r['id']]['status'] in {'Hit', 'Miss'}]
+    pending = [scores[r['id']] for r in rows if r['id'] in reps and scores[r['id']]['status'] == 'Open']
     return {'total': len(rows), 'scorable': sum(not r['unscorable_reason'] for r in rows), 'independent': len(groups),
+            'tracking': len(pending), 'next_due': min((r['due'] for r in pending), default=None),
+            'pending_reasons': list(dict.fromkeys(r['reason'] for r in pending if r.get('reason'))),
+            'unscorable_reasons': list(dict.fromkeys(r['unscorable_reason'] for r in rows if r['unscorable_reason'])),
             'scored_independent': len(completed), 'vague': sum(r['vague'] for r in rows),
             'unscorable': sum(bool(r['unscorable_reason']) for r in rows), 'hits': sum(r['status'] == 'Hit' for r in completed),
             'hit_rate_pct': sum(r['status'] == 'Hit' for r in completed)*dec(100)/len(completed) if completed else None,

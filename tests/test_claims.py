@@ -166,6 +166,19 @@ def test_overlapping_calls_count_once_and_open_unscorable_never_advance_person_l
     assert store.path('claims/scores.csv').read_bytes()==original
 
 
+def test_pending_track_records_explain_waiting_windows_and_missing_price_data(store):
+    history(store);saved(store)
+    current=datetime(2024,1,31,22,tzinfo=UTC)
+    person=all_views(store,current=current)['people'][0]
+    assert person['scored_independent']==0 and person['average_excess_pct'] is None
+    assert person['tracking']==1 and person['next_due']=='2024-02-02'
+    assert person['pending_reasons']==[]
+    store.put_rows('prices/SPY.csv',[r for r in store.rows('prices/SPY.csv') if r['date']!='2024-01-04'])
+    person=all_views(store,current=current)['people'][0]
+    assert person['average_excess_pct'] is None and person['pending_reasons']
+    assert 'matching' in person['pending_reasons'][0]
+
+
 def test_evaluation_cannot_invent_quotes_sources_or_override_provenance(store):
     history(store)
     row=saved(store)
@@ -181,6 +194,21 @@ def test_evaluation_cannot_invent_quotes_sources_or_override_provenance(store):
     value['hype']=['Guaranteed riches']
     with pytest.raises(ValueError,match='verbatim'):evaluation(store,text(),row['id'],'codex','synthetic',{})
     assert historical_signals(store,row)['available'] is False
+
+
+def test_supporting_source_quotes_must_match_the_specific_frozen_source(store):
+    history(store);row=saved(store)
+    source='https://example.com/earnings'
+    facts={'attachments':[{'url':source,'text':'Sales grew 20%. Earnings declined.'}]}
+    value={'checks':[{'quote':'TEST will rise.','verdict':'Supported','kind':'Inference','explanation':'Some support.',
+                     'sources':[source],'source_quotes':{source:'Sales grew 20%.'}}],
+           'hype':[],'stance':'Unsure','reason':'More evidence is needed.','horizon_count':1,'horizon_unit':'months'}
+    text=lambda:'```holdview-claim-evaluation\n'+json.dumps(value)+'\n```'
+    result=evaluation(store,text(),row['id'],'codex','synthetic',facts)
+    assert result['checks'][0]['source_quotes'][source]=='Sales grew 20%.'
+    value['checks'][0]['source_quotes'][source]='TEST will rise.'
+    with pytest.raises(ValueError,match='exact supporting passages'):
+        evaluation(store,text(),row['id'],'codex','synthetic',facts)
 
 
 @pytest.mark.parametrize('agent',['codex','claude'])

@@ -259,6 +259,9 @@ class Jobs:
         provider = agent or data.get('agent', 'codex')
         requested_model = model if model is not None else data.get('model', '')
         requested_effort = effort if effort is not None else data.get('effort', '')
+        if job['kind'].startswith('claim_'):
+            with self.lock:
+                job['active_call'] = {'agent': provider, 'requested_model': requested_model, 'role': role, 'started': now()}
         if job['kind'] == 'review':
             with self.lock:
                 job['agent_calls'][role] = {'agent': provider, 'requested_model': requested_model,
