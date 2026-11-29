@@ -1,3 +1,4 @@
+import { sizeText, factsTable } from "./ui-format.js";
 import { fileTree } from "./file-tree.js";
 
 // Proseview's row actions/context-menu pattern, adapted to Holdview documents.
@@ -267,6 +268,22 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
       state.sidebarMode = mode.dataset.sidebarMode;
       localStorage.setItem("holdview-sidebar-mode", state.sidebarMode);
       render();
+      return;
+    }
+    const infoButton=e.target.closest("[data-file-info]");
+    if(infoButton) {
+      e.preventDefault();e.stopPropagation();
+      const f=state.data.files.find((f)=>f.path===infoButton.dataset.fileInfo),report=state.data.research.find((r)=>r.path===f.path),review=state.data.reviews.find((r)=>r.path===f.path);
+      const values={Type:f.role || f.type, Publisher:report?.provider || "Not recorded", Date:report?.report_date || review?.created || f.sort_date || "Not recorded", Size:sizeText(f.size)};
+      if(report?.pages)values.Pages=report.pages;
+      if(review?.agents)values.Agents=review.agents.map((a)=>a.agent+" · "+a.model).join("; ");
+      modal(f.title || f.name,'<p>'+esc(f.description || review?.focus || report?.report_type || "Saved "+(f.role || "document"))+ '</p>'+factsTable(values,esc)+
+        '<p>'+esc(f.freshness_reason || "No freshness change recorded.")+'</p>'+ (report?.source_url?'<p><a target="_blank" rel="noopener" href="'+esc(report.source_url)+'">Original source ↗</a></p>':"")+
+        (review?.attachments?.length?'<details><summary>Sources used ('+review.attachments.length+')</summary><ul>'+review.attachments.map((a)=>'<li>'+esc(state.data.research.find((r)=>r.path===a.path)?.name || a.name || a.path)+'</li>').join("")+'</ul></details>':"")+
+        '<details><summary>Filename and path</summary><p class="selectable-text">'+esc(f.path)+'</p></details><div class="button-row"><button class="pill-btn" id="fileInfoOpen">Open</button><button class="pill-btn" id="fileInfoCopy">Copy path</button>'+(report?'<button class="pill-btn" id="fileInfoEdit">Edit details</button>':"")+'</div>');
+      $("#fileInfoOpen").onclick=()=>{$("#modal").close();openFile(f.path);};
+      $("#fileInfoCopy").onclick=()=>copy(f.path);
+      if(report)$("#fileInfoEdit").onclick=()=>reportDetails(f);
       return;
     }
     const b = e.target.closest("[data-file-menu]");

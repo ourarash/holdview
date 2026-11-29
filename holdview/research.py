@@ -64,7 +64,7 @@ def pdf_pages(store, relative):
     return result
 
 
-def attach_context(store, attachments):
+def attach_context(store, attachments, *, max_characters=240_000):
     evidence = []
     for a in attachments or []:
         path = str(a.get("path", ""))
@@ -102,7 +102,7 @@ def attach_context(store, attachments):
                 **({'archive_hash': source['hash']} if source else {})})
         else:
             raise ValueError("Context supports Markdown, CSV and research PDFs")
-    if sum(len(e["text"]) for e in evidence) > 240_000:
+    if max_characters is not None and sum(len(e["text"]) for e in evidence) > max_characters:
         raise ValueError("Context exceeds 240,000 characters. Attach selected pages or passages instead.")
     return evidence
 

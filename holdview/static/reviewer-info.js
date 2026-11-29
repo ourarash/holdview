@@ -98,11 +98,11 @@ export function reviewerInfo({ record, role, esc, button }) {
     title: role[0].toUpperCase() + role.slice(1) + " run details",
     body:
       `${identity}` +
-      `<h3>Task prompt</h3><pre>` +
+      `<details><summary>Read the exact task prompt</summary><pre>` +
       `${esc(call?.task || "The exact task prompt was not saved for this older run.")}` +
-      `</pre><h3>Shared writing and safety instructions</h3><pre>` +
+      `</pre></details><details><summary>Read shared instructions</summary><pre>` +
       `${esc(record.agent_instructions || "The exact instructions were not saved for this older run.")}` +
-      `</pre><h3>Context and sources</h3><div class="markdown">` +
+      `</pre></details><h3>Context and sources</h3><div class="markdown">` +
       `${sourceList ? `<ul>${sourceList}</ul>` : "<p>No original documents were recorded.</p>"}` +
       `</div>` +
       `${

@@ -12,12 +12,11 @@ export function fileTree({ files, state, esc }) {
       `${!raw && file.role === "settings" ? 'data-settings-panel="true"' : ""}` +
       ` ` +
       `${["policy", "settings"].includes(file.role) ? `aria-label="${esc(name)}"` : !raw && file.type === "md" ? `aria-label="${esc(name)} document"` : ""}` +
-      ` title="` +
-      `${esc(file.path)}` +
-      `"><span class="tree-file-name">` +
+      `><span class="tree-file-name">` +
       `${esc(name)}` +
       `</span>${raw || file.type !== "md" ? `<span class="tree-tag">${esc(file.type.toUpperCase())}</span>` : ""}</button>` +
       `${freshnessBadge(file, esc)}` +
+      `<button class="sidebar-file-info" data-file-info="${esc(file.path)}" aria-label="About ${esc(name)}">i</button>` +
       `<button type="button" class="sidebar-row-more" data-file-menu="` +
       `${esc(file.path)}` +
       `" aria-label="More actions for ` +

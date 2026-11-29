@@ -462,11 +462,9 @@ export function setupFollowingUI({
         const percentage = (v) => (v == null ? "Unavailable" : Number(v).toFixed(2) + "%");
         return modal(
           `${r.person} · Disclosed buys`,
-          `<p>` +
-            "".concat(esc(r.methodology)) +
-            `</p><div class="table-wrap"><table><thead><tr>
+          `<p>Historical returns after disclosed purchases. Return above SPY compares the stock with the same-period SPY return; +3 points means it gained three percentage points more.</p><div class="table-wrap"><table><thead><tr>
          ` +
-            ` <th>Horizon</th><th>Samples</th><th>Average return</th><th>Vs SPY</th><th>Hit` +
+            ` <th>Tracking period</th><th>Finished purchases</th><th>Average stock return</th><th>Return above SPY</th><th>Beat SPY` +
             ` rate</th><th>Evidence</th></tr></thead><tbody>
           ` +
             "".concat(
@@ -492,7 +490,7 @@ export function setupFollowingUI({
                 .join(""),
             ) +
             `
-          </tbody></table></div><details><summary>Unavailable outcomes</summary>` +
+          </tbody></table></div><details><summary>How this is measured</summary><p>${esc(r.methodology)}</p></details><details><summary>Purchases that could not be measured</summary>` +
             "".concat(
               Object.entries(r.excluded)
                 .map(([reason, n]) => `<p>${esc(reason)} · ${n}</p>`)

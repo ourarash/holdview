@@ -848,32 +848,6 @@ export function setupAgentUI(host) {
     )
       hidePopovers();
   });
-  const handle = $(".discuss-resize-handle");
-  let width = Number(localStorage.getItem("holdview-agent-width")) || 420;
-  panel.style.setProperty("--agent-panel-width", width + "px");
-  handle.addEventListener("pointerdown", (event) => {
-    event.preventDefault();
-    handle.setPointerCapture(event.pointerId);
-    const move = (e) => {
-      width = Math.max(340, Math.min(640, innerWidth - e.clientX));
-      panel.style.setProperty("--agent-panel-width", width + "px");
-      handle.setAttribute("aria-valuenow", width);
-    };
-    const done = () => {
-      localStorage.setItem("holdview-agent-width", String(width));
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", done);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", done);
-  });
-  handle.addEventListener("keydown", (e) => {
-    if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
-    e.preventDefault();
-    width = Math.max(340, Math.min(640, width + (e.key === "ArrowLeft" ? 20 : -20)));
-    panel.style.setProperty("--agent-panel-width", width + "px");
-    localStorage.setItem("holdview-agent-width", width);
-  });
   switchTab("codex");
   return {
     openGroup,

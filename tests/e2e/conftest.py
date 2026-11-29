@@ -47,6 +47,8 @@ for line in sys.stdin:
                 import time
                 time.sleep(1)
             text='```holdview-claim\n'+json.dumps([{'author':'@synthetic_caller','platform':'Example','tickers':['NVDA'],'direction':'Long','type':'Technical','posted_at':'2026-11-01T14:32:00-05:00','quote':'NVDA will rise.','horizon_count':None,'horizon_unit':'months','vague':True,'target':None,'target_kind':'price','stop':None,'options_mode':'none','unscorable_reason':''}])+'\n```'
+        if 'fenced holdview-claim-sources JSON array' in prompt:
+            text='```holdview-claim-sources\n[]\n```'
         if 'fenced holdview-claim-evaluation JSON object' in prompt:
             if 'SLOW_EVALUATION' in prompt:
                 import time

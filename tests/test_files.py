@@ -38,3 +38,13 @@ def test_plain_text_notes_are_editable_and_available_as_context(store):
     path=create_note(store,'notes.txt','A plain-text note\n')['path']
     save_edit(store,path,'Revised note\n',digest('A plain-text note\n'))
     assert attach_context(store,[{'path':path}])[0]['text']=='Revised note\n'
+def test_saved_record_cache_invalidates_and_does_not_share_mutable_metadata(tmp_path):
+    from holdview.store import read_record, markdown_record
+    path=tmp_path/'saved.md'
+    path.write_text(markdown_record({'nested':{'value':1}},'Original'))
+    first,_=read_record(path)
+    first['nested']['value']=999
+    assert read_record(path)[0]['nested']['value']==1
+    path.write_text(markdown_record({'nested':{'value':2}},'Updated'))
+    meta,body=read_record(path)
+    assert meta['nested']['value']==2 and body.strip()=='Updated'

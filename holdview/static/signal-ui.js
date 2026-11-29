@@ -1,3 +1,4 @@
+import { indicatorDetails, readingLabel, fieldLabel } from "./ui-format.js";
 import { actionPill } from "./action-ui.js";
 export const legacyPeriods = (p) => ({
   sma50: p.sma.fast,
@@ -10,7 +11,7 @@ export const legacyPeriods = (p) => ({
   macd_signal: p.macd.signal,
 });
 const numeric = (value) =>
-  value == null ? "Unavailable" : Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 });
+  value == null ? "Not available" : Number(value).toLocaleString(undefined, { maximumFractionDigits: 4 });
 const signed = (value) =>
   value == null ? "Unavailable" : `${Number(value) > 0 ? "+" : ""}${numeric(value)}`;
 const colors = ["#cf7772", "#8e989b", "#77af95"];
@@ -74,14 +75,6 @@ export function miniSignal(signal, ticker, esc) {
       ${dial(signal, true)}<span>${esc(signal?.label || "Unavailable")}</span></button>
     <button class="signal-info" data-signal-details="${esc(ticker)}" aria-label="Explain trend for ${esc(ticker)}">i</button></span>`;
 }
-function moduleInfo(module) {
-  return `${module.explanation} ${module.formula}. ${module.score_formula || ""}
-    Values: ${Object.entries(module.values)
-      .map(([k, v]) => `${k}: ${v == null ? "Unavailable" : v}`)
-      .join("; ")}.
-    Minimum history: ${module.minimum_history} candles. Score: ${signed(module.score)}.
-    Parameters: ${JSON.stringify(module.parameters)}. Thresholds: ${JSON.stringify(module.thresholds || {})}.`;
-}
 export function signalPanel(signal, esc) {
   if (!signal) return '<aside class="signal-panel">Signal unavailable</aside>';
   const record = signal.track_record?.records.find((r) => r.kind === "gauge" && r.label === signal.label);
@@ -128,7 +121,7 @@ export function signalPanel(signal, esc) {
           const score = input.score == null ? null : Number(input.score);
           return `<div class="signal-input"><button data-signal-plot="${input.key}" data-symbol="${esc(signal.ticker)}">
         <span>${esc(input.name)}${input.directional ? "" : " · companion"}</span>
-        <span class="num">${esc(signed(score))}</span><span class="signal-track"><i style="left:${score < 0 ? (1 + score) * 50 : 50}%;
+        <span class="num">${esc(input.key === "stretch" ? signal.stretch_label : readingLabel(score, Object.values(signal.modules || {})[0]?.thresholds))}</span><span class="signal-track"><i style="left:${score < 0 ? (1 + score) * 50 : 50}%;
         width:${score == null ? 0 : Math.abs(score) * 50}%;background:${score < 0 ? colors[0] : colors[2]}"></i></span></button>
         <button class="signal-info" data-signal-input="${input.key}" data-symbol="${esc(signal.ticker)}"
           aria-label="Explain ${esc(input.name)}">i</button></div>`;
@@ -214,53 +207,10 @@ export function setupSignalUI({
     if (!s?.inputs)
       return modal(`${ticker} · Trend unavailable`, "<p>Open Chart & indicators to load price history.</p>");
     const inputs = input ? s.inputs.filter((i) => i.key === input) : s.inputs;
-    modal(
-      `${ticker} · ${input ? input + " input" : "Trend breakdown"}`,
-      `<p>` +
-        "".concat(esc(summary(s))) +
-        `</p>
-      <div class="table-wrap"><table class="signal-breakdown"><thead><tr><th>Input</th><th>Score</th><th>Values and` +
-        ` formula</th></tr></thead><tbody>
-      ` +
-        "".concat(
-          inputs
-            .map(
-              (i) =>
-                `<tr><td><button class="text-button" data-signal-plot="` +
-                "".concat(i.key) +
-                `" data-symbol="` +
-                "".concat(esc(ticker)) +
-                `">` +
-                "".concat(esc(i.name)) +
-                `</button></td>
-        <td>` +
-                "".concat(esc(signed(i.score))) +
-                `</td><td>` +
-                "".concat(
-                  i.modules
-                    .map(
-                      (n) =>
-                        `<p><button class="text-button"
-          data-signal-plot="` +
-                        "".concat(n) +
-                        `" data-symbol="` +
-                        "".concat(esc(ticker)) +
-                        `">Plot ` +
-                        "".concat(esc(s.modules[n].name)) +
-                        `</button><br>` +
-                        "".concat(esc(moduleInfo(s.modules[n]))) +
-                        `</p>`,
-                    )
-                    .join(""),
-                ) +
-                `</td></tr>`,
-            )
-            .join(""),
-        ) +
-        `
-      </tbody></table></div><p class="help">These are descriptive rules. They do not measure` +
-        ` investment confidence.</p>`,
-    );
+    modal(ticker+" · "+(input?fieldLabel(input):"Why this trend reading"),
+      '<div class="ui-explanations"><h2>'+esc(s.label)+'</h2><p class="help">'+esc(s.source)+' · '+esc(({"1d":"Daily","1h":"Hourly","1wk":"Weekly","1mo":"Monthly"})[s.interval] || s.interval)+' prices through '+esc(s.bar_time || s.bar_date || "date unavailable")+'</p>'+
+      inputs.map((i)=>'<section class="ui-component"><div class="card-header"><h3>'+esc(fieldLabel(i.key))+' · '+esc(i.key==="stretch"?s.stretch_label:readingLabel(i.score, Object.values(s.modules || {})[0]?.thresholds))+'</h3><button class="pill-btn" data-signal-plot="'+esc(i.key)+'" data-symbol="'+esc(ticker)+'">Show on chart</button></div>'+i.modules.map((n)=>indicatorDetails(s.modules[n],esc)).join("")+'</section>').join("")+
+      '<p class="help">Trend describes past prices. It does not measure the chance of a future gain.</p></div>');
   }
   async function trackRecord(ticker) {
     const s = find(ticker),
@@ -273,8 +223,8 @@ export function setupSignalUI({
       `${ticker} · Signal track record`,
       `<p>Intervals and settings are separate. Returns below are percentages per hypothetical` +
         ` dollar.</p>
-      <div class="table-wrap"><table><thead><tr><th>Reading</th><th>Horizon</th><t` +
-        `h>Samples</th><th>Stock vs SPY</th><th>Hit rate</th><th>Evidence</th></tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>Reading</th><th>Tracking period</th><t` +
+        `h>Finished observations</th><th>Return above SPY</th><th>Beat the comparison</th><th>Evidence</th></tr></thead>
       <tbody>` +
         "".concat(
           r.records
@@ -292,8 +242,8 @@ export function setupSignalUI({
                 "".concat(v.samples) +
                 `</td>
         <td>` +
-                "".concat(numeric(v.average_vs_spy_pct)) +
-                `%</td><td>` +
+                (v.average_vs_spy_pct == null ? "No finished price results" : numeric(v.average_vs_spy_pct)+"%") +
+                `</td><td>` +
                 "".concat(
                   v.hit_rate_pct == null ? "No directional prediction" : numeric(v.hit_rate_pct) + "%",
                 ) +
@@ -334,7 +284,7 @@ export function setupSignalUI({
         ` group weights</summary><div class="form-grid">` +
         "".concat(
           Object.entries(cfg.weights)
-            .map(([k, v]) => field(k, "weight_" + k, v))
+            .map(([k, v]) => field(fieldLabel(k), "weight_" + k, v))
             .join(""),
         ) +
         `</div><p class="help">Stretch stays separate. Modules within a group share its` +
@@ -355,7 +305,7 @@ export function setupSignalUI({
         <div class="form-grid">` +
                 "".concat(
                   Object.entries(p)
-                    .map(([k, v]) => field(k, `param_${name}_${k}`, v))
+                    .map(([k, v]) => field(fieldLabel(k), `param_${name}_${k}`, v))
                     .join(""),
                 ) +
                 `</div></fieldset>`,
@@ -367,7 +317,7 @@ export function setupSignalUI({
         ` class="form-grid">` +
         "".concat(
           Object.entries(cfg.thresholds)
-            .map(([k, v]) => field(k, "threshold_" + k, v))
+            .map(([k, v]) => field(fieldLabel(k), "threshold_" + k, v))
             .join(""),
         ) +
         `</div>` +
@@ -454,6 +404,9 @@ export function setupSignalUI({
       if (el.dataset.signalSettings) return settings(ticker);
       if (el.dataset.signalPlot) {
         const key = el.dataset.signalPlot;
+        if(state.view === "ticker" && state.ticker === ticker && state.tab === "chart" && state.chartStudyUpdate) {
+          document.querySelector("#modal").close();state.chartStudyUpdate(key);return;
+        }
         state.chartOverlays = {
           ...state.chartOverlays,
           sma50: key === "trend",

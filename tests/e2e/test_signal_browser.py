@@ -28,7 +28,7 @@ def test_gauge_uses_shared_chart_math_explains_inputs_and_preserves_settings(bro
     expect(gauge).to_contain_text('of 3 directional groups')
     expect(gauge).to_contain_text('closed candle')
     gauge.get_by_role('button', name='Explain Momentum', exact=True).click()
-    expect(page.locator('#modalBody')).to_contain_text('MACD = EMA')
+    expect(page.locator('#modalBody')).to_contain_text('momentum line')
     page.locator('#modalBody [data-signal-plot=momentum]').click()
     expect(page.get_by_label('Indicator pane', exact=True)).to_have_value('macd')
     page.get_by_role('button', name='Signal settings', exact=True).click()
@@ -37,6 +37,7 @@ def test_gauge_uses_shared_chart_math_explains_inputs_and_preserves_settings(bro
     expect(page.get_by_label('Trend gauge', exact=True)).to_be_visible()
     page.reload()
     expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.wait_for_function('document.querySelector("#chartMount")?.dataset.calculationsReady === "true"')
     page.get_by_role('button', name='Signal settings', exact=True).click()
     expect(page.locator('#signalSettingsForm input[name=weight_trend]')).to_have_value('2')
     page.get_by_role('button', name='Close dialog', exact=True).click()
@@ -78,6 +79,7 @@ def test_indicator_library_plots_exact_modules_without_changing_votes(browser_pa
     page.get_by_role('button', name='Portfolio', exact=True).click()
     page.get_by_role('button', name='Open trend chart for NVDA', exact=True).click()
     expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.wait_for_function('document.querySelector("#chartMount")?.dataset.calculationsReady === "true"')
     before=app['store'].path('signals/preferences.json').read_text()
     page.locator('.indicator-settings > summary').click()
     page.locator('#ichimoku').check()
@@ -106,7 +108,7 @@ def test_indicator_library_plots_exact_modules_without_changing_votes(browser_pa
     page.locator('.signal-modules summary').click()
     page.locator('.signal-modules').get_by_role('button',name='Average true range',exact=True).click()
     expect(page.get_by_label('Indicator pane',exact=True)).to_have_value('atr')
-    expect(page.locator('#studyStatus')).to_be_empty()
+    expect(page.locator('#studyStatus')).to_contain_text('VWAP unavailable')
 
 
 def test_action_details_show_source_and_review_freshness(browser_page, app):

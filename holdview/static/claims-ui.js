@@ -1,7 +1,9 @@
+import { sizeText } from "./ui-format.js";
 import { claimConfirmation, bindClaimConfirmation } from "./claims-confirm.js";
 import { claimProgress } from "./claims-progress.js";
 import { savedPassage } from "./claim-sources.js";
 import { claimHelp } from "./claim-tracker-help.js";
+import { directionLabel, claimError } from "./claims-language.js";
 import {
   trackerShell,
   claimsList,
@@ -112,10 +114,10 @@ export function setupClaimsUI({
         esc,
       );
   }
-  function confirmDialog(cap, proposed = {}, old = null, person = "") {
+  function confirmDialog(cap, proposed = {}, old = null, person = "", evaluateNext = false) {
     const form = modal(
-      old ? "Correct this claim" : "Check the call",
-      claimConfirmation({ cap, proposed, old, esc }),
+      old ? "Correct this claim" : "Check the prediction",
+      claimConfirmation({ cap, proposed, old, evaluateNext, esc }),
     ).querySelector("form");
     bindClaimConfirmation(form);
     form.onsubmit = async (e) => {
@@ -142,8 +144,12 @@ export function setupClaimsUI({
             ? `${result.claims.length} linked claims saved`
             : "Claim saved",
         );
+        if (evaluateNext && e.submitter?.name !== "save_only") {
+          detail = await api("/api/claims/detail?id=" + encodeURIComponent(result.claims[0].root_id));
+          evaluateDialog(result.claims[0].root_id, { autoStart: true });
+        }
       } catch (error) {
-        form.querySelector("[role=alert]").textContent = error.message;
+        form.querySelector("[role=alert]").textContent = claimError(error.message);
       } finally {
         submit.disabled = false;
       }
@@ -152,12 +158,12 @@ export function setupClaimsUI({
   function remember(job) {
     state.data.jobs = [...state.data.jobs.filter((j) => j.id !== job.id), job];
   }
-  function chooseCandidate(cap, candidates, person = "") {
+  function chooseCandidate(cap, candidates, person = "", evaluateNext = true) {
     if (candidates.length === 1)
-      return confirmDialog(cap, candidates[0], null, person);
+      return confirmDialog(cap, candidates[0], null, person, evaluateNext);
     const panel = modal(
-      "Choose a proposed call",
-      `<p>The post contains ${candidates.length} possible calls. Check and log each separately.</p>` +
+      "Choose a prediction to save",
+      `<p>The AI found ${candidates.length} possible predictions. Choose one to check and save.</p>` +
         candidates
           .map(
             (r, i) =>
@@ -175,6 +181,7 @@ export function setupClaimsUI({
               candidates[Number(b.dataset.candidate)],
               null,
               person,
+              evaluateNext,
             )),
       );
   }
@@ -182,7 +189,7 @@ export function setupClaimsUI({
     const run = async () => {
       const initial = e.detail;
       const box = modal(
-        "Public call research",
+        initial.kind === "claim_extract" ? "Reading the post" : "Checking the prediction",
         `<section id="claimResume"></section>`,
       ).querySelector("#claimResume");
       const progress = claimProgress(box, { api, esc, agent: initial.agent || "codex", kind: initial.kind });
@@ -214,16 +221,16 @@ export function setupClaimsUI({
   });
   function addDialog(prefill = "", person = "") {
     const form = modal(
-      "Keep a public call",
+      "Evaluate a stock claim",
       `<form id="claimAdd" class="claim-form">
+      <p>Share the article or post. You’ll check the author’s claim, then the AI will research outside sources and evaluate it.</p>
       <label class="form-field">Post link (optional)<input name="url" type="url" value="${esc(prefill)}" placeholder="https://…"></label>
       <label class="form-field">Or paste the post<textarea name="text" rows="4" placeholder="Paste the original words, including author and time when available"></textarea></label>
       <label class="form-field">Screenshot (optional)<input name="image" type="file" accept="image/png,image/jpeg"></label>
-      <p class="help">A link opens one public page in a separate browser, without signing in or clicking controls.
-      For a post from your signed-in Chrome, paste its text or screenshot here.</p>
-      <details><summary>Research agent</summary>${agentChoices()}<div id="claimExtractModel"></div></details>
-      <p role="status" class="help"></p><div class="button-row"><button class="primary-pill" name="extract">Read & propose claim</button>
-      <button class="pill-btn" type="submit" name="manual">Enter the call myself</button></div></form>`,
+      <p class="help">Links must be publicly readable. If the page needs a login, paste its text or a screenshot instead.</p>
+      <details><summary>Choose AI agent and model</summary>${agentChoices()}<div id="claimExtractModel"></div></details>
+      <p role="status" class="help"></p><div class="button-row"><button class="primary-pill" name="extract">Continue to evaluation</button>
+      <button class="pill-btn" type="submit" name="manual">Enter the details myself</button></div></form>`,
     ).querySelector("form");
     const picker = mountModelPicker($("#claimExtractModel"), {
       api,
@@ -287,50 +294,65 @@ export function setupClaimsUI({
         if (!form.isConnected || !$("#modal").open) return;
         chooseCandidate(cap, result.claim_candidates, person);
       } catch (error) {
-        show(error.message);
+        show(claimError(error.message));
       } finally {
         buttons.forEach((b) => (b.disabled = false));
       }
     };
   }
-  function evaluateDialog(id) {
+  function evaluateDialog(id, { autoStart = false } = {}) {
     const reports = state.data.research || [];
     const matching = reports.filter((r) => (r.tickers || "").split(",").includes(detail?.ticker));
+    const reportRow = (r) => {
+      const title = (state.data.files?.find((file) => file.path === r.path)?.title || r.name).replace(/\.pdf$/i, "");
+      const preview = "/api/file?" + new URLSearchParams({path:r.path});
+      return `<div class="claim-report-row"><label><input type="checkbox" name="report" value="${esc(r.path)}" ${matching.includes(r) ? "checked" : ""}>
+        <span><strong>${esc(title)}</strong><small>${esc(r.report_date || "Report date not recorded")} · ${esc(r.pages || "?")} pages · ${sizeText(state.data.files?.find((f) => f.path === r.path)?.size)}${r.tickers ? " · " + esc(r.tickers) : ""}</small></span></label>
+        <a href="${esc(preview)}" target="_blank" rel="noopener" aria-label="Open PDF: ${esc(title)} (new tab)">Open PDF ↗</a></div>`;
+    };
     const form = modal(
       "Evaluate this call",
       `<form id="claimEvaluate" class="claim-form">
-      <p>Get an AI verdict: Agree, Disagree or Unsure, with reasons and evidence.</p>
+      <p>The AI checks the post against your saved evidence and explains whether it agrees with the prediction.</p>
       <div class="claim-evaluation-settings">${agentChoices()}
+      <label class="study-switch"><input type="checkbox" name="research" checked>Research outside sources first</label>
+      <p class="help">The AI searches company releases, filings and dated reporting, then checks the post against the pages Holdview can save.</p>
       <section class="claim-source-preflight" aria-label="Evidence for this evaluation">
         <strong data-source-count></strong><p class="help" data-source-warning></p>
         <div class="button-row"><button type="button" class="text-button" data-choose-sources>Choose reports</button>
         <button type="button" class="text-button" data-action="upload-pdf">Upload PDF</button>
         <button type="button" class="text-button" data-claim-research="${esc(id)}">Research in chat</button></div>
-        <p class="help">Research opens a chat draft. Send it with any agent, including Agy, then bring supporting reports back to this evaluation.</p>
+        <details><summary>Need more sources?</summary><p class="help">Research in chat prepares a request for you to send with any agent, including Agy. Save the original reports it finds, then include them here.</p></details>
       </section>
-      <details class="claim-eval-options"><summary>Options</summary><div id="claimEvaluationModel"></div>
-      <label class="study-switch"><input type="checkbox" name="group">Get a second independent read</label>
-      ${reports.length ? `<fieldset class="claim-report-choices"><legend>Reports to include</legend>${reports.map((r) =>
-        `<label class="study-switch"><input type="checkbox" name="report" value="${esc(r.path)}" ${matching.includes(r) ? "checked" : ""}>${esc(r.name)}</label>`).join("")}</fieldset>` : '<p class="help">No saved PDFs yet. Add reports in Research → Sources & PDFs.</p>'}
-      </details></div>
+      <details class="claim-reports"><summary>Reports to include</summary><p class="help">Open PDF uses another tab and keeps your selections here. Large reports use exact excerpts; the result lists the pages included.</p>
+        <fieldset class="claim-report-choices"><legend>${matching.length ? "Reports for " + esc(detail?.ticker || "this stock") : "Saved reports"}</legend>
+        ${matching.map(reportRow).join("")}
+        ${reports.filter((r) => !matching.includes(r)).length ? `<details><summary>Other saved reports (${reports.length-matching.length})</summary>${reports.filter((r) => !matching.includes(r)).map(reportRow).join("")}</details>` : ""}
+        ${!reports.length ? '<p class="help">No saved PDFs yet. Upload a report, or let the AI research public sources.</p>' : ""}
+        </fieldset></details>
+      <details class="claim-eval-options"><summary>Model and second opinion</summary><div id="claimEvaluationModel"></div>
+      <label class="study-switch"><input type="checkbox" name="group">Also ask the other agent for a separate opinion</label></details></div>
       <div data-claim-running hidden></div>
-      <p class="help">This records an assessment. Its performance tracking begins when the response arrives.</p>
+      <p class="help">If the AI agrees or disagrees, its own price tracking starts when the answer arrives. “Unsure” has no price score.</p>
       <button class="primary-pill">Start evaluation</button></form>`,
     ).querySelector("form");
     const picker = mountModelPicker($("#claimEvaluationModel"), { api, agent: selectedAgent(), label: "claim evaluation" });
     bindAgent(form, picker);
     const coverage = () => {
       const count = form.querySelectorAll('input[name=report]:checked').length;
-      form.querySelector("[data-source-count]").textContent = `${count} supporting report${count === 1 ? "" : "s"} selected`;
+      const sizes=[...form.querySelectorAll('input[name=report]:checked')].map(el=>state.data.files?.find(f=>f.path===el.value)?.size);
+      const unknown=sizes.filter(n=>n==null).length;
+      form.querySelector("[data-source-count]").textContent = `${count} supporting report${count === 1 ? "" : "s"} selected · ${sizeText(sizes.reduce((sum,n)=>sum+(n??0),0))}${unknown ? ` known · ${unknown} size unavailable` : ""}`;
       form.querySelector("[data-source-warning]").textContent = count
-        ? "The saved claim, available portfolio facts and indicators are included too. An attached report still needs to be checked."
-        : "Only the post and available saved facts are included. Earnings and news claims may remain unconfirmed without independent sources.";
+        ? "Includes the post, selected reports and saved chart and price facts. The AI checks what each report actually supports."
+        : form.elements.research.checked ? "No reports selected. The AI will look for outside sources before checking the claim." : "Research is off and no reports are selected. Earnings or news claims may remain unconfirmed.";
     };
     coverage();
     form.querySelectorAll('input[name=report]').forEach((input) => input.addEventListener("change", coverage));
+    form.elements.research.addEventListener("change", coverage);
     form.querySelector("[data-choose-sources]").onclick = () => {
-      form.querySelector(".claim-eval-options").open = true;
-      (form.querySelector(".claim-report-choices") || form.querySelector(".claim-eval-options"))?.scrollIntoView({ block: "nearest" });
+      form.querySelector(".claim-reports").open = true;
+      form.querySelector(".claim-report-choices").scrollIntoView({ block: "nearest" });
     };
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -340,9 +362,11 @@ export function setupClaimsUI({
       form.querySelector(".claim-evaluation-settings").hidden = true;
       const agent = form.elements.agent.value;
       const progress = claimProgress(form.querySelector("[data-claim-running]"), { api, esc, agent, model: picker.get().model });
+      let failed = false;
       try {
         const job = await api("/api/jobs", {
           kind: "claim_evaluate", claim_id: id, agent, ...picker.get(),
+          research: form.elements.research.checked,
           attachments: [...form.querySelectorAll("input[name=report]:checked")].map((el) => {
             const r = reports.find((r) => r.path === el.value);
             return { path: r.path, hash: r.hash };
@@ -352,20 +376,22 @@ export function setupClaimsUI({
         remember(job); progress.update(job);
         const result = await pollJob(job.id, (j) => { if (form.isConnected) progress.update(j); });
         remember(result); progress.finish(result.status, result.error || "");
-        if (result.status !== "completed") return;
+        if (result.status !== "completed") { failed = result.status === "failed"; return; }
         invalidate();
         if (!form.isConnected || !$("#modal").open) return;
         $("#modal").close();
         await mount();
-      } catch (error) { if (form.isConnected) progress.finish("failed", error.message); }
+      } catch (error) { failed = true; if (form.isConnected) progress.finish("failed", error.message); }
       finally {
         if (form.isConnected) {
           form.removeAttribute("aria-busy");
-          submit.disabled = false; submit.textContent = "Start evaluation";
+          submit.disabled = false; submit.textContent = failed ? "Try evaluation again" : "Start evaluation";
           form.querySelector(".claim-evaluation-settings").hidden = false;
+          if (failed) form.querySelector("[data-claim-running]").scrollIntoView({block:"center"});
         }
       }
     };
+    if (autoStart) form.requestSubmit();
   }
   async function strip(target, ticker) {
     const result = await loadClaims();
@@ -381,15 +407,15 @@ export function setupClaimsUI({
     if (!rows.length) return;
     target.insertAdjacentHTML(
       "beforeend",
-      `<details class="card claim-public-strip"><summary>Public claims (${rows.length})</summary>` +
+      `<details class="card claim-public-strip"><summary>Tracked public predictions (${rows.length})</summary>` +
         rows
           .map(
             (r) =>
-              `<p><button class="text-button" data-claim-detail="${esc(r.root_id)}">${esc(r.author)} · ${esc(r.direction)}</button> · ` +
-              `${r.evaluations.map((e) => esc(e.agent) + " " + esc(e.stance)).join(" · ") || "Not evaluated"} · ` +
+              `<p><button class="text-button" data-claim-detail="${esc(r.root_id)}">${esc(r.author)} · ${esc(directionLabel(r.direction))}</button> · ` +
+              `${r.evaluations.map((e) => esc(e.agent) + ": " + esc(e.stance)).join(" · ") || "Not checked by AI yet"} · ` +
               (() => {
                 const p = result.people.find((p) => p.id === r.person_id);
-                return `${p.hits}/${p.scored_independent} independent hits${p.too_few ? " · too few to trust" : ""}`;
+                return p.scored_independent ? `${p.hits} of ${p.scored_independent} finished predictions succeeded` : "Author has no finished predictions yet";
               })() +
               `</p>`,
           )
@@ -442,7 +468,7 @@ export function setupClaimsUI({
       }
       if (el.hasAttribute("data-claim-evaluate-add-sources")) {
         evaluateDialog(detail.root_id);
-        document.querySelector(".claim-eval-options").open = true;
+        document.querySelector(".claim-reports").open = true;
         return;
       }
       if (el.hasAttribute("data-claim-research")) {
@@ -472,15 +498,16 @@ export function setupClaimsUI({
         return navigate("ticker", el.dataset.claimBrief, "brief");
       if (el.hasAttribute("data-claim-refresh")) {
         el.disabled = true;
-        el.textContent = "Refreshing cached evidence…";
+        const originalLabel = el.textContent;
+        el.textContent = "Updating prices and calculating results…";
         try {
           const result = await api("/api/claims/refresh", {});
           invalidate();
           await mount();
           if (Object.keys(result.errors || {}).length)
-            toast("Some prices unavailable; cached data was preserved");
+            toast("Some prices could not be updated. Results still use the last saved prices. Try again later.");
         } finally {
-          if (el.isConnected) el.disabled = false;
+          if (el.isConnected) { el.disabled = false; el.textContent = originalLabel; }
         }
         return;
       }
@@ -493,7 +520,7 @@ export function setupClaimsUI({
         const person = state.claimTab === "person" ? data?.people.find((p) => p.id === state.claimPerson) : state.claimTab === "detail" ? detail?.person : null;
         const evaluation = detail?.evaluations.find((e) => e.id === el.dataset.trackEvaluation);
         const tracked = evaluation ? { ...detail, score: evaluation.score, vague: false, source_agent: evaluation.agent } : detail;
-        const help = claimHelp(el.dataset.claimInfo, { detail: state.claimTab === "detail" ? tracked : null, person, esc, pct });
+        const help = claimHelp(el.dataset.claimInfo, { detail: state.claimTab === "detail" ? tracked : null, person, sort: state.claimRankSort, esc, pct });
         return modal(help.title, `<div class="claim-help">${help.html}</div>`);
       }
     };

@@ -1,5 +1,6 @@
+import { directionLabel, typeLabel, intervalLabel, duration } from "./claims-language.js";
 // Confirm the extracted claim as a short record; edit one part only when needed.
-export function claimConfirmation({ cap, proposed, old, esc }) {
+export function claimConfirmation({ cap, proposed, old, evaluateNext = false, esc }) {
   const field = (name, label, value = "", extra = "") =>
     `<label class="form-field">${label}<input name="${name}" value="${esc(value ?? "")}" ${extra}></label>`;
   const select = (name, label, values, value, required = false) =>
@@ -14,33 +15,33 @@ export function claimConfirmation({ cap, proposed, old, esc }) {
     <button type="button" class="text-button" data-claim-edit="${key}" aria-label="Edit ${title.toLowerCase()}">Edit</button></div>${editor(key, controls)}</section>`;
   const posted = (proposed.posted_at || "").replace("T", " ").replace(/(Z|\+00:00)$/, " UTC");
   return `<form id="claimConfirm" class="claim-form claim-confirm-form" novalidate>
-    <p class="help">Check that this captures the author’s view. The AI assessment comes after you save it.</p>
+    <p class="help">${evaluateNext ? "Check the author’s claim below. Confirming starts the AI’s source research and evaluation." : "Check that this captures the author’s view. The AI assessment comes after you save it."}</p>
     <section class="claim-confirm-quote"><blockquote data-claim-summary="quote">${esc(proposed.quote || cap.text)}</blockquote>
     <button type="button" class="text-button" data-claim-edit="quote">Correct quote</button>
     ${editor("quote", `<label class="form-field">Exact quote<textarea name="quote" rows="3" required>${esc(proposed.quote || cap.text)}</textarea></label>`)}</section>
-    ${row("author", "Source", "", field("author", "Author / handle", proposed.author, "required") + field("platform", "Platform", proposed.platform, "required"))}
-    ${row("call", "Author’s view", "", field("tickers", "Ticker(s)", Array.isArray(proposed.tickers) ? proposed.tickers.join(", ") : proposed.ticker || "") +
-      select("direction", "Direction", [["", "Not stated"], ["Long", "Bullish — expects it to rise"], ["Short", "Bearish — expects it to fall"], ["Avoid", "Avoid"], ["Neutral", "No clear direction"]], proposed.direction || "", true) +
-      select("type", "Call type", [["", "Not stated"], ["Fundamental", "Business and earnings"], ["Technical", "Chart analysis"], ["Hype", "Promotion / hype"], ["Event", "A specific event"]], proposed.type || "", true))}
+    ${row("author", "Source", "", field("author", "Author / username", proposed.author, "required") + field("platform", "Website or app", proposed.platform, 'placeholder="e.g. Reddit or The Motley Fool" required'))}
+    ${row("call", "Author’s view", "", field("tickers", "Stock symbols", Array.isArray(proposed.tickers) ? proposed.tickers.join(", ") : proposed.ticker || "", 'placeholder="e.g. NVDA"') +
+      select("direction", "What does the author expect?", [["", "Choose the author’s view"], ...["Long","Short","Avoid","Neutral"].map((key) => [key,directionLabel(key)])], proposed.direction || "", true) +
+      select("type", "What is the prediction based on?", [["", "Choose a topic"], ...["Fundamental","Technical","Hype","Event"].map((key) => [key,typeLabel(key)])], proposed.type || "", true))}
     ${row("posted", "Published", "", field("posted_at", "Post time (include timezone)", posted, 'placeholder="2026-11-20 14:32 ET" required'))}
     ${row("horizon", "Tracking period", "", field("horizon_count", "Timeframe stated by the author", proposed.vague ? "" : proposed.horizon_count, 'type="number" min="1" max="365"') +
       select("horizon_unit", "Timeframe unit", ["months", "weeks", "days"], proposed.horizon_unit || "months") + '<p class="help">Leave the length blank if the author did not give one. Holdview uses one month for chart calls or six months for other calls and records that assumption.</p>')}
     <div class="claim-stated-details">
     ${row("target", "Price target", "", field("target", "Price target stated by the author", proposed.target, 'type="number" step="any"') + select("target_kind", "Target unit", [["price", "USD"], ["percent", "% change"]], proposed.target_kind || "price") + '<p class="help">A price prediction, such as “will reach $200.” A suggestion to buy below a price is a purchase threshold.</p>')}
-    ${row("stop", "Stop price", "", field("stop", "Stop price stated by the author", proposed.stop, 'type="number" step="any" min="0.000001"'))}
-    ${row("benchmark", "Comparison", "", field("benchmark", "Stated benchmark", proposed.benchmark || "SPY") + '<p class="help">SPY is the default comparison. Only change this if the post names another benchmark.</p>')}
-    ${row("chart", "Chart interval", "", select("chart_interval", "Stated chart interval", ["", "1m", "5m", "15m", "1h", "1d", "1wk", "1mo"], proposed.chart_interval || ""))}
-    ${row("options", "Options or leverage", "", select("options_mode", "Options / leverage", [["none", "Stock claim"], ["unscorable", "Options / leverage — no performance score"], ["underlying", "Track the underlying stock only"]], proposed.options_mode || "none"))}
-    ${row("unscorable", "Scoring limitation", "", field("unscorable_reason", "Why can’t this claim be scored?", proposed.unscorable_reason || ""))}
+    ${row("stop", "Exit threshold (stop)", "", field("stop", "Stop price stated by the author", proposed.stop, 'type="number" step="any" min="0.000001"') + '<p class="help">The price where the author says they would exit, such as “sell if it falls to $120.” This does not place an order.</p>')}
+    ${row("benchmark", "Comparison", "", field("benchmark", "Comparison named in the post", proposed.benchmark || "SPY") + '<p class="help">SPY follows the S&amp;P 500 and is the default comparison. Change this only if the post names a different stock or fund to compare with.</p>')}
+    ${row("chart", "Chart interval", "", select("chart_interval", "Time covered by each chart candle", ["", "1m", "5m", "15m", "1h", "1d", "1wk", "1mo"].map((key) => [key,intervalLabel(key)]), proposed.chart_interval || "") + '<p class="help">For example, each candle on an hourly chart represents one hour. Leave this blank if the post does not say.</p>')}
+    ${row("options", "Options or leverage", "", select("options_mode", "What should be tracked?", [["none", "A stock-price prediction"], ["unscorable", "Options or leverage — save without a price score"], ["underlying", "Only the stock price, excluding option returns"]], proposed.options_mode || "none") + '<p class="help">An option’s return can differ greatly from the stock’s. Holdview cannot score the option itself from stock prices.</p>')}
+    ${row("unscorable", "Why there is no price score", "", field("unscorable_reason", "What prevents a price score?", proposed.unscorable_reason || "", 'placeholder="e.g. No stock named, or no prediction about price"'))}
     </div>
     <details class="claim-add-detail"><summary>Add a detail from the post</summary><div class="button-row">
-      ${[["target", "Price target"], ["stop", "Stop price"], ["benchmark", "Different benchmark"], ["chart", "Chart interval"], ["options", "Options / leverage"], ["unscorable", "Scoring limitation"]]
+      ${[["target", "Price target"], ["stop", "Exit threshold (stop)"], ["benchmark", "Different comparison"], ["chart", "Chart interval"], ["options", "Options / leverage"], ["unscorable", "Why there is no price score"]]
         .map(([key, label]) => `<button type="button" class="pill-btn" data-claim-edit="${key}">${label}</button>`).join("")}
     </div></details>
     ${!cap.text ? '<label class="study-switch"><input type="checkbox" name="transcription_confirmed" required>I checked this transcription against the screenshot</label>' : ""}
     ${old ? field("correction_reason", "Why are you correcting it?", "", "required") : ""}
-    <p class="form-error" role="alert"></p><div class="claim-confirm-footer"><button class="primary-pill">${old ? "Save correction" : "Log claim"}</button>
-    <span class="help">${old ? "Keeps the original in the history." : "Saves this claim. Choose Evaluate next for the AI’s verdict."}</span></div></form>`;
+    <p class="form-error" role="alert"></p><div class="claim-confirm-footer"><button class="primary-pill">${old ? "Save correction" : evaluateNext ? "Confirm & evaluate" : "Log claim"}</button>
+    ${evaluateNext ? '<button class="text-button" type="submit" name="save_only">Save only</button>' : `<span class="help">${old ? "Keeps the original in the history." : "Saves this claim. Choose Evaluate next for the AI’s verdict."}</span>`}</div></form>`;
 }
 
 export function bindClaimConfirmation(form) {
@@ -54,17 +55,17 @@ export function bindClaimConfirmation(form) {
   const summaries = () => ({
     quote: val("quote"),
     author: [val("author") || "Author needed", val("platform") || "Source needed"].join(" · "),
-    call: [val("tickers") || "No ticker", { Long: "Bullish", Short: "Bearish", Avoid: "Avoid", Neutral: "No clear direction" }[val("direction")] || "Direction needed",
-      { Fundamental: "Business and earnings", Technical: "Chart analysis", Hype: "Promotion / hype", Event: "Event" }[val("type")] || "Call type needed"].join(" · "),
+    call: [val("tickers") || "No stock named", directionLabel(val("direction")) || "Author’s view needed",
+      typeLabel(val("type")) || "Prediction topic needed"].join(" · "),
     posted: published(),
-    horizon: val("horizon_count") ? `${val("horizon_count")} ${val("horizon_count") === "1" ? val("horizon_unit").replace(/s$/, "") : val("horizon_unit")} · stated by author` :
+    horizon: val("horizon_count") ? `${duration(val("horizon_count"),val("horizon_unit"))} · stated by author` :
       `Not stated · track for ${val("type") === "Technical" ? "one month" : "six months"} by default`,
     target: val("target") ? `${val("target_kind") === "price" ? "$" : ""}${val("target")}${val("target_kind") === "percent" ? "%" : ""}` : "Not stated",
     stop: val("stop") ? "$" + val("stop") : "Not stated",
     benchmark: val("benchmark") || "SPY",
-    chart: val("chart_interval") || "Not stated",
-    options: { none: "Stock claim", unscorable: "Options / leverage · no performance score", underlying: "Options claim · tracking the stock only" }[val("options_mode")],
-    unscorable: val("unscorable_reason") || "No scoring limitation supplied",
+    chart: intervalLabel(val("chart_interval")),
+    options: { none: "Stock-price prediction", unscorable: "Options or leverage · no price score", underlying: "Tracking only the stock price, excluding option returns" }[val("options_mode")],
+    unscorable: val("unscorable_reason") || "No limitation supplied",
   });
   function update() {
     for (const [key, text] of Object.entries(summaries())) form.querySelector(`[data-claim-summary="${key}"]`).textContent = text;

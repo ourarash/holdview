@@ -1,3 +1,4 @@
+import { fieldLabel } from "./ui-format.js";
 export const overlayChoices = [
   ["sma50", "First SMA", "#72a9c5", "sma"],
   ["sma200", "Second SMA", "#a598c7", "sma"],
@@ -77,7 +78,7 @@ export function studiesMenu({ settings, catalog, esc }) {
       : Object.entries(spec.parameters)
           .map(([key, value]) => {
             const [min, max, whole] = spec.ranges?.[key] || [2, 2000, true];
-            return field(`module_${name}_${key}`, key, value, min, max, whole ? 1 : ".1");
+            return field(`module_${name}_${key}`, fieldLabel(key), value, min, max, whole ? 1 : ".1");
           })
           .join("");
     return `<details class="study-tune" data-tune="${name}"><summary>Tune</summary><div class="form-grid">${inputs}</div></details>`;

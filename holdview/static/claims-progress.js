@@ -1,3 +1,4 @@
+import { claimError } from "./claims-language.js";
 // Real job state and elapsed time, without a made-up completion percentage.
 export function claimProgress(root, { api, agent = "codex", model = "", kind = "claim_evaluate" }) {
   const started = Date.now();
@@ -22,12 +23,15 @@ export function claimProgress(root, { api, agent = "codex", model = "", kind = "
     const name = call?.agent || job?.agent || agent;
     const resolved = job?.models?.findLast((item) => item.agent === name && (!call || item.role === call.role));
     const selectedModel = call?.requested_model || resolved?.model || (!call ? model : "");
-    root.querySelector("[data-agent]").textContent = `${name[0].toUpperCase() + name.slice(1)} · ${selectedModel || "CLI default model"}`;
+    root.querySelector("[data-agent]").textContent = `${name[0].toUpperCase() + name.slice(1)} · ${selectedModel || "Agent’s default model"}`;
     stop.disabled = !job?.id || stopping || !["queued", "running"].includes(job.status);
-    const received = Object.values(job?.drafts || {}).some((text) => text.length);
+    const received = call ? !!job?.drafts?.[call.role]?.length : Object.values(job?.drafts || {}).some((text) => text.length);
     status.textContent = stopping ? "Stopping…" : !job ? "Preparing the evidence…" : job.status === "queued" ? "Waiting for the agent…" :
+      job.stage === "research" ? "Researching outside sources…" : job.stage === "reading_sources" ? "Reading and saving sources…" :
       received ? kind === "claim_extract" ? "Receiving proposed claims…" : "Receiving the assessment…" : "Reviewing the evidence…";
-    root.querySelector("[data-activity]").textContent = job?.error || job?.progress?.at(-1) ||
+    const activity = job?.progress?.at(-1);
+    root.querySelector("[data-activity]").textContent = claimError(job?.error) ||
+      (activity?.includes("webSearch") ? "Searching the web for original sources." : activity?.includes("webFetch") ? "Opening a source page." : activity) ||
       (received ? "A response is arriving. The result will be checked before it is saved." : job ? "No response received yet. The timer shows elapsed time, not percent complete." : "Collecting the saved claim and available evidence.");
     elapsed();
   }
@@ -39,9 +43,11 @@ export function claimProgress(root, { api, agent = "codex", model = "", kind = "
   function finish(state, message = "") {
     clearInterval(timer);
     stop.disabled = true;
+    stop.hidden = true;
     root.querySelector("progress").hidden = true;
-    status.textContent = state === "completed" ? kind === "claim_extract" ? "Proposal ready" : "Assessment saved" : ["stopped", "cancelled"].includes(state) ? "Stopped" : "Evaluation needs attention";
-    if (message) root.querySelector("[data-activity]").textContent = message;
+    status.textContent = state === "completed" ? kind === "claim_extract" ? "Prediction ready to check" : "Assessment saved" : ["stopped", "cancelled"].includes(state) ? "Stopped" : kind === "claim_extract" ? "Could not read this post" : "Could not finish the evaluation";
+    root.querySelector("[data-activity]").textContent = message ? claimError(message) : ["stopped","cancelled"].includes(state)
+      ? "You can start again when you’re ready." : state === "completed" ? "The saved result is ready to open." : "Try again. If this keeps happening, check the selected agent in the Agents menu.";
   }
   update(null);
   return { update, finish };

@@ -128,15 +128,15 @@ def catalog(store):
         when=meta.get('captured','') if role=='capture' else report_date if role=='pdf' else created
         names={'policy':'Investment policy','settings':'Settings','playbook':PurePosixPath(path).stem.title(),
                'review':'Review','overview':'Portfolio overview','digest':'Digest','brief':'Brief',
-               'investigation':'Investigation','signal':'Signal research','brief_proposal':'Proposed brief','brief_history':'Previous brief','file_history':'Previous edit','weekly_batch':'Weekly reviews'}
+               'investigation':'Investigation','signal':'Signal research','brief_proposal':'Proposed brief','brief_history':'Previous brief','file_history':'Previous edit','weekly_batch':'Weekly reviews','claim_evaluate':'Claim check','claim_extract':'Internal claim extraction'}
         title=meta.get('name') if role in {'pdf','capture'} else names.get(role)
         if not title: title=PurePosixPath(path).name
-        if role in {'review','overview','digest','investigation','signal','weekly_batch'} and when:title+=' · '+_analysis_date(when,timezone)
+        if role in {'review','overview','digest','investigation','signal','weekly_batch','claim_evaluate'} and when:title+=' · '+_analysis_date(when,timezone)
         if role=='pdf' and report_date and report_date not in title:title+=' · '+_short(report_date,timezone)
         if role=='capture' and when:title+=' · '+_short(when,timezone)
-        group='policy' if role in {'policy','settings','playbook'} else 'data' if role in {'data','evidence','file_history','brief_history'} or folder=='chats' else 'company' if len(tickers)==1 else 'research'
+        group='policy' if role in {'policy','settings','playbook'} else 'data' if role in {'data','evidence','file_history','brief_history','claim_extract'} or folder=='chats' else 'company' if len(tickers)==1 else 'research'
         row={**f,'role':role,'tickers':tickers,'title':title,'group':group,'sort_date':str(when),'freshness':'current',
-             'freshness_label':'','freshness_reason':'','older':role in {'brief_history','file_history'}}
+             'description':meta.get('focus') or meta.get('description') or meta.get('report_type') or '', 'freshness_label':'','freshness_reason':'','older':role in {'brief_history','file_history'}}
         rows.append(row)
     by_path={r['path']:r for r in rows}
     def mark(row,state,label,reason,latest=''):

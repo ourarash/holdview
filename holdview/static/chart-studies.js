@@ -21,14 +21,12 @@ export const extraPanes = {
 export function selectStudy(state, key) {
   const mapped =
     { trend: "sma", momentum: "macd", stretch: "rsi", drawdown: "high", bollinger: "bb" }[key] || key;
-  state.chartOverlays = Object.fromEntries(
-    ["sma50", "sma200", "bb", "high", ...extraOverlays].map((id) => [id, false]),
-  );
+  state.chartOverlays = { ...state.chartOverlays };
   if (mapped === "sma") state.chartOverlays.sma50 = state.chartOverlays.sma200 = true;
   else if (["bb", "high", ...extraOverlays].includes(mapped)) state.chartOverlays[mapped] = true;
   if (key === "stretch") state.chartOverlays.bb = true;
   state.chartIndicator = ["rsi", "macd", ...Object.keys(extraPanes)].includes(mapped) ? mapped : "none";
-  state.chartPanes = state.chartIndicator === "none" ? [] : [state.chartIndicator];
+  state.chartPanes = [...new Set([...(state.chartPanes || []), ...(state.chartIndicator === "none" ? [] : [state.chartIndicator])])];
 }
 export function sequentialMarkers(rows, timeOf) {
   return rows.flatMap((row) => {

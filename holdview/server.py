@@ -427,6 +427,10 @@ def make_server(app, port=0, *, remote_only=False):
                     from .market import price_cache_base
                     price_cache_base(ticker)
                     return self.send(out(action_for(app.store, ticker, portfolio(app.store, raw=True))))
+                if path.path == "/api/chart/context":
+                    ticker = q.get('ticker', [''])[0].upper()
+                    return self.send({'journal': [r for r in app.store.journal() if r['ticker'] == ticker],
+                                      'filings': [r for r in app.store.rows('filings/events.csv') if r['ticker'] == ticker]})
                 if path.path == "/api/conversations":
                     return self.send({"conversations": app.conversations(q.get("kind", ["chat"])[0])})
                 if path.path == "/api/agents/models":

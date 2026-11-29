@@ -1,0 +1,28 @@
+:root { --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:24px;--space-6:32px;--type-small:12px;--type-body:14px;--type-title:20px; }
+.ui-facts {display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1fr);gap:10px 20px;font-size:13px;line-height:1.6;margin:16px 0;max-width:640px;}
+.ui-facts dt {color:var(--text-muted);}
+.ui-facts dd {margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;}
+.ui-explanation {margin:20px 0;}
+.ui-explanation > p {max-width:66ch;line-height:1.7;}
+.ui-explanation details,.ui-explanations details {margin-top:14px;line-height:1.7;}
+.ui-component {padding:20px 0;border-bottom:1px solid var(--border);}
+.ui-component h3 {font-size:15px;margin:0;}
+.ui-component > .ui-explanation h3 {font-size:13px;color:var(--text-muted);}
+.ui-explanations h2 {font-size:21px;margin:0;}
+.ui-explanations {max-width:760px;}
+.ui-explanations details summary,.ui-explanation details summary {cursor:pointer;color:var(--text-soft);}
+.ui-explanations p,.ui-explanations dd {user-select:text;}
+#workspaceOpening {position:fixed;top:110px;left:260px;right:24px;z-index:80;user-select:text;}
+.chart-loading {min-height:360px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);}
+.sidebar-resize-handle {position:absolute;right:-7px;top:0;bottom:0;width:14px;cursor:col-resize;z-index:25;touch-action:none;}
+.sidebar-resize-handle:after {content:"";position:absolute;left:6px;top:0;bottom:0;width:2px;}
+.sidebar-resize-handle:hover:after,.sidebar-resize-handle:focus-visible:after,.sidebar-resize-handle.is-dragging:after {background:var(--primary);}
+.discuss-resize-handle {touch-action:none;}
+.sidebar-file-info {border:1px solid var(--border);border-radius:50%;width:17px;height:17px;font-size:10px;color:var(--text-muted);background:transparent;cursor:pointer;align-self:start;flex-shrink:0;}
+.sidebar-file-row.role-file-row {grid-template-columns:minmax(0,1fr) 18px 18px;}
+.sidebar-file-row.role-file-row .sidebar-file-info {grid-column:2;grid-row:1;margin-top:6px;}
+.sidebar-file-row.role-file-row .sidebar-row-more {grid-column:3;grid-row:1;}
+.sidebar-file-row.role-file-row .freshness-pill {grid-column:1/-1;}
+.selectable-text {user-select:text;overflow-wrap:anywhere;}
+@media(min-width:701px){.repo-sidebar {position:relative;}}
+@media(max-width:700px){#workspaceOpening{left:16px;right:16px;top:100px;}.ui-facts {grid-template-columns:minmax(90px,.8fr) minmax(0,1fr);gap:8px 12px;}.sidebar-resize-handle {display:none;}}

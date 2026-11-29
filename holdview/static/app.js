@@ -1,3 +1,5 @@
+import { factsTable } from "./ui-format.js";
+import { setupPanelLayout } from "./panel-layout.js";
 import { setupSignalUI } from "./signal-ui.js";
 import { setupFollowingUI } from "./following-ui.js";
 import { setupClaimsUI } from "./claims-ui.js";
@@ -787,7 +789,7 @@ document.addEventListener("click", async (e) => {
       const record = state.data.reviews.find((r) => r.path === t.dataset.path);
       modal(
         "Review run details",
-        `<pre>${esc(JSON.stringify({ ...record, body: undefined }, null, 2))}</pre>`,
+        factsTable({Type:record.kind,Created:record.created,Agents:record.agents?.map((a)=>a.agent+" · "+a.model).join("; ") || "Not recorded",Sources:record.attachments?.length ?? "Not recorded",Research:record.web_research?.used === true ? "Web research used" : "See recorded source details"},esc) + `<details><summary>Technical metadata</summary><pre>${esc(JSON.stringify({ ...record, body: undefined }, null, 2))}</pre></details>`,
       );
       return;
     }
@@ -1228,14 +1230,21 @@ const workflows = setupWorkflowUI({
   showJob,
 });
 
+setupPanelLayout();
+
+// Loading text remains selectable while startup controls stay protected.
+const openingMessage = $("#workspaceOpening");
+if (openingMessage) document.body.append(openingMessage);
 refresh(false)
   .then(async () => {
     await router.restore();
     $("#appShell").inert = false;
+    openingMessage?.remove();
     await agentUI.restore();
   })
   .catch((error) => {
     $("#appShell").inert = false;
+    openingMessage?.remove();
     showError(error);
   });
 

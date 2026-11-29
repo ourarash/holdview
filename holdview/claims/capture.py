@@ -89,7 +89,7 @@ def capture_page(store, url, *, allow_loopback=False):
                 redirects.append(navigation['url'])
             page.wait_for_timeout(1200)
             text = page.locator('body').inner_text(timeout=5000)
-            wall = page.locator('input[type=password]').count() or response and response.status in {401, 403, 429}
+            wall = page.locator('input[type=password]').count() or response and response.status >= 400
             if wall or not text.strip():
                 raise ValueError('This needs the post text or a screenshot from your signed-in browser. No sign-in was attempted.')
             metadata = page.locator('meta[property],meta[name],time[datetime]').evaluate_all(

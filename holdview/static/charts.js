@@ -1,3 +1,4 @@
+import { indicatorDetails } from "./ui-format.js";
 import { actionPill } from "./action-ui.js";
 import { chartToolbar, isIntraday, candleLabel, chartRanges, defaultChartRange } from "./chart-toolbar.js";
 import { legacyPeriods, signalPanel, miniSignal } from "./signal-ui.js";
@@ -61,7 +62,9 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     perTicker[state.ticker] = Object.fromEntries(preferenceKeys.map((k) => [k, state[k]]));
     localStorage.setItem("holdview-charts", JSON.stringify(perTicker));
   };
+  const cache = new Map(), pending = new Map();
   const stop = () => {
+    state.chartStudyUpdate = null;
     state.chartCleanup?.();
     state.chartCleanup = null;
     state.chartMenuCleanup?.();
@@ -71,7 +74,11 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     state.chartContext = null;
   };
   const context = () => (state.view === "ticker" && state.tab === "chart" ? state.chartContext : null);
-  async function render(target) {
+  async function render(target, prepared = null) {
+    const expanded=prepared?[...target.querySelectorAll('details[open]')].map(el=>el.id?'#'+el.id:el.dataset.tune?'[data-tune="'+el.dataset.tune+'"]':el.classList.length?'details.'+[...el.classList].join('.'):null).filter(Boolean):[];
+    const drafts=prepared?[...target.querySelectorAll('input[name]:not([type=checkbox]):not([type=radio])')].map(el=>[el.name,el.value]):[];
+    let preservedRange;
+    try { if(target.querySelector("#chartMount canvas")) preservedRange=state.chart?.timeScale().getVisibleLogicalRange(); } catch {}
     stop();
     restoreTicker(state.ticker);
     if (state.signalPlot?.ticker === state.ticker) {
@@ -91,57 +98,51 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       state.tab === "chart" &&
       target.isConnected &&
       sequence === state.chartSeq;
-    target.innerHTML = `<div class="card" role="status">Loading ${esc(ticker)} price history${source === "yahoo" ? " from Yahoo Finance" : ""}…</div>`;
-    let warning = "";
-    async function history(symbol) {
-      if (source === "yahoo")
-        try {
-          await api("/api/prices/refresh", {
-            ticker: symbol,
-            source,
-            interval,
-            use_cache: true,
-          });
-        } catch (e) {
-          warning += `${symbol}: ${e.message} `;
-        }
-      return api(`/api/prices?ticker=${encodeURIComponent(symbol)}&source=${source}&interval=${interval}`);
-    }
-    let r, comparison;
-    try {
-      r = await history(ticker);
-    } catch (e) {
-      warning += e.message;
-      r = { rows: [], source: [] };
-    }
-    const compare =
-      /^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(state.chartCompare || "") && state.chartCompare !== ticker
-        ? state.chartCompare
-        : "";
-    let signal;
-    try {
-      signal = await api("/api/signals/read", {
-        ticker,
-        interval,
-        source: source,
-        periods: p,
-      });
-      r.rows = signal.rows;
-      state.signalSnapshot = signal;
-      state.data.signals[ticker] = signal;
-      state.data.actions[ticker] = signal.action;
-    } catch (e) {
-      warning += `Signal unavailable: ${e.message} `;
-    }
-    if (compare)
-      try {
-        comparison = await history(compare);
-      } catch (e) {
-        warning += `${compare}: ${e.message}`;
+    const key=JSON.stringify([ticker,source,interval,p,state.chartCompare || ""]);
+    const saved=prepared || cache.get(key);
+    if(!saved) target.innerHTML = `<div class="card chart-loading" role="status">Opening saved ${esc(ticker)} prices…</div>`;
+    let warning=saved?.warning || "", fetched=false;
+    const cachedHistory=(symbol)=>api(`/api/prices?ticker=${encodeURIComponent(symbol)}&source=${source}&interval=${interval}`);
+    let r=saved?.r, signal=saved?.signal, comparison=saved?.comparison;
+    if(!r) {
+      try { r=await cachedHistory(ticker); } catch(e) { warning=e.message;r={rows:[],source:[]}; }
+      if(!current()) return;
+      if(!r.rows.length && source === "yahoo") {
+        target.innerHTML=`<div class="card chart-loading" role="status">Fetching ${esc(ticker)} ${esc(candleLabel(interval).toLowerCase())} prices…</div>`;
+        try {await api("/api/prices/refresh",{ticker,source,interval,use_cache:true});fetched=true;r=await cachedHistory(ticker);}catch(e){warning=e.message;}
       }
-    if (!current()) return;
-    await refresh(false);
-    if (!current()) return;
+    }
+    const summary=state.data.signals?.[ticker];
+    const summaryClose=summary?.modules?.sma?.values?.close;
+    if(!signal && summary?.interval === interval && summary?.source === (source || r.source[0]?.source) && summary?.bar_date === r.rows.at(-1)?.date?.slice(0,10) && summary?.catalog && summaryClose != null && Number(summaryClose) === Number(r.rows.at(-1)?.close)) {
+      signal={...summary,rows:r.rows,latest:Object.assign({},...Object.values(summary.modules || {}).map((m)=>m.values || {}))};
+    }
+    const compare=/^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(state.chartCompare || "") && state.chartCompare!==ticker ? state.chartCompare : "";
+    if(signal) {r={...r,rows:signal.rows};state.signalSnapshot=signal;state.data.signals[ticker]=signal;state.data.actions[ticker]=signal.action;}
+    if(!current())return;
+    if(!target._chartInteractionBound) {
+      target._chartInteractionBound=true;
+      target.addEventListener("pointerdown",()=>{target._chartPointerDown=true;},{capture:true,passive:true});
+      for(const event of ["pointerup","pointercancel"])window.addEventListener(event,()=>{target._chartPointerDown=false;},{passive:true});
+    }
+    const complete=async(force=false)=>{
+      if(prepared && !force)return;
+      if(!pending.has(key)) pending.set(key,(async()=>{
+        let message="";
+        if(source === "yahoo" && !fetched)try{await api("/api/prices/refresh",{ticker,source,interval,use_cache:true});}catch(e){message=e.message;}
+        const results=await Promise.allSettled([cachedHistory(ticker),api("/api/signals/read",{ticker,interval,source,periods:p}),compare?cachedHistory(compare):Promise.resolve(null),api("/api/chart/context?ticker="+encodeURIComponent(ticker))]);
+        const next={r:results[0].status==="fulfilled"?results[0].value:r,signal:results[1].status==="fulfilled"?results[1].value:null,comparison:results[2].status==="fulfilled"?results[2].value:null,warning:message};
+        if(results[1].status==="rejected")next.warning+=(next.warning?" · ":"")+"Indicators could not be updated. "+results[1].reason.message;
+        if(results[3].status==="fulfilled" && current()) {
+          for(const field of ["journal","filings"])state.data[field]=[...(state.data[field] || []).filter(item=>item.ticker!==ticker),...results[3].value[field]];
+        }
+        cache.set(key,next);return next;
+      })().finally(()=>pending.delete(key)));
+      try {const next=await pending.get(key);
+        while(current() && target._chartPointerDown) await new Promise(resolve=>setTimeout(resolve,50));
+        if(current())await render(target,next);
+      }catch(e){if(current())showError(e);}
+    };
     const metadata = r.source[0] || {},
       sourceControl =
         source || (["yahoo", "tiingo", "fmp"].includes(metadata.source) ? metadata.source : "local");
@@ -159,7 +160,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         : row.date;
     const quote =
       state.data.portfolio.queue.find((q) => q.ticker === ticker)?.quote ||
-      (await api("/api/quotes?ticker=" + ticker)).quote;
+      {kind:"Saved closing price",price:r.rows.at(-1)?.close == null ? null : Number(r.rows.at(-1).close),as_of:r.rows.at(-1)?.date,market_status:"unknown"};
     if (!current()) return;
     if (signal) {
       if ($(".header-trend")) $(".header-trend").innerHTML = miniSignal(signal, ticker, esc);
@@ -213,7 +214,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       `${metadata.fetched ? "Fetched " + esc(new Date(metadata.fetched).toLocaleString()) + ". " : ""}` +
       `<span id="chartReturnBase"></span><span id="chartAutoStatus"></span></p><div id="chartReadout"` +
       ` class="chart-readout" aria-label="Chart OHLCV"></div><div class="chart-with-signal"><div id="chartMount"` +
-      ` class="chart-mount"></div>${signalPanel(signal, esc)}</div><div id="technicalFacts" class="technical-facts"></div><details` +
+      ` class="chart-mount" data-calculations-ready="${!!signal?.distances}"></div>${signalPanel(signal, esc)}</div><div id="technicalFacts" class="technical-facts"></div><details` +
       ` class="chart-provenance"><summary>Source and adjustments</summary><p class="help">` +
       `${esc(r.chart_note || "")}` +
       `</p><p class="help">` +
@@ -225,6 +226,8 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       ` class="table-wrap"></div></details><p class="help"><a` +
       ` href="https://www.tradingview.com/lightweight-charts/" target="_blank" rel="noopener">Charts` +
       ` by TradingView Lightweight Charts</a></p></div>`;
+    $("#exportChartData").disabled=!signal?.distances;
+    $("#exportChartData").textContent=signal?.distances?"Download chart CSV":"Preparing calculated chart data…";
     $("[name=priceSource]").value = sourceControl;
     $("[name=interval]").value = interval;
     $("[name=indicator]").value = state.chartIndicator || "none";
@@ -291,14 +294,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             ) +
             `</p>`,
         );
-      const raw = spec.fields.map((k) => `${k}: ${signal.latest[k] ?? "Unavailable"}`).join(" · ");
-      modal(
-        spec.name,
-        `<p>${esc(spec.explanation)}</p><p>${esc(spec.formula)}</p>
-        <p class="help">Minimum history: ${spec.minimum_history} candles. Parameters: ${esc(JSON.stringify(spec.parameters))}.</p>
-        <p>${esc(raw)}</p><p class="help">Closed candle ${esc(signal.bar_time || "unavailable")}; ${esc(signal.source)}.
-        Chart visibility does not change gauge votes. Enable gauge modules in Signal settings.</p>`,
-      );
+      modal(spec.name,indicatorDetails({...spec,values:Object.fromEntries(spec.fields.map((k)=>[k,signal?.latest?.[k]]))},esc));
     };
     $$("[data-study-info]").forEach((el) => (el.onclick = () => studyInfo(el.dataset.studyInfo)));
     $("#paneInfo").onclick = () => studyInfo(state.chartIndicator);
@@ -418,7 +414,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
                 }),
               ),
             );
-            if (current()) await render(target);
+            if (current()) { cache.delete(key); await complete(true); }
             const failed = refreshed.filter((r) => r.status === "rejected");
             if (failed.length) throw Error(failed.map((r) => r.reason.message).join("; "));
           } catch (e) {
@@ -432,6 +428,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     if (!r.rows.length) {
       $("#chartMount").innerHTML =
         '<div class="empty-state"><p>No price history available. Check the ticker and use Refresh prices.</p></div>';
+      complete();
       return;
     }
     const bars = r.rows.map((row) => ({
@@ -761,7 +758,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       });
       if ($("#vwap").checked) addCurve("vwap", "Session VWAP", "#cbb37c");
       let drawCloud = () => {};
-      if ($("#ichimoku").checked) {
+      if ($("#ichimoku").checked && signal?.params?.parameters?.ichimoku) {
         for (const [field, label, color] of [
           ["tenkan", "Tenkan", "#72a9c5"],
           ["kijun", "Kijun", "#cf817b"],
@@ -1139,11 +1136,25 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       (el) =>
         (el.onclick = () => {
           applyPreset(state, el.dataset.chartPreset);
-          rerender();
+          for(const [id] of overlayChoices) $("#"+id).checked=!!state.chartOverlays?.[id];
+          for(const name of Object.keys(paneNames)) $("#pane-"+name).checked=state.chartPanes.includes(name);
+          $("[name=indicator]").value=state.chartIndicator;
+          signalToggle();save();redraw();
         }),
     );
+    state.chartStudyUpdate=(key)=>{
+      selectStudy(state,key);
+      for(const [id] of overlayChoices) $("#"+id).checked=!!state.chartOverlays?.[id];
+      for(const name of Object.keys(paneNames)) $("#pane-"+name).checked=state.chartPanes.includes(name);
+      $("[name=indicator]").value=state.chartIndicator;
+      save();redraw();
+    };
     redraw();
+    if(preservedRange) state.chart?.timeScale().setVisibleLogicalRange(preservedRange);
+    for(const selector of expanded){const el=target.querySelector(selector);if(el)el.open=true;}
+    for(const [name,value] of drafts){const el=target.querySelector('input[name="'+name+'"]');if(el)el.value=value;}
     save();
+    if(!prepared) complete();
   }
   return { render, stop, context };
 }

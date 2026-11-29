@@ -15,6 +15,8 @@ def chart(page):
     page.get_by_role('button',name='Open trend chart for NVDA',exact=True).click()
     expect(page.get_by_label('Price curve legend',exact=True)).to_be_visible()
 
+    page.wait_for_function('document.querySelector("#chartMount")?.dataset.calculationsReady === "true"')
+
 
 def test_wheel_scroll_pan_zoom_and_live_mute_legend(browser_page):
     page=browser_page;chart(page)
@@ -116,8 +118,8 @@ def test_chart_toolbar_gauge_wrapping_prices_and_unlabeled_signal_markers(browse
     assert all(not marker.get('text') for marker in arrows)
     assert len({(str(m['time']),m['position']) for m in arrows})==len(arrows)
     page.get_by_role('button',name='Explain Trend',exact=True).click()
-    expect(page.locator('.signal-breakdown')).to_contain_text('Values and formula')
-    assert page.locator('.signal-breakdown').evaluate('(el)=>el.scrollWidth <= el.clientWidth+1')
+    expect(page.locator('.ui-explanations')).to_contain_text('How it is calculated')
+    assert page.locator('.ui-explanations').evaluate('(el)=>el.scrollWidth <= el.clientWidth+1')
     page.get_by_role('button',name='Close dialog',exact=True).click()
     page.get_by_role('button',name='Explain action for NVDA',exact=True).last.click()
     page.get_by_role('button',name='Open saved review',exact=True).click()

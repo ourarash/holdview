@@ -1,5 +1,7 @@
 """Small file-backed workspace. Originals and dated evidence are immutable."""
 from __future__ import annotations
+from functools import lru_cache
+from copy import deepcopy
 
 import csv
 import hashlib
@@ -40,7 +42,15 @@ def markdown_record(meta, body):
 
 
 def read_record(path):
-    text = path.read_text(encoding="utf-8")
+    path = Path(path)
+    stat = path.stat()
+    meta, body = _read_record_cached(str(path.resolve()), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+    return deepcopy(meta), body
+
+
+@lru_cache(maxsize=128)
+def _read_record_cached(filename, mtime_ns, ctime_ns, size):
+    text = Path(filename).read_text(encoding="utf-8")
     if text.startswith("---\n"):
         parts = text.split("---\n", 2)
         if len(parts) == 3:

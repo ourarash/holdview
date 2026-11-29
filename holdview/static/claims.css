@@ -263,12 +263,33 @@
 }
 .claim-rank-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1.7fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
   gap: 12px;
   padding: 13px 0;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
+.claim-rank-row small { display:block; color:var(--text-muted); line-height:1.6; margin-top:6px; }
+.claim-rank-row > * { min-width:0; overflow-wrap:anywhere; }
+.claim-intro { max-width:700px; line-height:1.7; margin:-10px 0 22px; }
+.claim-card-reason { margin:10px 0 0; line-height:1.7; }
+.claim-card-heading { flex-wrap:wrap; align-items:flex-start; }
+.claim-record-details { border-top:1px solid var(--border); margin-top:16px; padding-top:14px; font-size:13px; line-height:1.7; }
+.claim-record-details summary { cursor:pointer; color:var(--text-soft); }
+.claim-record-details ul { padding-left:20px; }
+.claim-record-details li { margin:8px 0; }
+.claim-chart-legend { display:flex; flex-wrap:wrap; gap:8px 18px; line-height:1.6; margin-top:12px; }
+.claim-chart-legend i { font-style:normal; }
+.claim-original dt { max-width:100px; }
+.claim-original dl { line-height:1.7; }
+.claim-check { display:block; }
+.claim-check > div { margin-top:10px; }
+.claim-check blockquote { margin:10px 0; padding:8px 12px; border-left:2px solid var(--border-strong); font:inherit; line-height:1.7; }
+.claim-check blockquote small { display:block; font:11px var(--font-ui); margin-bottom:7px; }
+.claim-check > div > p { line-height:1.7; }
+.claim-research-summary { margin-top:16px; font-size:13px; line-height:1.7; }
+.claim-research-summary li { overflow-wrap:anywhere; }
+.claim-research-summary li > small { display:block; color:var(--text-muted); }
 .claim-too-few {
   color: var(--text-muted);
   padding-top: 14px;
@@ -398,6 +419,12 @@
 .claim-source-preflight .button-row { gap:16px; }
 .claim-report-choices { border:0; padding:0; }
 .claim-report-choices legend { font-size:13px; }
+.claim-report-row { display:flex; align-items:flex-start; gap:14px; border-bottom:1px solid var(--border); padding:13px 0; }
+.claim-report-row > label { display:flex; gap:10px; flex:1; min-width:0; cursor:pointer; font-size:13px; line-height:1.6; }
+.claim-report-row input { margin-top:4px; flex-shrink:0; }
+.claim-report-row strong { font-weight:500; overflow-wrap:anywhere; }
+.claim-report-row small { display:block; color:var(--text-muted); font-size:11px; margin-top:4px; }
+.claim-report-row > a { white-space:nowrap; font-size:12px; margin-top:3px; }
 .claim-running { border:1px solid var(--border); border-radius:10px; background:var(--surface-note); padding:18px; margin:18px 0; }
 .claim-running-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:14px; }
 .claim-running [data-elapsed] { color:var(--text-muted); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
