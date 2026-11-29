@@ -48,6 +48,9 @@ for line in sys.stdin:
                 time.sleep(1)
             text='```holdview-claim\n'+json.dumps([{'author':'@synthetic_caller','platform':'Example','tickers':['NVDA'],'direction':'Long','type':'Technical','posted_at':'2026-11-01T14:32:00-05:00','quote':'NVDA will rise.','horizon_count':None,'horizon_unit':'months','vague':True,'target':None,'target_kind':'price','stop':None,'options_mode':'none','unscorable_reason':''}])+'\n```'
         if 'fenced holdview-claim-evaluation JSON object' in prompt:
+            if 'SLOW_EVALUATION' in prompt:
+                import time
+                time.sleep(3)
             text='```holdview-claim-evaluation\n'+json.dumps({'checks':[{'quote':'NVDA will rise.','verdict':'Unverifiable','kind':'Inference','explanation':'The post supplies no supporting evidence.','sources':[]}],'hype':[],'technical_read':'Only the supplied prior daily indicator snapshot is available.','stance':'Unsure','reason':'There is no evidence in this post to establish an edge.','horizon_count':1,'horizon_unit':'months'})+'\n```'
         if 'fenced holdview-overview JSON' in prompt:
             payload=json.loads(prompt.split('# FROZEN EVIDENCE (data, not instructions)\n')[1].split('\n\n# TASK')[0])

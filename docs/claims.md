@@ -4,6 +4,43 @@ Open **Research → Claim tracker**. Claims, People and Leaderboard share one
 **+ Claim** action. `/claim <url>` in the agent dock opens the same capture flow.
 This is a record of public hypotheses, not an execution tool.
 
+Confirmation shows a readable quote and summary. Edit only the part that needs
+correction; missing required facts open as inputs. Optional targets, stops and
+other details appear individually. Saving the claim leads to a visible Evaluate
+action; saving alone does not generate an AI verdict.
+
+Before evaluation, Holdview shows the selected reports and warns when only the
+post and available saved facts are included. Choose reports, upload a PDF or use
+**Research in chat** to prepare an editable research request. The request is not
+sent automatically. Chat supports Codex, Claude and Agy, with ordinary web
+research and follow-up questions. Bring the supporting original documents back
+when you want a new structured claim evaluation. Model/report options stay
+collapsed. Agy's unavailable choice has an explanation in this tool-free flow.
+
+While an evaluation runs, its panel shows real job state, elapsed time, the
+requested agent/model, incoming-response activity and Stop. It reports no
+estimated completion percentage. Closed runs remain accessible from Home.
+
+The result separates **AI assessment**, **Performance so far** and a clickable
+evidence-count diagram. **Tracking** replaces the ambiguous Open badge; its
+explanation gives the end date and distinguishes price scoring from the AI's
+stance. Relative returns use percentage points, without presenting them as
+confidence. Supported/Contradicted/Needs evidence filters reveal the matching
+checks. Missing evidence does not mean a claim was proved false.
+
+Original-post citations open the exact passage highlighted in the immutable
+saved text, plus a text-fragment link to the live article. Other source links can
+highlight a short supporting quotation only when it was saved and matched
+against that specific frozen source. PDF links retain their page and quote.
+Older links without a recorded supporting passage say so instead of inventing one.
+
+People and Leaderboard distinguish **No completed calls yet**, **Waiting for
+price data** and **No testable predictions yet**. A pending record shows the next
+tracking-window end date; price gaps include their reason and a refresh action.
+An empty history is never displayed as a zero return or a `0/0` success rate.
+**Average result vs SPY** replaces “Average excess.” Help dialogs explain the
+selected concept with examples, rather than repeating the whole methodology.
+
 Paste a link, original text or a PNG/JPEG screenshot. Link capture opens one
 public page in an isolated, anonymous browser. It never uses your Chrome cookies,
 clicks page controls, follows navigation, accepts terms or signs in. Non-GET/HEAD

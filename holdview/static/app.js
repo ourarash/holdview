@@ -1145,7 +1145,7 @@ const charts = setupCharts({
   renderContexts,
   modal,
 });
-const claimUI = setupClaimsUI({state, api, esc, modal, navigate, pollJob, showError, toast, mountModelPicker});
+const claimUI = setupClaimsUI({state, api, esc, modal, navigate, pollJob, showError, toast, mountModelPicker, compose: (text) => agentUI.compose(text)});
 setupFollowingUI({
   state,
   api,
