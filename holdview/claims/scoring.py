@@ -3,6 +3,7 @@ from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo
+import warnings
 
 from ..indicators.core import dec, mean
 from ..market import prices_for_chart, price_cache_base
@@ -15,7 +16,15 @@ from .store import claims, records, append
 @lru_cache(maxsize=1)
 def calendar():
     import exchange_calendars as xc
-    return xc.get_calendar('XNYS', start='1990-01-01', end='2045-12-31')
+    import pandas as pd
+    # exchange_calendars 4.x intentionally converts its UTC schedule to ns
+    # arrays via Series.values. Ignore only that upstream pandas 3.1 notice,
+    # during calendar construction; keep all other warnings visible.
+    with warnings.catch_warnings():
+        warnings.filterwarnings('ignore', category=getattr(pd.errors, 'Pandas4Warning', DeprecationWarning),
+                                message='Series.values returning an ndarray that drops timezone information for DatetimeTZDtype is deprecated.*',
+                                module=r'pandas\.core\.series')
+        return xc.get_calendar('XNYS', start='1990-01-01', end='2045-12-31')
 
 
 @lru_cache(maxsize=8192)
