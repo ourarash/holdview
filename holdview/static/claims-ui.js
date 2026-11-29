@@ -24,6 +24,24 @@ export function setupClaimsUI({
   let sequence = 0,
     data = null,
     detail = null;
+  let cacheState, loadedAt = 0, loading, cacheVersion = 0;
+  function invalidate() { data = null; loadedAt = 0; loading = null; cacheVersion++; }
+  async function loadClaims() {
+    if (data && cacheState === state.data && Date.now() - loadedAt < 60_000) return data;
+    if (!loading) {
+      const sourceState = state.data;
+      const version = cacheVersion;
+      const pending = api("/api/claims").then((result) => {
+        if (version !== cacheVersion) return loadClaims();
+        data = result;
+        cacheState = sourceState;
+        loadedAt = Date.now();
+        return result;
+      }).finally(() => { if (loading === pending) loading = null; });
+      loading = pending;
+    }
+    return loading;
+  }
   let resizeTimer;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
@@ -50,9 +68,8 @@ export function setupClaimsUI({
     const target = $("#claimTracker"),
       version = ++sequence;
     if (!target) return;
-    target.innerHTML =
-      '<p class="help" role="status">Loading saved claims…</p>';
-    data = await api("/api/claims");
+    if (!data) target.innerHTML = '<p class="help" role="status">Loading saved claims…</p>';
+    await loadClaims();
     let tab = state.claimTab || "claims",
       body;
     if (tab === "detail") {
@@ -123,6 +140,7 @@ export function setupClaimsUI({
             ? { correction_of: old.root_id, expected_revision: old.id }
             : {}),
         });
+        invalidate();
         $("#modal").close();
         open("detail", result.claims[0].root_id);
         toast(
@@ -199,6 +217,7 @@ export function setupClaimsUI({
         if (box.isConnected && $("#modal").open)
           chooseCandidate(cap, result.claim_candidates);
       } else {
+        invalidate();
         $("#modal").close();
         if (result.claim_evaluations?.[0])
           open("detail", result.claim_evaluations[0].claim_id);
@@ -344,6 +363,7 @@ export function setupClaimsUI({
         if (result.status !== "completed")
           throw Error(result.error || result.status);
         remember(result);
+        invalidate();
         if (!form.isConnected || !$("#modal").open) return;
         $("#modal").close();
         await mount();
@@ -357,7 +377,7 @@ export function setupClaimsUI({
     };
   }
   async function strip(target, ticker) {
-    const result = await api("/api/claims");
+    const result = await loadClaims();
     if (
       !target.isConnected ||
       state.ticker !== ticker ||
@@ -439,6 +459,7 @@ export function setupClaimsUI({
         el.textContent = "Refreshing cached evidence…";
         try {
           const result = await api("/api/claims/refresh", {});
+          invalidate();
           await mount();
           if (Object.keys(result.errors || {}).length)
             toast("Some prices unavailable; cached data was preserved");

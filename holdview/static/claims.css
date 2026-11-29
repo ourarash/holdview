@@ -364,3 +364,7 @@
     margin-top: 10px;
   }
 }
+.claim-page-actions select {
+  padding-right: 32px;
+  min-width: 155px;
+}

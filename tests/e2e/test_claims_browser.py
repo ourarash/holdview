@@ -18,6 +18,24 @@ def tracker(page):
     expect(page.get_by_role('heading',name='Claim tracker',exact=True)).to_be_visible()
 
 
+def test_claim_tabs_reuse_state_but_refresh_and_saved_changes_invalidate_it(browser_page,app):
+    page=browser_page;requests=[]
+    page.on('request',lambda request:requests.append(request.url) if request.url.endswith('/api/claims') else None)
+    tracker(page)
+    expect(page.get_by_role('heading',name='Keep a call you want to test',exact=True)).to_be_visible()
+    assert len(requests)==1
+    for tab in ('People','Leaderboard','Claims'):
+        page.locator('.claim-toolbar').get_by_role('button',name=tab,exact=True).click()
+    expect(page.get_by_role('heading',name='Keep a call you want to test',exact=True)).to_be_visible()
+    assert len(requests)==1
+    seed(app)
+    page.reload();tracker(page)
+    expect(page.locator('.claim-list-card')).to_have_count(1)
+    assert len(requests)==2
+    page.locator('.claim-toolbar').get_by_role('button',name='Leaderboard',exact=True).click()
+    assert page.locator('#claimRankSort').evaluate('(el)=>parseFloat(getComputedStyle(el).paddingRight)')>=28
+
+
 def seed(app, **extra):
     cap=capture(app['store'],{'text':'NVDA will rise.','url':'https://example.com/synthetic-post'})
     return confirm(app['store'],{'capture_id':cap['id'],'author':'@synthetic_caller','platform':'Example','tickers':['NVDA'],
@@ -108,6 +126,8 @@ def test_capture_allows_three_safe_redirects_but_stops_loops_and_private_destina
             if self.path.startswith('/hop/'):
                 count=int(self.path.rsplit('/',1)[1])
                 self.send_response(302);self.send_header('Location',f'/hop/{count-1}' if count else '/post');self.end_headers()
+            elif self.path=='/loop':
+                self.send_response(302);self.send_header('Location','/loop');self.end_headers()
             elif self.path=='/unsafe':
                 self.send_response(301);self.send_header('Location',f'http://localhost:{self.server.server_port}/private');self.end_headers()
             else:
@@ -126,6 +146,8 @@ def test_capture_allows_three_safe_redirects_but_stops_loops_and_private_destina
             assert result['text']=='TEST will rise.'
             with pytest.raises(ValueError,match='too many redirects'):
                 pool.submit(capture_page,app['store'],base+'/hop/3',allow_loopback=True).result()
+            with pytest.raises(ValueError,match='too many redirects'):
+                pool.submit(capture_page,app['store'],base+'/loop',allow_loopback=True).result()
             with pytest.raises(ValueError,match='public .*URL'):
                 pool.submit(capture_page,app['store'],base+'/unsafe',allow_loopback=True).result()
         assert '/private' not in requests
