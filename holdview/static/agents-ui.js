@@ -83,10 +83,8 @@ export function setupAgentUI(host) {
         if(control.hasAttribute('data-record-chat'))return document.dispatchEvent(new CustomEvent('holdview-record-stance',{detail:{id:conversation.origin.claim_id,path:conversation.lastPath}}));
         control.disabled=true;
         try { const answer=await api('/api/file?path='+encodeURIComponent(conversation.lastPath));
-          const brief=state.data.files.find(f=>f.path===`briefs/${conversation.ticker}.md`);
-          const expected=brief?(await api('/api/file?path='+encodeURIComponent(brief.path))).hash:null;
-          const result=await api('/api/discussion/save',{path:conversation.lastPath,hash:answer.hash,ticker:conversation.ticker,kind:control.dataset.saveChat,expected_hash:expected});
-          await refresh(false);toast(control.dataset.saveChat==='brief'?'Brief updated · open Brief to compare or Undo':'New review saved; the earlier review is unchanged');
+          const result=await api('/api/discussion/save',{path:conversation.lastPath,hash:answer.hash,ticker:conversation.ticker,kind:control.dataset.saveChat});
+          await refresh(false);toast(control.dataset.saveChat==='brief'?(result.path.startsWith('briefs/')?'Brief updated · open Brief to compare or Undo':'The brief changed; a separate proposal was saved'):'New review saved; the earlier review is unchanged');
           host.openFile?.(result.path);
         }catch(error){toast(error.message);}finally{control.disabled=false;}
       };

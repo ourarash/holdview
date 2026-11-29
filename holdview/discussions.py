@@ -35,7 +35,8 @@ def discussion_context(store, data):
         else:
             payload = {'as_of': record.get('created'), 'policy_status': {'policy_known': False}, 'signals': []}
         payload['discussion_document'] = {'path': path, 'hash': checksum, 'created': record.get('created'), 'body': body}
-        provenance = {'continued_from': path, 'continued_hash': checksum, 'original_evidence': record.get('evidence')}
+        provenance = {'continued_from': path, 'continued_hash': checksum, 'original_evidence': record.get('evidence'),
+                      'brief_hash':checksum if path.startswith('briefs/') else record.get('brief_hash')}
     # New attachments are explicitly separate from the original facts.
     from .claims.research import fit_reports
     additions = fit_reports(attach_context(store, data.get('attachments') or [], max_characters=None),
@@ -59,12 +60,13 @@ def save_answer(store, data):
         if not ticker or any(c not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^' for c in ticker):
             raise ValueError('this needs the stock symbol for the saved answer')
         ident = uid()
-        meta = {k:record[k] for k in ('evidence', 'agents', 'attachments', 'discussion_origin') if k in record}
+        meta = {k:record[k] for k in ('evidence', 'agents', 'attachments', 'discussion_origin', 'brief_hash') if k in record}
         meta.update(ticker=ticker, created=now(), from_discussion=path, sources_status='See linked conversation and saved inputs')
         if data.get('kind') == 'brief':
             from .brief_changes import save_brief
             meta['kind'] = 'brief'
-            return {'path': save_brief(store,ticker,ident,data.get('expected_hash') or digest(''),markdown_record(meta,body),record['agent'],record.get('agents',[]))}
+            expected=record.get('brief_hash') or digest('')
+            return {'path': save_brief(store,ticker,ident,expected,markdown_record(meta,body),record['agent'],record.get('agents',[]))}
         if data.get('kind') != 'review':
             raise ValueError('this needs a brief or review save action')
         meta.update(kind='review', focus='Updated in conversation', action_assessment=None)
