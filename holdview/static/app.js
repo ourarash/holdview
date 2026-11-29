@@ -744,6 +744,11 @@ document.addEventListener("click", async (e) => {
       const section=t.closest('.review-view').querySelector('.review-original');section.open=true;section.scrollIntoView({block:'start',behavior:'smooth'});return;
     }
     if(a==="organize-files")return organizeFiles({api,esc,modal,refresh,toast});
+    if(a==="review-context") {
+      const file=await api('/api/file?path='+encodeURIComponent(t.dataset.path));
+      const record=state.data.reviews.find(r=>r.path===t.dataset.path), call=record?.agents?.at(-1);
+      return agentUI.inspectContext({inspect_saved:true,agent:call?.agent,model:call?.model,web_status:record?.web_research,discussion_origin:{path:t.dataset.path,hash:file.hash,label:state.data.files.find(f=>f.path===t.dataset.path)?.title || 'Saved review'}});
+    }
     if(a==="chat-artifact") {
       $("#modal").close();
       const path=t.dataset.path, record=state.data.reviews.find(r=>r.path===path);

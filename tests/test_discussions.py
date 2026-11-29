@@ -6,6 +6,19 @@ from holdview.discussions import discussion_context, save_answer
 from holdview.store import digest, markdown_record, read_record
 
 
+def test_starting_from_a_saved_followup_keeps_its_added_sources(store):
+    original={'path':'research/original.pdf','hash':'original','text':'Original frozen source'}
+    added={'path':'notes/added.md','hash':'added','text':'Source added before saving this review'}
+    payload={'as_of':'2026-10-01','attachments':[original],'added_for_discussion':[added]}
+    store.write('reviews/evidence-followup.md',markdown_record({},'```json\n'+json.dumps(payload)+'\n```'))
+    path='reviews/review-TEST-followup.md'
+    store.write(path,markdown_record({'kind':'review','evidence':'reviews/evidence-followup.md'},'Updated view'))
+    context,_=discussion_context(store,{'discussion_origin':{'path':path,'hash':digest(store.path(path).read_bytes())}})
+    facts=json.loads(context)
+    assert facts['attachments']==[original,added]
+    assert facts['added_for_discussion']==[]
+
+
 def test_discussion_reuses_original_fact_pack_and_dates_added_sources(store):
     original={'as_of':'2026-10-01','portfolio':{'total':'123.45'},'policy_status':{'policy_known':True},'signals':[]}
     store.write('reviews/evidence-old.md',markdown_record({},'# Frozen fact pack\n\n```json\n'+json.dumps(original)+'\n```'))
@@ -28,11 +41,12 @@ def test_chat_promotions_append_review_and_allow_guarded_brief_undo(store):
     old=markdown_record({'kind':'review'},'Earlier assessment')
     store.write('reviews/review-TEST-old.md',old)
     store.write('briefs/TEST.md','Earlier brief')
-    store.write('chats/answer.md',markdown_record({'kind':'chat','ticker':'TEST','created':'2026-10-01','agent':'codex','brief_hash':digest('Earlier brief'),'agents':[{'agent':'codex','model':'synthetic'}]},'Updated assessment'))
+    store.write('chats/answer.md',markdown_record({'kind':'chat','ticker':'TEST','created':'2026-10-01','agent':'codex','brief_hash':digest('Earlier brief'),'web_research':{'allowed':True,'used':True},'agents':[{'agent':'codex','model':'synthetic'}]},'Updated assessment'))
     data={'path':'chats/answer.md','hash':digest(store.path('chats/answer.md').read_bytes()),'kind':'review'}
     result=save_answer(store,data)
     meta,body=read_record(store.path(result['path']))
     assert meta['created']>'2026-10-01' and meta['from_discussion']=='chats/answer.md'
+    assert meta['web_research']=={'allowed':True,'used':True}
     assert body.strip()=='Updated assessment' and store.path('reviews/review-TEST-old.md').read_text()==old
     save_answer(store,{**data,'kind':'brief','expected_hash':digest('Earlier brief')})
     change=changes_view(store)[0]

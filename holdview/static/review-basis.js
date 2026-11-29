@@ -34,7 +34,9 @@ export function reviewBasis({ review, content, esc, button }) {
           ? "Web allowed · use not recorded"
           : "Web research not recorded";
   const documentStatus = Array.isArray(review.attachments)
-    ? `${documents.size} attached document${documents.size === 1 ? "" : "s"}`
+    ? review.from_discussion
+      ? `Original saved inputs · ${documents.size} added document${documents.size === 1 ? "" : "s"}`
+      : `${documents.size} attached document${documents.size === 1 ? "" : "s"}`
     : "Attached documents not recorded";
   const portfolioStatus = review.evidence
     ? "Saved portfolio context"
@@ -84,12 +86,12 @@ export function reviewBasis({ review, content, esc, button }) {
     <details><summary>View sources</summary><div class="review-basis-sources` +
     ` markdown">
       <section><h3>Documents provided to ` +
-    `${review.reused_from ? "updated reviewers and synthesis" : "reviewers"}` +
+    `${review.from_discussion ? "this follow-up conversation (additional sources)" : review.reused_from ? "updated reviewers and synthesis" : "reviewers"}` +
     `</h3>` +
     `${
       documentList
         ? `<ul>${documentList}</ul>`
-        : `<p>${Array.isArray(review.attachments) ? "No original documents attached." : "The attached-document list was not recorded."}</p>`
+        : `<p>${review.from_discussion ? "This follow-up used the original saved inputs. No additional documents were attached; inspect the saved inputs below for the original sources." : Array.isArray(review.attachments) ? "No original documents attached." : "The attached-document list was not recorded."}</p>`
     }` +
     `</section>
       <section><h3>Web sources cited (` +
@@ -102,6 +104,7 @@ export function reviewBasis({ review, content, esc, button }) {
     ` every claim was checked.</p>` +
     `${web?.recorded_from ? `<p class="help">${esc(web.recorded_from)}</p>` : ""}` +
     `${review.evidence ? button("Open saved portfolio context", "file", `data-path="${esc(review.evidence)}"`) : ""}` +
+    `${review.evidence ? button("Inspect all saved inputs", "review-context", `data-path="${esc(review.path)}"`) : ""}` +
     `</details>
   </section>`
   );

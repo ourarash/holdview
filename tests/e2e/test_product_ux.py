@@ -368,11 +368,17 @@ def test_file_reviews_use_reading_layout_cash_diagram_and_local_mermaid(browser_
     store.write('reviews/evidence-reading.md',markdown_record({},'# Frozen fact pack\n\n```json\n'+json.dumps(pack)+'\n```'))
     path='reviews/review-TEST-reading.md'
     body='## Decision summary\n\n[Inference] **Holding seems reasonable.** Watch whether cash improves.\n\n### Reasons to hold\n\n[Fact] The statement supplies operating cash and capital spending. [Statement](<'+report['path']+'#page=1>)\n\n```mermaid\nflowchart LR\n A[Contracts] --> B[Delivery]\n B --> C[Customer cash]\n```\n\n```mermaid\npie title Synthetic composition example\n "Services" : 60\n "Products" : 40\n```\n\n### Main risks\n\n```mermaid\nflowchart LR\n A[Safe] --> B[<img src=https://example.com/blocked onerror=alert(1)>]\n```\n\nFurther supporting detail stays available in the complete review.'
-    store.write(path,markdown_record({'kind':'review','ticker':'TEST','created':'2026-06-30','evidence':'reviews/evidence-reading.md'},body))
+    store.write(path,markdown_record({'kind':'review','ticker':'TEST','created':'2026-06-30','evidence':'reviews/evidence-reading.md','from_discussion':'chats/synthetic.md','attachments':[]},body))
     original=store.path(path).read_bytes();page=browser_page;external=[]
     page.on('request',lambda r:external.append(r.url) if 'example.com/blocked' in r.url else None)
     page.goto(app['url']+'/#view=file&path='+__import__('urllib.parse',fromlist=['quote']).quote(path,safe=''));page.reload()
     expect(page.locator('.review-takeaway')).to_contain_text('Holding seems reasonable.')
+    expect(page.locator('.review-basis')).to_contain_text('Original saved inputs · 0 added documents')
+    page.locator('.review-basis summary').click()
+    page.get_by_role('button',name='Inspect all saved inputs',exact=True).click()
+    expect(page.locator('#modalBody')).to_contain_text('Synthetic cash statement.pdf')
+    expect(page.locator('#modalBody')).to_contain_text('Original sources')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
     assert 'Georgia' not in page.locator('.review-takeaway .markdown').evaluate('(el)=>getComputedStyle(el).fontFamily')
     expect(page.get_by_role('region',name='Cash-flow comparison')).to_contain_text('Three Months Ended June 30, 2026')
     expect(page.get_by_role('region',name='Cash-flow comparison')).to_contain_text('1.2B')

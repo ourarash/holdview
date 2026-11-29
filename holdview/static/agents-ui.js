@@ -719,7 +719,7 @@ export function setupAgentUI(host) {
   }
   function promptContext() {
     const c=current();
-    return inspectContext({discussion_origin:c.origin,discussion_previous:c.origin?c.lastPath:undefined,ticker:c.ticker || (state.view==="ticker"?state.ticker:""),agent:active,chart:state.view==="ticker" && state.tab==="chart"?state.chartContext:undefined,attachments:state.attachments});
+    return inspectContext({discussion_origin:c.origin,discussion_previous:c.origin?c.lastPath:undefined,ticker:c.ticker || (state.view==="ticker"?state.ticker:""),agent:active,model:c.model,chart:state.view==="ticker" && state.tab==="chart"?state.chartContext:undefined,attachments:state.attachments});
   }
   document.addEventListener('selectionchange',()=>{
     if(!getSelection()?.isCollapsed)return;
@@ -901,6 +901,7 @@ export function setupAgentUI(host) {
   switchTab("codex");
   return {
     openGroup,
+    inspectContext,
     async discuss({origin,agent="codex",model="",effort="",ticker="",question="",start=false}) {
       if(chats[agent]?.busy){toast("Finish or stop this agent’s current reply first");return;}
       switchTab(agent);chats[agent]={...fresh(model,effort),origin,ticker};

@@ -42,6 +42,9 @@ def discussion_context(store, data):
         if record.get('evidence'):
             from .chat_context import frozen_pack
             payload = frozen_pack(store, record['evidence'])
+            # Attachments added to a saved answer are part of that answer's
+            # original inputs when a new discussion starts from it.
+            payload['attachments'] = (payload.get('attachments') or []) + (payload.pop('added_for_discussion', []) or [])
         else:
             payload = {'as_of': record.get('created'), 'policy_status': {'policy_known': False}, 'signals': []}
         payload['discussion_document'] = {'path': path, 'hash': checksum, 'created': record.get('created'), 'body': body}
@@ -70,7 +73,7 @@ def save_answer(store, data):
         if not ticker or any(c not in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^' for c in ticker):
             raise ValueError('this needs the stock symbol for the saved answer')
         ident = uid()
-        meta = {k:record[k] for k in ('evidence', 'agents', 'attachments', 'discussion_origin', 'brief_hash') if k in record}
+        meta = {k:record[k] for k in ('evidence', 'agents', 'attachments', 'discussion_origin', 'brief_hash', 'web_research') if k in record}
         meta.update(ticker=ticker, created=now(), from_discussion=path, sources_status='See linked conversation and saved inputs')
         if data.get('kind') == 'brief':
             from .brief_changes import save_brief

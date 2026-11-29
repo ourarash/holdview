@@ -564,6 +564,7 @@ class Jobs:
                             title=str(data.get("title") or data.get("question", ""))[:90], history=data.get("history") or [],
                             participants=data.get("participants") or [], group_turns=job.get("turns") or [],
                             model=data.get("model", ""), effort=data.get("effort", ""),
+                            web_research=job.get('web_research', {'allowed':bool(data.get('web')), 'used':None}),
                             context_paths=job.get("context_paths", {}), prompt_card=data.get("prompt_card", ""))
             saved_body = body
             if kind == 'brief':
