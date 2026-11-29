@@ -26,11 +26,9 @@ export function evidencePanel({ data, esc, button, money, ticker = "", compact =
   const card = (r) =>
     `<article class="evidence-request" data-request-id="` +
     `${esc(r.id)}` +
-    `"><div class="card-header"><strong>` +
-    `${esc(r.need)}` +
-    `</strong><span class="ticker-pill small">` +
+    `"><div class="card-header"><span class="ticker-pill small">` +
     `${esc(r.ticker)}` +
-    `</span></div>` +
+    `</span><strong>${esc(r.need)}</strong></div>` +
     `${
       compact ? '<details class="evidence-explanation"><summary>Why this helps · next step</summary>' : ""
     }` +

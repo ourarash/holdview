@@ -83,3 +83,43 @@ def test_vertical_scroll_passes_through_actual_chart_canvas(browser_page):
     expect(page.get_by_label('Price curve legend',exact=True)).to_be_visible()
     page.locator('#chartMount').scroll_into_view_if_needed()
     page.screenshot(path='/tmp/holdview-chart-ux.png')
+
+
+def test_chart_toolbar_gauge_wrapping_prices_and_unlabeled_signal_markers(browser_page,app):
+    from holdview.store import markdown_record,now
+    page=browser_page
+    app['store'].write('reviews/legacy-NVDA.md',markdown_record({'kind':'review','ticker':'NVDA','created':now()},
+        '# Saved legacy analysis\nThere is a review but no structured verdict.'))
+    page.reload();page.set_viewport_size({'width':1440,'height':900})
+    page.evaluate('''() => {
+      const create=LightweightCharts.createSeriesMarkers;
+      window.LightweightCharts={...LightweightCharts,createSeriesMarkers:(series,markers,...args)=>{
+        window.lastSignalMarkers=markers;return create(series,markers,...args);
+      }};
+    }''')
+    chart(page)
+    expect(page.locator('.signal-conflict')).to_contain_text('verdict not recorded')
+    box=page.locator('.chart-tools').bounding_box()
+    page.screenshot(path='/tmp/holdview-walkthrough-chart.png',full_page=True)
+    assert box['height']<=82,page.locator('.chart-tools').evaluate('''el => [...el.querySelectorAll('.chart-toolbar,.chart-secondary-toolbar,.chart-secondary-toolbar > *,.chart-control-group,.indicator-settings')].map(e=>({c:e.className,box:e.getBoundingClientRect().toJSON()}))''')
+    sizes=page.evaluate('''() => ({chart:document.querySelector('#chartMount').clientHeight,
+      gauge:document.querySelector('.signal-panel').getBoundingClientRect().height})''')
+    assert abs(sizes['chart']-sizes['gauge'])<3,sizes
+    for value in page.get_by_label('Price curve legend',exact=True).locator('.curve-value').all_text_contents():
+        assert __import__('re').fullmatch(r'\$[\d,]+\.\d{2}',value),value
+    expect(page.locator('.dial-band-info')).to_contain_text('Weak')
+    expect(page.locator('.dial-band-info')).to_contain_text('Mixed')
+    expect(page.locator('.dial-band-info')).to_contain_text('Strong')
+    page.locator('#chartSignals').click()
+    page.wait_for_function('window.lastSignalMarkers?.some(m=>m.shape==="arrowUp" || m.shape==="arrowDown")')
+    arrows=page.evaluate('lastSignalMarkers.filter(m=>m.shape==="arrowUp" || m.shape==="arrowDown")')
+    assert all(not marker.get('text') for marker in arrows)
+    assert len({(str(m['time']),m['position']) for m in arrows})==len(arrows)
+    page.get_by_role('button',name='Explain Trend',exact=True).click()
+    expect(page.locator('.signal-breakdown')).to_contain_text('Values and formula')
+    assert page.locator('.signal-breakdown').evaluate('(el)=>el.scrollWidth <= el.clientWidth+1')
+    page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.get_by_role('button',name='Explain action for NVDA',exact=True).last.click()
+    page.get_by_role('button',name='Open saved review',exact=True).click()
+    expect(page.locator('#modal')).not_to_be_visible()
+    expect(page.locator('.review-view')).to_contain_text('There is a review but no structured verdict.')

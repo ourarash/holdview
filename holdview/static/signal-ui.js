@@ -143,8 +143,8 @@ export function signalPanel(signal, esc) {
     "".concat(
       colors
         .map(
-          (c, i) => `<button class="signal-info" style="border-color:${c}" data-signal-band="${i}"
-      aria-label="Explain ${["terracotta", "graphite", "sage"][i]}">i</button>`,
+          (c, i) => `<span>${["Weak", "Mixed", "Strong"][i]} <button class="signal-info" style="border-color:${c}" data-signal-band="${i}"
+      aria-label="Explain ${["terracotta", "graphite", "sage"][i]}">i</button></span>`,
         )
         .join(""),
     ) +
@@ -219,7 +219,7 @@ export function setupSignalUI({
       `<p>` +
         "".concat(esc(summary(s))) +
         `</p>
-      <div class="table-wrap"><table><thead><tr><th>Input</th><th>Score</th><th>Values and` +
+      <div class="table-wrap"><table class="signal-breakdown"><thead><tr><th>Input</th><th>Score</th><th>Values and` +
         ` formula</th></tr></thead><tbody>
       ` +
         "".concat(

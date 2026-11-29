@@ -5,6 +5,7 @@ export function chartExperience({
   rows,
   timeOf,
   signal,
+  currency = "USD",
   state,
   esc,
   modal,
@@ -100,11 +101,13 @@ export function chartExperience({
   eventCard.setAttribute("aria-label", "Chart event details");
   mount.closest(".chart-with-signal").after(eventCard);
   const value = (curve, row) => (curve.getValue ? curve.getValue(row) : row[curve.field]);
-  const text = (v) =>
+  const text = (v, curve) =>
     v == null || v === ""
       ? "Unavailable"
       : Number.isFinite(Number(v))
-        ? Number(v).toLocaleString(undefined, { maximumFractionDigits: 4 })
+        ? Number(v).toLocaleString(undefined, curve?.pane === 0 || curve?.pane == null
+          ? { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }
+          : { maximumFractionDigits: 4 })
         : String(v);
   const info = (curve) => {
     const spec = Object.values(signal.catalog || {}).find((s) => s.fields.includes(curve.field));
@@ -114,7 +117,7 @@ export function chartExperience({
       curve.label,
       `<p>${esc(curve.explanation || spec?.explanation || "Closing price or reported volume from the selected source.")}</p>
       <p>${esc(spec?.formula || curve.formula || "This value comes from the selected cached source.")}</p>
-      <p><strong>${esc(active.date)} · ${esc(text(value(curve, active)))}</strong></p>
+      <p><strong>${esc(active.date)} · ${esc(text(value(curve, active), curve))}</strong></p>
       ${distance == null ? "" : `<p>${esc(Number(distance).toFixed(2))}% from this candle’s closing price.</p>`}
       <p class="help">${esc(signal.source)} · ${esc(signal.interval)}. ${spec ? `Minimum history: ${spec.minimum_history} candles.` : ""}
       Muting a curve changes the drawing only. It does not change any signal reading.</p>`,
@@ -135,7 +138,7 @@ export function chartExperience({
       button.setAttribute("aria-pressed", String(!muted));
       button.setAttribute("aria-label", `${muted ? "Unmute" : "Mute"} ${curve.label}`);
       button.classList.toggle("muted", muted);
-      button.querySelector("strong").textContent = text(value(curve, row));
+      button.querySelector("strong").textContent = text(value(curve, row), curve);
     }
     const marked = events.filter((e) => e.time === timeOf(row));
     eventCard.hidden = !marked.length;

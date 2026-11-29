@@ -5,20 +5,18 @@ export function fileTree({ files, state, esc }) {
     const name = raw ? file.name : file.title || file.name;
     return (
       `<div class="sidebar-file-row ` +
-      `${file.older ? "is-older" : ""}` +
+      `${file.older ? "is-older " : ""}${raw ? "" : "role-file-row"}` +
       `"><button class="tree-file" data-file="` +
       `${esc(file.path)}` +
       `" ` +
       `${!raw && file.role === "settings" ? 'data-settings-panel="true"' : ""}` +
       ` ` +
-      `${["policy", "settings"].includes(file.role) ? `aria-label="${esc(name)}"` : ""}` +
+      `${["policy", "settings"].includes(file.role) ? `aria-label="${esc(name)}"` : !raw && file.type === "md" ? `aria-label="${esc(name)} document"` : ""}` +
       ` title="` +
       `${esc(file.path)}` +
       `"><span class="tree-file-name">` +
       `${esc(name)}` +
-      `</span><span class="tree-tag">` +
-      `${file.type.toUpperCase()}` +
-      `</span></button>` +
+      `</span>${raw || file.type !== "md" ? `<span class="tree-tag">${esc(file.type.toUpperCase())}</span>` : ""}</button>` +
       `${freshnessBadge(file, esc)}` +
       `<button type="button" class="sidebar-row-more" data-file-menu="` +
       `${esc(file.path)}` +
@@ -102,9 +100,9 @@ export function fileTree({ files, state, esc }) {
   const companyRows = [...companies]
     .sort(([a], [b]) => Number(session.has(b)) - Number(session.has(a)) || a.localeCompare(b))
     .map(([symbol, rows]) =>
-      group(
+      `<div class="tree-company-group">` + group(
         "company:" + symbol,
-        `<button class="tree-company-link" data-ticker="${esc(symbol)}" aria-label="Open ${esc(symbol)} workspace">${esc(symbol)}</button>`,
+        esc(symbol),
         list(
           rows.sort(
             (a, b) => (order[a.role] ?? 8) - (order[b.role] ?? 8) || b.sort_date.localeCompare(a.sort_date),
@@ -112,7 +110,7 @@ export function fileTree({ files, state, esc }) {
         ),
         session.has(symbol),
         "Files for " + symbol,
-      ),
+      ) + `<button class="tree-company-link" data-ticker="${esc(symbol)}" aria-label="Open ${esc(symbol)} workspace"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3h8v8M13 3 4 12"/></svg></button></div>`,
     )
     .join("");
   const research = files.filter((f) => f.group === "research");

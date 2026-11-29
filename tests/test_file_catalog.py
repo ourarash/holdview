@@ -35,6 +35,24 @@ def test_catalog_uses_explicit_company_metadata_and_never_infers_report_dates(st
         update_report(store,{'path':report['path'],'hash':report['hash']})
 
 
+def test_report_company_can_come_from_a_hash_matching_saved_review_attachment(store):
+    report=pdf(store,'Report with no ticker metadata')
+    meta={'kind':'review','ticker':'ORCL','created':'2026-11-28T15:44:00Z',
+          'attachments':[{'path':report['path'],'hash':report['hash']}]}
+    store.write('reviews/linked-source.md',markdown_record(meta,'Saved review'))
+    row=entry(store,report['path'])
+    assert row['group']=='company' and row['tickers']==['ORCL']
+    meta['attachments'][0]['hash']='different-source-bytes'
+    store.write('reviews/linked-source.md',markdown_record(meta,'Saved review'))
+    assert entry(store,report['path'])['group']=='research'
+
+
+def test_same_day_review_titles_include_local_creation_time(store):
+    for name,at in [('morning','2026-11-28T15:22:00Z'),('later','2026-11-28T15:44:00Z')]:
+        store.write('reviews/'+name+'.md',markdown_record({'kind':'review','ticker':'ORCL','created':at},'Saved review'))
+    assert entry(store,'reviews/morning.md')['title'] != entry(store,'reviews/later.md')['title']
+
+
 def test_pdf_superseding_requires_same_publisher_series_ticker_and_known_dates(store):
     today=store.today();old=(today-timedelta(days=400)).isoformat()
     prior=pdf(store,'Old stock report',old,'NVDA','CFRA','Stock Report')

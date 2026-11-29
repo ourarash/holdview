@@ -20,7 +20,7 @@ export function actionContext(action, esc) {
 export function setupActionUI({ state, api, esc, modal, button, showError }) {
   async function show(ticker) {
     const a = state.data.actions?.[ticker] || (await api("/api/action?ticker=" + encodeURIComponent(ticker)));
-    modal(
+    const panel = modal(
       `${ticker} · ${a.label}`,
       `<div class="action-explanation">
       <p>` +
@@ -50,6 +50,7 @@ export function setupActionUI({ state, api, esc, modal, button, showError }) {
       <h3>Latest review</h3><p>${esc(a.review.verdict || "No explicit reviewer verdict available")}
       ${a.review.stale ? " · Stale" : ""} · ${esc(a.review.agreement || "Agreement unavailable")}</p>
       <p class="help">${esc(a.review.freshness_reason || "Run a review to record a sourced verdict.")}</p>
+      ${a.review.path ? `<button class="pill-btn" data-review-path="${esc(a.review.path)}" data-review-ticker="${esc(ticker)}">Open saved review</button>` : ""}
       ` +
         "".concat(a.unavailable.map((t) => `<p class="callout">Unavailable: ${esc(t)}</p>`).join("")) +
         `
@@ -66,6 +67,7 @@ export function setupActionUI({ state, api, esc, modal, button, showError }) {
         `">Ask about this action</button>
       </div>`,
     );
+    panel.querySelector("[data-review-path]")?.addEventListener("click", () => document.querySelector("#modal").close());
   }
   document.addEventListener("click", (event) => {
     const control = event.target.closest("[data-action-info]");

@@ -37,7 +37,7 @@ export function chartToolbar({ source, interval, range, settings, catalog, esc }
     `</select></label>`;
   const p = settings.chartPeriods;
   return (
-    `<div class="chart-toolbar" aria-label="Chart controls">
+    `<div class="chart-tools"><div class="chart-toolbar" aria-label="Chart controls">
     <div class="chart-control-group">
  ` +
     `     ` +
@@ -78,8 +78,6 @@ export function chartToolbar({ source, interval, range, settings, catalog, esc }
     `
     </div>
     ${studiesMenu({ settings, catalog, esc })}
-    <button class="chart-tool-button" type="button" id="chartSignals" aria-pressed="false">▲▼ Signals: off</button>
-    <button class="chart-tool-button" type="button" id="spyComparison" aria-pressed="false">+ SPY %</button>
     <div class="chart-ranges"` +
     ` aria-label="Chart range">` +
     "".concat(
@@ -100,7 +98,7 @@ export function chartToolbar({ source, interval, range, settings, catalog, esc }
     ) +
     `</div>
   </div>
-  <div class="chart-display-toolbar">
+  <div class="chart-secondary-toolbar"><div class="chart-display-toolbar">
     ` +
     `${field("Type", "chartType", "Chart type", [
       ["candles", "Candles"],
@@ -128,6 +126,11 @@ export function chartToolbar({ source, interval, range, settings, catalog, esc }
     ` class="chart-auto-toggle"><input type="checkbox" id="chartAuto" aria-label="Auto refresh` +
     ` chart"><span>Auto refresh</span></label>
 
-  </div>`
+  </div>
+    <button class="chart-tool-button" type="button" id="chartSignals" aria-pressed="false">▲▼ Signals: off</button>
+    <button class="chart-tool-button" type="button" id="spyComparison" aria-pressed="false">+ SPY %</button>
+    <div class="chart-presets" aria-label="Chart presets"><span>Presets</span>${["Clean", "Trend", "Mean Reversion", "Levels"]
+      .map((name) => `<button class="filter-pill" data-chart-preset="${name}">${name}</button>`).join("")}</div>
+  </div></div>`
   );
 }

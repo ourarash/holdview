@@ -6,6 +6,20 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.e2e_browser
 
 
+def test_home_evidence_ticker_is_inline_and_single_holding_has_no_stepper(browser_page):
+    page=browser_page
+    row=page.locator('.is-compact .evidence-request .card-header').first
+    expect(row).to_be_visible()
+    badge=row.locator('.ticker-pill').bounding_box();title=row.locator('strong').bounding_box()
+    assert badge['x']<title['x'] and abs(badge['y']-title['y'])<8,(badge,title)
+    base=page.url.split('/#')[0]
+    page.evaluate('localStorage.setItem("holdview-holding-sequence",JSON.stringify({label:"Session",tickers:["NVDA"]}))')
+    page.goto('about:blank')
+    page.goto(base+'/#view=ticker&ticker=NVDA&tab=brief')
+    expect(page.get_by_role('heading',name='NVDA',exact=True)).to_be_visible()
+    expect(page.get_by_label('Holding navigation',exact=True)).to_have_count(0)
+
+
 def test_review_labels_citation_spacing_and_library_routes(browser_page, app):
     from holdview.store import markdown_record, now
     store=app['store'];page=browser_page
@@ -140,10 +154,14 @@ def test_role_sidebar_older_files_folders_and_explainable_freshness(browser_page
     expect(tree.get_by_role('region',name='Research & Notes',exact=True)).to_be_visible()
     expect(tree.get_by_role('region',name='Policy & Setup',exact=True)).to_be_visible()
     expect(tree.get_by_role('button',name='Open TEST workspace',exact=True)).to_be_visible()
+    expect(tree.locator('summary button, summary a, summary input')).to_have_count(0)
     expect(page.get_by_role('button',name='Investment policy',exact=True)).to_have_count(1)
     expect(tree.locator('[data-file="reviews/review-NVDA-older.md"]')).not_to_be_visible()
     page.get_by_role('button',name=re.compile('Show older')).click()
     expect(tree.locator('[data-file="reviews/review-NVDA-older.md"]')).to_be_visible()
+    expect(tree.locator('.role-file-row [data-file="reviews/review-NVDA-latest.md"] .tree-tag')).to_have_count(0)
+    for row in tree.locator('.role-file-row').all():
+        assert row.evaluate('(el)=>el.getBoundingClientRect().right <= document.querySelector("#fileTree").getBoundingClientRect().right + 1')
     title=tree.locator('[data-file="reviews/review-NVDA-older.md"]').get_attribute('title')
     assert title=='reviews/review-NVDA-older.md'
     page.get_by_role('button',name='Open TEST workspace',exact=True).click()

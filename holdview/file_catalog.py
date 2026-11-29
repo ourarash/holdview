@@ -69,6 +69,16 @@ def _short(value,timezone=None):
     return day.strftime('%b %-d') if day else 'date unknown'
 
 
+def _analysis_date(value, timezone):
+    try:
+        instant = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        if instant.tzinfo:
+            return instant.astimezone(ZoneInfo(timezone)).strftime('%b %-d, %-I:%M %p')
+    except (ValueError, TypeError):
+        pass
+    return _short(value, timezone)
+
+
 def catalog(store):
     timezone=store.settings()["timezone"]
     day_of=lambda value:_day(value,timezone)
@@ -79,6 +89,16 @@ def catalog(store):
     from .evidence_matches import confirmed_sources
     confirmed={}
     for item in confirmed_sources(store):confirmed.setdefault(item['path'],set()).add(item['ticker'])
+    # Explicit, hash-matching attachments establish a research association without
+    # guessing tickers from filenames or changing the PDF's printed metadata.
+    associated={}
+    for record in [*store.records('reviews'), *store.records('briefs')]:
+        ticker=record.get('ticker')
+        if not isinstance(ticker,str) or not re.fullmatch(r'[A-Z0-9.^-]{1,25}',ticker):continue
+        for attached in record.get('attachments') or []:
+            report=reports.get(attached.get('path'))
+            if report and attached.get('hash')==report['hash']:
+                associated.setdefault(report['path'],set()).add(ticker)
     snapshots={r['id']:r for r in store.rows('snapshots/index.csv')}
     today=store.today();limit=int(store.settings()['max_review_days'])
     rows=[];metadata={}
@@ -97,7 +117,7 @@ def catalog(store):
         if path in {'CLAUDE.md','setup.md','session.md','DEMO.md'}: role='data'
         if path in reports: role='pdf';meta=reports[path]
         if path in captures: role='capture';meta=captures[path]
-        raw=meta.get('tickers') or meta.get('ticker') or list(confirmed.get(path,[]))
+        raw=meta.get('tickers') or meta.get('ticker') or list(confirmed.get(path,[]) or associated.get(path,[]))
         tickers=raw.split(',') if isinstance(raw,str) else raw if isinstance(raw,list) else []
         tickers=sorted({t.strip().upper() for t in tickers if isinstance(t,str) and re.fullmatch(r'[A-Za-z0-9.^-]{1,25}',t.strip())})
         if role=='brief' and folder=='briefs' and not tickers:
@@ -111,7 +131,7 @@ def catalog(store):
                'investigation':'Investigation','signal':'Signal research','brief_proposal':'Proposed brief','brief_history':'Previous brief','file_history':'Previous edit','weekly_batch':'Weekly reviews'}
         title=meta.get('name') if role in {'pdf','capture'} else names.get(role)
         if not title: title=PurePosixPath(path).name
-        if role in {'review','overview','digest','investigation','signal','weekly_batch'} and when:title+=' · '+_short(when,timezone)
+        if role in {'review','overview','digest','investigation','signal','weekly_batch'} and when:title+=' · '+_analysis_date(when,timezone)
         if role=='pdf' and report_date and report_date not in title:title+=' · '+_short(report_date,timezone)
         if role=='capture' and when:title+=' · '+_short(when,timezone)
         group='policy' if role in {'policy','settings','playbook'} else 'data' if role in {'data','evidence','file_history','brief_history'} or folder=='chats' else 'company' if len(tickers)==1 else 'research'

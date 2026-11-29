@@ -207,14 +207,6 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           : "",
       ) +
       `${chartToolbar({ source: sourceControl, interval, range: state.chartRange, settings: state, catalog: signal?.catalog || {}, esc })}` +
-      `<div class="chart-presets" aria-label="Chart presets"><span>Presets</span>${[
-        "Clean",
-        "Trend",
-        "Mean Reversion",
-        "Levels",
-      ]
-        .map((name) => `<button class="filter-pill" data-chart-preset="${name}">${name}</button>`)
-        .join("")}</div>` +
       `<p id="studyStatus" class="help" aria-live="polite"></p>` +
       `<p class="chart-source-note">` +
       `${sourceControl === "yahoo" ? "Yahoo Finance · regular session · prices may be delayed. " : ""}` +
@@ -545,8 +537,13 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       const mount = $("#chartMount");
       if (!mount) return;
       mount.replaceChildren();
-      const pane = state.chartIndicator || "none",
-        height = 450 + state.chartPanes.length * 115;
+      const pane = state.chartIndicator || "none";
+      const gauge = mount.parentElement.querySelector(".signal-panel");
+      const chartHeight = () => {
+        const beside = gauge && gauge.getBoundingClientRect().left >= mount.getBoundingClientRect().right;
+        return Math.max(450 + state.chartPanes.length * 115, beside ? Math.ceil(gauge.getBoundingClientRect().height) : 0);
+      };
+      const height = chartHeight();
       mount.style.height = height + "px";
       $(".indicator-settings > summary").textContent =
         `Studies & Settings (${overlayChoices.filter(([id]) => $("#" + id).checked).length + state.chartPanes.length}) ⌄`;
@@ -909,10 +906,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           color: row.type === "buy" ? "#7dad98" : "#cf817b",
           shape: row.type === "buy" ? "arrowUp" : "arrowDown",
         })),
-        ...technical.map((e) => ({
+        ...[...new Map(technical.map((e) => [`${e.time}:${e.direction > 0 ? "up" : "down"}`, e])).values()].map((e) => ({
           time: e.time,
           day: null,
-          text: e.study,
+          text: "",
           position: e.direction > 0 ? "belowBar" : "aboveBar",
           color: e.direction > 0 ? "#7dad98" : "#cf817b",
           shape: e.direction > 0 ? "arrowUp" : "arrowDown",
@@ -945,7 +942,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       if (markers.length) LightweightCharts.createSeriesMarkers(candles, markers);
       mount.dataset.markerCount = markers.length;
       const panes = chart.panes();
-      panes[0]?.setHeight(300);
+      panes[0]?.setHeight(Math.max(260, height - 115 * Math.max(0, panes.length - 2) - 115));
       panes[1]?.setHeight(85);
       panes.slice(2).forEach((pane) => pane.setHeight(115));
       const experience = chartExperience({
@@ -955,6 +952,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         rows: r.rows,
         timeOf,
         signal: signal || { catalog: {} },
+        currency: metadata.currency || "USD",
         state,
         esc,
         modal,
@@ -1055,14 +1053,18 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       else chart.timeScale().setVisibleRange({ from: visible[0].time, to: visible.at(-1).time });
       state.chartObserver?.disconnect();
       state.chartObserver = new ResizeObserver(() => {
-        if (state.chart !== chart || !mount.clientWidth || chart.options().width === mount.clientWidth)
-          return;
+        if (state.chart !== chart || !mount.clientWidth) return;
+        const height = chartHeight();
+        if (chart.options().width === mount.clientWidth && chart.options().height === height) return;
         const bounds = chart.timeScale().getVisibleLogicalRange();
-        chart.applyOptions({ width: mount.clientWidth });
+        mount.style.height = height + "px";
+        chart.applyOptions({ width: mount.clientWidth, height });
         if (bounds) chart.timeScale().setVisibleLogicalRange(bounds);
         requestAnimationFrame(drawCloud);
+        requestAnimationFrame(() => experience.refresh());
       });
       state.chartObserver.observe(mount);
+      if (gauge) state.chartObserver.observe(gauge);
       requestAnimationFrame(drawCloud);
       requestAnimationFrame(() => experience.refresh());
     }

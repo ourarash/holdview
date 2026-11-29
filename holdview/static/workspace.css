@@ -90,6 +90,39 @@
   gap: 8px;
   padding-right: 3px;
 }
+.sidebar-file-row.role-file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  align-items: start;
+  margin-bottom: 5px;
+}
+.role-file-row .tree-file { grid-column: 1; }
+.role-file-row .tree-file-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.45;
+}
+.sidebar-file-row.role-file-row .freshness-pill {
+  grid-column: 1;
+  justify-self: start;
+  max-width: calc(100% - 9px);
+  margin: 0 0 3px 9px;
+}
+.role-file-row .sidebar-row-more { grid-column: 2; grid-row: 1 / span 2; }
+.tree-company-group { position: relative; }
+.tree-company-group > details > summary { padding-right: 27px; }
+.tree-company-group > .tree-company-link {
+  position: absolute;
+  right: 3px;
+  top: 2px;
+  width: 24px;
+  height: 24px;
+  color: var(--text-muted);
+}
+.tree-company-link svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .sidebar-row-more {
   flex-shrink: 0;
   opacity: 0;
@@ -921,10 +954,24 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px 16px;
-  margin: 4px 0 12px;
+  gap: 6px;
+  margin: 0;
   font-size: 11px;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
+.chart-tools { display:grid; gap:8px; margin:4px 0 12px; }
+.chart-secondary-toolbar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:11px; }
+.chart-secondary-toolbar .chart-display-toolbar { display:contents; }
+.chart-secondary-toolbar .chart-select-control > span { display:none; }
+.chart-secondary-toolbar .chart-select-control { gap:0; padding-inline:7px; }
+.chart-secondary-toolbar .chart-presets { margin:0 0 0 auto; gap:3px; }
+.chart-secondary-toolbar .chart-presets .filter-pill { padding:5px 6px; font-size:10px; }
+.chart-toolbar .chart-select-control:has([name=priceSource]) > span { display:none; }
+.chart-toolbar .chart-ranges { flex-shrink:0; }
+.chart-toolbar .chart-control-group { gap:5px; }
+.chart-secondary-toolbar .chart-auto-toggle { gap:4px; }
 .import-drop-zone {
   padding: 28px;
   border: 1px dashed var(--text-muted);

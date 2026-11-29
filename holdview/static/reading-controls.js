@@ -47,6 +47,7 @@ export function setupReadingControls({ state, balances, navigate, editFile, show
   function stepper(esc) {
     const s = sequence(),
       i = s.tickers.indexOf(state.ticker);
+    if (s.tickers.length <= 1) return "";
     return (
       `<div class="holding-stepper" aria-label="Holding navigation"><button class="circle-button"` +
       ` data-action="holding-prev" aria-label="Previous holding" title="Previous holding · ` +
