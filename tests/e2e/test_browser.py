@@ -17,6 +17,10 @@ def test_void_decision_is_append_only_and_hidden_by_default(browser_page, app):
     expect(page.locator('#mainContent')).not_to_contain_text('Disposable QA decision')
     page.get_by_role('button', name='Show voided (1)', exact=True).click()
     expect(page.locator('#mainContent')).to_contain_text('Voided: Development entry')
+    expect(page.locator('#mainContent')).to_contain_text('1 of 1 decisions (including voided)')
+    expect(page.locator('[name=journalTicker] option[value=NVDA]')).to_have_count(1)
+    page.locator('[name=journalTicker]').select_option('NVDA')
+    expect(page.locator('#mainContent')).to_contain_text('Voided: Development entry')
     assert app['store'].path('journal/decisions.csv').read_bytes() == before
     assert app['api']('/api/state')['journal'] == []
 from playwright.sync_api import expect

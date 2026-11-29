@@ -41,7 +41,8 @@ export function setupJournalUI({
       );
 
     const f = state.journalFilter || {},
-      entries = [...state.data.journal, ...(state.showVoided ? state.data.voided_journal || [] : [])].filter(
+      available = [...state.data.journal, ...(state.showVoided ? state.data.voided_journal || [] : [])],
+      entries = available.filter(
         (j) =>
           (!f.ticker || j.ticker === f.ticker) &&
           (!f.action || j.action === f.action) &&
@@ -58,7 +59,7 @@ export function setupJournalUI({
         `${button("Decision scorecard", "scorecard")}` +
         `${button("+ Log decision", "journal", "", true)}` +
         `</div></div><div class="list-controls">` +
-        `${select("Ticker", "journalTicker", [["", "All tickers"], ...[...new Set(state.data.journal.map((j) => j.ticker))].sort()], f.ticker)}` +
+        `${select("Ticker", "journalTicker", [["", "All tickers"], ...[...new Set(available.map((j) => j.ticker).concat(f.ticker || []))].sort()], f.ticker)}` +
         `${select("Action", "journalAction", [["", "All actions"], "hold", "trim", "add", "sell", "watch"], f.action)}` +
         `${field("From", "journalFrom", "date", f.from || "")}` +
         `${field("Through", "journalTo", "date", f.to || "")}` +
@@ -75,8 +76,8 @@ export function setupJournalUI({
         `</div><p class="help">` +
         `${entries.length}` +
         ` of ` +
-        `${state.data.journal.length}` +
-        ` decisions</p>` +
+        `${available.length}` +
+        ` decisions${state.showVoided ? " (including voided)" : ""}</p>` +
         `${button((state.showVoided ? "Hide voided" : "Show voided") + ` (${state.data.voided_journal?.length || 0})`, "journal-voided")}` +
         `${entries.map(journalCard).join("") || '<p class="muted">No matching decisions.</p>'}` +
         `</div>`)
