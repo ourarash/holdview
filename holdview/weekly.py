@@ -11,14 +11,14 @@ from .web_sources import saved_web_sources
 from .evidence_matches import confirmed_sources
 
 
-PREFERENCE_KEYS = {'agent', 'model', 'effort', 'roles', 'role_models', 'role_efforts', 'web'}
+PREFERENCE_KEYS = {'agent', 'model', 'effort', 'depth', 'roles', 'role_models', 'role_efforts', 'web'}
 
 
 def workflow_defaults(store, kind='review'):
     if kind not in {'review', 'brief'}:
         raise ValueError('this needs review or brief defaults')
     path = store.path(('reviews' if kind == 'review' else 'briefs') + '/defaults.json')
-    fallback = {'agent':'codex', 'roles':{r:'codex' for r in ('bull','bear','risk')}, 'web':False} if kind == 'review' else {'web':True}
+    fallback = {'agent':'codex', 'depth':'panel', 'roles':{r:'codex' for r in ('bull','bear','risk')}, 'web':False} if kind == 'review' else {'depth':'single', 'web':True}
     return json.loads(path.read_text()) if path.exists() else fallback
 
 
@@ -29,24 +29,32 @@ def review_defaults(store):
 def save_defaults(store, data, kind='review'):
     if kind not in {'review', 'brief'}:
         raise ValueError('this needs review or brief defaults')
-    keys = PREFERENCE_KEYS if kind == 'review' else {'agent','model','effort','web'}
+    keys = PREFERENCE_KEYS if kind == 'review' else {'agent','model','effort','depth','web'}
     values = {k:v for k,v in data.items() if k in keys}
     store.write(('reviews' if kind == 'review' else 'briefs') + '/defaults.json', json.dumps(values))
 
 
-def refresh_all(store):
+def refresh_all(store, *, progress=None):
+    notify = progress or (lambda phase, message, *counts: None)
+    notify('prices', 'Checking latest available market prices…')
     from .claims.store import claims
+    positions = store.snapshot()['positions']
+    active = {r['ticker'] for r in positions if r.get('active_ticker') != 'false'}
+    inactive = {r['ticker']:r for r in positions if r.get('active_ticker') == 'false' and r['ticker'] not in active and r['asset_type'] not in {'cash','money_market'}}
     claim_tickers = {r['ticker'] for r in claims(store) if r['ticker']} | {r['benchmark'] for r in claims(store) if r['ticker']}
-    existing = {h['ticker'] for h in portfolio(store)['holdings']} | {r['ticker'] for r in store.rows('watchlist.csv')} | {'SPY'} if claim_tickers else set()
-    prices = refresh_many(store, sorted(existing | claim_tickers)) if claim_tickers else refresh_many(store)
+    existing = {h['ticker'] for h in portfolio(store)['holdings'] if h.get('asset_type') not in {'cash','money_market'} and h.get('active_ticker') != 'false'} | {r['ticker'] for r in store.rows('watchlist.csv')} | {'SPY'} if claim_tickers else set()
+    prices = refresh_many(store, sorted((existing | claim_tickers)-inactive.keys())) if claim_tickers else refresh_many(store)
     statuses = {}
-    for ticker in sorted(set(prices['results']) | set(prices['errors'])):
+    contact_ready = sec_contact_ready(store)
+    tickers = sorted(set(prices['results']) | set(prices['errors']))
+    for index, ticker in enumerate(tickers, 1):
+        notify('filings', f'Checking SEC filings · {ticker} · {index} of {len(tickers)}' if contact_ready else 'Prices checked. Optional SEC filing checks skipped—not set up.', index - 1, len(tickers))
         result = prices['results'].get(ticker, {})
         statuses[ticker] = {'prices': 'error' if ticker in prices['errors'] else 'cached' if result.get('cached') else 'updated',
                             'price_error': prices['errors'].get(ticker, '')}
         if ticker == 'SPY':
             statuses[ticker]['filings'] = 'skipped: benchmark ETF'
-        elif not sec_contact_ready(store):
+        elif not contact_ready:
             statuses[ticker]['filings'] = 'skipped: set SEC contact to fetch filings and sectors'
         else:
             try:
@@ -54,8 +62,15 @@ def refresh_all(store):
                 statuses[ticker].update(filings='updated', filing_count=fetched['filings'], sector=fetched['sector'])
             except ValueError as exc:
                 statuses[ticker].update(filings='error', filing_error=str(exc))
-            time.sleep(.12)  # Stay below SEC's documented ten requests/second.
+        if contact_ready and ticker != 'SPY':
+            time.sleep(.12)  # Pace actual SEC requests, not skipped checks.
+    for ticker,row in inactive.items():
+        statuses[ticker] = {'prices':'skipped','price_skip_reason':'no_active_ticker',
+                           'name':row.get('description') or ticker,'identifier':row.get('cusip') or ticker,
+                           'price_note':'No active ticker was supplied in the import. The imported holding and value are preserved.',
+                           'filings':'skipped: no active ticker in import'}
     from .signals import reading
+    notify('signals', 'Updating trend calculations from saved prices…')
     p = portfolio(store, raw=True)
     signals = {}
     for entry in p['queue']:
@@ -69,6 +84,7 @@ def refresh_all(store):
     from .claims.scoring import score_all
     if claim_tickers:
         score_all(store,persist=True)
+    notify('following', 'Checking enabled disclosure sources…')
     return {'tickers': statuses, 'signals': signals, 'following': refresh_following(store, p=p), **prices}
 
 

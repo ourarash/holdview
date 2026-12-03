@@ -30,6 +30,7 @@ from .evidence_matches import confirm_saved_source, confirmed_sources
 from .brief_changes import changes_view, change_detail, resolve_change
 from .file_catalog import catalog as file_catalog
 from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
+from .daily_refresh import DailyRefresh
 
 STATIC = Path(__file__).parent / "static"
 
@@ -42,6 +43,7 @@ class App:
         self.model_catalogs = {}
         self.search_cache = {}
         self.weekly = WeeklyReviews(store, self.jobs)
+        self.market_refresh = DailyRefresh(store)
         self.inbox = Inbox(store)
         seed_playbooks(store)
 
@@ -104,7 +106,8 @@ class App:
                 "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
-                "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote_info(is_phone=is_phone)}
+                "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote_info(is_phone=is_phone),
+                'market_refresh': self.market_refresh.status()}
 
     def post(self, route, data):
         s = self.store
@@ -201,7 +204,11 @@ class App:
             self.jobs.jobs[result['id']]['evidence_request'] = data['id']
             return result
         if route == '/api/refresh-all':
-            return refresh_all(s)
+            return self.market_refresh.run_sync()
+        if route == '/api/refresh/start':
+            if 'force' in data and type(data['force']) is not bool:
+                raise ValueError('Refresh force must be true or false')
+            return self.market_refresh.start(force=data.get('force', False))
         if route == '/api/reviews/batch':
             return self.weekly.start(data)
         if route == '/api/reviews/batch/stop':
@@ -413,6 +420,8 @@ def make_server(app, port=0, *, remote_only=False):
             try:
                 if path.path == "/api/state":
                     return self.send(app.state(is_phone=remote_only))
+                if path.path == '/api/refresh/status':
+                    return self.send(app.market_refresh.status())
                 if path.path == "/api/remote":
                     info = app.remote_info(is_phone=remote_only)
                     if not info or not info.get("url"):
