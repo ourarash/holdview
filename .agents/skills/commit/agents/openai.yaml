@@ -1,0 +1,6 @@
+interface:
+  display_name: "Commit"
+  short_description: "Commit staged Holdview work or group explicitly scoped changes"
+  default_prompt: "Use $commit to create a Holdview commit from the currently staged changes."
+policy:
+  allow_implicit_invocation: false
