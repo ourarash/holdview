@@ -76,7 +76,15 @@ class App:
         inbox = self.inbox.scan(use_cache=use_cache)
         return {**inbox, 'guidance': {'items':checklist(self.store, inbox, evidence, position_state), 'playbooks':playbooks(self.store)}}
 
-    def state(self):
+    def remote_info(self, *, is_phone: bool = False):
+        if not self.remote:
+            return None
+        status = dict(self.remote.status() or {})
+        ident = getattr(self.remote, "identity", None) or getattr(getattr(self.remote, "gate", None), "identity", None)
+        url = status.get("url") or (ident.url if ident else "")
+        return {**status, "enabled": True, "phone": is_phone, **({"url": url} if url else {})}
+
+    def state(self, *, is_phone: bool = False):
         from .web_sources import saved_web_sources
         raw = portfolio(self.store, raw=True)
         from .following.service import view as following_view
@@ -96,7 +104,7 @@ class App:
                 "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
-                "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote.status() if self.remote else None}
+                "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote_info(is_phone=is_phone)}
 
     def post(self, route, data):
         s = self.store
@@ -404,7 +412,18 @@ def make_server(app, port=0, *, remote_only=False):
             q = parse_qs(path.query)
             try:
                 if path.path == "/api/state":
-                    return self.send(app.state())
+                    return self.send(app.state(is_phone=remote_only))
+                if path.path == "/api/remote":
+                    info = app.remote_info(is_phone=remote_only)
+                    if not info or not info.get("url"):
+                        return self.send({"ok": False, "enabled": False, "error": "Remote mode is off"}, 404)
+                    from .qr import svg as qr_svg
+                    url = info["url"]
+                    return self.send({
+                        "ok": True,
+                        **info,
+                        "qr": qr_svg(url, label=f"QR code for {url}"),
+                    })
                 if path.path == '/api/claims':
                     from .claims.views import all_views
                     from .signals import exact_json
@@ -585,7 +604,7 @@ def make_server(app, port=0, *, remote_only=False):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("Request must be an object")
-                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/files/reveal", '/api/following/congress/confirm'}):
+                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/research/web/upload", "/api/files/reveal", '/api/following/congress/confirm'}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
                 self.send(app.post(urlparse(self.path).path, data))
             except (ValueError, KeyError, TypeError) as exc:

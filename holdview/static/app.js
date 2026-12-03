@@ -29,6 +29,7 @@ import { setupAgentUI } from "./agents-ui.js";
 import { balanceViews } from "./balances-ui.js";
 import { workspaceViews } from "./workspace-views.js";
 import { setupFilesUI } from "./files-ui.js";
+import { setupRemoteUI } from "./remote-ui.js";
 import { reviewerInspection } from "./reviewer-info.js";
 import { weeklyPanel, runRefresh } from "./weekly-ui.js";
 import { inboxBanner, setupInboxUI } from "./inbox-ui.js";
@@ -228,6 +229,7 @@ async function refresh(render = true) {
   ).length;
   renderFiles();
   renderContexts();
+  remoteUI.sync();
   if (render) renderView();
 }
 function renderFiles() {
@@ -659,6 +661,9 @@ function startDialog() {
       ["Signal hypothesis", "signal"],
       ["Record earnings date", "calendar"],
       ["Research transcript", "transcript"],
+      ...(!state.data?.remote?.phone && !location.hostname.endsWith(".ts.net")
+        ? [["Connect phone (QR code)", "connect-phone"]]
+        : []),
     ]
       .map(
         ([label, action]) =>
@@ -761,6 +766,7 @@ document.addEventListener("click", async (e) => {
     }
     if (await sessionUI.action(a, symbol)) return;
     if (await inboxUI.action(a, t)) return;
+    if (remoteUI.handleAction(a)) return;
     if (
       ![
         "close-modal",
@@ -1232,6 +1238,13 @@ const filesUI = setupFilesUI({
   openFile,
   editFile,
   attach,
+});
+const remoteUI = setupRemoteUI({
+  state,
+  api,
+  esc,
+  modal,
+  toast,
 });
 const agentUI = setupAgentUI({
   state,

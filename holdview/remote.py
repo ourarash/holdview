@@ -357,4 +357,9 @@ class RemoteSession:
         self.last_seen = time.time()
 
     def status(self) -> dict[str, Any]:
-        return {"phones": self.phones, "last_seen": self.last_seen}
+        return {
+            "enabled": True,
+            "url": self.identity.url,
+            "phones": self.phones,
+            "last_seen": self.last_seen,
+        }

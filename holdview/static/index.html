@@ -71,6 +71,52 @@
                 ><span class="brand-name">Holdview</span></button
               ><span class="badge badge-warn" id="demoBadge" hidden
                 >DEMO · synthetic data</span
+              ><span class="remote-badge-wrap" id="remoteBadgeWrap" hidden
+                ><button
+                  type="button"
+                  id="remoteBadge"
+                  class="remote-badge"
+                  data-action="connect-phone-popover"
+                  aria-haspopup="dialog"
+                  aria-expanded="false"
+                  aria-controls="remotePopover"
+                  aria-label="Connect phone"
+                  title="Connect phone"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="7" y="3" width="10" height="18" rx="2.2" />
+                    <path d="M11 18h2" />
+                  </svg>
+                  <span class="remote-badge-label">Connect phone</span>
+                  <span class="remote-badge-dot" aria-hidden="true"></span>
+                </button
+                ><div
+                  id="remotePopover"
+                  class="remote-popover"
+                  role="dialog"
+                  aria-label="Shared to your phone"
+                  hidden
+                >
+                  <p class="remote-popover-title">Shared to your phone</p>
+                  <p id="remotePopoverStatus" class="remote-popover-status"></p>
+                  <p id="remotePopoverUrl" class="remote-popover-url"></p>
+                  <div class="remote-popover-actions">
+                    <button
+                      type="button"
+                      class="remote-popover-qr"
+                      data-action="connect-phone"
+                    >
+                      Show QR code
+                    </button>
+                    <button
+                      type="button"
+                      class="remote-popover-copy"
+                      data-action="copy-remote-url"
+                    >
+                      Copy link
+                    </button>
+                  </div>
+                </div></span
               >
             </div>
             <nav class="tab-nav" aria-label="Main views">

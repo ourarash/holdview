@@ -1,7 +1,8 @@
 # Reused components
 
 The Codex app-server, Claude Agent SDK and Antigravity ACP transports in
-`holdview/transports/`, and Tailscale support in `holdview/remote.py`, are copied
+`holdview/transports/`, Tailscale support in `holdview/remote.py`, and the
+pure-Python SVG QR code generator in `holdview/qr.py`, are copied
 from Ari Saif's Proseview under the MIT license (see LICENSE). Holdview supplies
 its own investment context and bounded review/group orchestration.
 

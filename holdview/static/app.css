@@ -429,6 +429,157 @@ a:hover {
   border-radius: 50%;
   background: var(--success);
 }
+.remote-badge-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.remote-badge-wrap[hidden] {
+  display: none;
+}
+.remote-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-card);
+  color: var(--text-soft);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.remote-badge:hover,
+.remote-badge[aria-expanded="true"] {
+  background: var(--button-hover);
+  border-color: var(--border-strong);
+  color: var(--text-main);
+}
+.remote-badge svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  flex-shrink: 0;
+}
+.remote-badge-dot {
+  display: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.remote-badge.is-live .remote-badge-dot {
+  display: inline-block;
+}
+.remote-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 950;
+  min-width: 280px;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-main);
+}
+.remote-popover[hidden] {
+  display: none;
+}
+.remote-popover p {
+  margin: 0;
+}
+.remote-popover-title {
+  font-weight: 600;
+}
+.remote-popover-status {
+  color: var(--text-muted);
+}
+.remote-popover-status.is-live {
+  color: var(--text-success);
+}
+.remote-popover-url {
+  margin: 4px 0 10px !important;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+.remote-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.remote-popover-qr,
+.remote-popover-copy {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.remote-popover-qr:hover,
+.remote-popover-copy:hover {
+  text-decoration: underline;
+}
+.remote-qr-layout {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.remote-qr-box svg {
+  width: 164px;
+  height: 164px;
+  background: #fff;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  display: block;
+}
+.remote-qr-meta {
+  flex: 1;
+  min-width: 220px;
+}
+.remote-qr-meta .settings-note {
+  margin: 6px 0 10px;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.remote-qr-url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-note);
+  border: 1px solid var(--border);
+  margin: 8px 0 10px;
+}
+.remote-qr-url {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+}
+@container (max-width: 960px) {
+  .remote-badge-label {
+    display: none;
+  }
+}
 
 .tab-nav {
   display: flex;
