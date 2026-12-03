@@ -47,3 +47,23 @@ def test_unavailable_sources_and_invalid_paths_are_explicit(store):
     path.write_text(json.dumps(source))
     with pytest.raises(ValueError):
         saved_web_sources(store)
+
+
+def test_legacy_fundamentals_label_is_corrected_without_rewriting_cited_evidence(store):
+    source = save_source(store)
+    path = store.path('research/web/NVDA-2026-11-28-metadata.json')
+    source.update(name='NVDA · Merrill Stock Story', source_url='https://olui2.fs.ml.com/RIStocksUI/RIStocksFundamentals.aspx')
+    path.write_text(json.dumps(source))
+    originals = {key: store.path(source[key]).read_bytes() for key in ('archive', 'reader', 'context')}
+    corrected, = saved_web_sources(store)
+    assert corrected['name'] == 'NVDA · Merrill Fundamentals'
+    assert corrected['kind'] == 'merrill_fundamentals'
+    attached, = attach_context(store, [{'path': corrected['context']}])
+    assert attached['kind'] == 'merrill_fundamentals'
+    assert 'incorrect Stock Story label' in attached['identity_note']
+    assert all(store.path(source[key]).read_bytes() == raw for key, raw in originals.items())
+
+
+def test_unnamed_generic_capture_does_not_default_to_merrill(store):
+    save_source(store, kind='web_capture')
+    assert saved_web_sources(store)[0]['name'] == 'NVDA · Saved web page'

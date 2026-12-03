@@ -25,6 +25,22 @@ def test_prepared_web_source_reader_is_sandboxed_and_archive_download_is_origina
         assert error.value.code == 400
 
 
+def test_legacy_fundamentals_reader_corrects_display_only(app):
+    import json
+    from urllib.parse import quote
+    source = save_source(app['store'])
+    source['source_url'] = 'https://olui2.fs.ml.com/RIStocksUI/RIStocksFundamentals.aspx'
+    app['store'].write('research/web/NVDA-2026-11-28-metadata.json', json.dumps(source))
+    document = '<title>NVDA · Merrill Stock Story</title><body><header><h1>NVDA · Merrill Stock Story</h1></header><main>Saved results</main></body>'
+    app['store'].write(source['reader'], document)
+    with urlopen(app['url'] + '/api/research/reader?path=' + quote(source['reader'])) as response:
+        shown = response.read().decode()
+        assert '<title>NVDA · Merrill Fundamentals</title>' in shown
+        assert '<header><h1>NVDA · Merrill Fundamentals</h1>' in shown
+        assert 'Label corrected' in shown and 'Saved results' in shown
+    assert app['store'].path(source['reader']).read_text() == document
+
+
 def test_real_cli_state_import_journal_and_protected_files(app):
     api=app['api']; state=api('/api/state')
     assert state['demo'] and state['portfolio']['total']==76240

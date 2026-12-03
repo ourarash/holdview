@@ -234,6 +234,13 @@ class App:
             except ValueError:
                 raise ValueError("Invalid PDF upload") from None
             return upload_pdf(s, data["name"], content, data.get("report_date", ""), tickers=data.get("tickers"), source_url=data.get("source_url", ""), captured=data.get("captured", ""), details=data.get('details'))
+        if route == "/api/research/web/upload":
+            from .web_capture import upload_web_capture
+            try:
+                content = base64.b64decode(data["data"], validate=True)
+            except ValueError:
+                raise ValueError("Invalid web archive upload") from None
+            return upload_web_capture(s, data.get("name", ""), content, ticker=data.get("ticker", ""), source_url=data.get("source_url", ""), captured=data.get("captured", ""))
         if route == '/api/review/presentation':
             from .review_presentation import presentation
             return presentation(s, data['path'])
@@ -510,6 +517,12 @@ def make_server(app, port=0, *, remote_only=False):
                         link='/#'+urlencode({'view':'file','path':source['context']})
                         notice=f'<aside style="padding:12px;margin:12px auto;max-width:65ch;border:1px solid #aaa;border-radius:8px;font:14px/1.6 system-ui">{escape(info["freshness_reason"])} <a href="{escape(link,quote=True)}" target="_blank" rel="noopener">Open source details →</a></aside>'
                     document=target.read_text()
+                    if source.get('identity_note'):
+                        old_label=escape(source['ticker'] + ' · Merrill Stock Story')
+                        label=escape(source['name'])
+                        document=document.replace(f'<title>{old_label}</title>', f'<title>{label}</title>', 1)
+                        document=document.replace(f'<header><h1>{old_label}</h1>', f'<header><h1>{label}</h1>', 1)
+                        notice+=f'<aside style="padding:12px;margin:12px auto;max-width:65ch;font:14px/1.6 system-ui">Label corrected: {label}. An earlier import called this page Stock Story. The saved original is unchanged.</aside>'
                     # Add display-only notice/reading measure; never rewrite the saved capture.
                     style='<style>body p{max-width:65ch;margin-inline:auto;line-height:1.75}body li{max-width:65ch;line-height:1.75}body table{display:block;max-width:100%;overflow-x:auto}</style>'
                     document=document.replace('<body>','<body>'+notice+style,1) if '<body>' in document else notice+style+document

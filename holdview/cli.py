@@ -76,9 +76,13 @@ def main(argv=None):
                 accounts=sorted(accounts)
             result=import_pack(store,files,accounts)
         elif args.command == "import":
-            if args.file.suffix.lower() == ".pdf":
+            suffix = args.file.suffix.lower()
+            if suffix == ".pdf":
                 from .research import upload_pdf
                 result = upload_pdf(store, args.file.name, args.file.read_bytes())
+            elif suffix in {".mhtml", ".mht", ".html", ".htm"}:
+                from .web_capture import upload_web_capture
+                result = upload_web_capture(store, args.file.name, args.file.read_bytes(), ticker=args.ticker)
             else:
                 from .imports import import_csv
                 metadata = {key: getattr(args, key) for key in ("broker", "account", "account_type", "as_of", "coverage_start", "coverage_end") if getattr(args, key)}
