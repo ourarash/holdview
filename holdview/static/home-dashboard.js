@@ -45,33 +45,21 @@ export function homeDashboard({
       milestones.push({ date: item.date, label: `${item.ticker} earnings on ${item.date}` });
   milestones.sort((a, b) => a.date.localeCompare(b.date));
   const changes =
-    `<details class="snapshot-details" ` +
-    `${p.changes.length ? "open" : ""}` +
-    `><summary>What changed` +
+    `<details class="snapshot-details" ${p.changes.length ? "open" : ""}><summary>What changed` +
     `${p.changes.length ? " · " + p.changes.length : ""}` +
     `</summary><p class="help">Compared with the previous distinct positions for each account; share` +
     ` changes aren't assumed to be trades.</p>` +
     "".concat(
       p.changes.length
-        ? `<div class="table-wrap"><table><thead><tr><th>Ticker</th><th>Change</th><th>Account</th></tr></` +
-            `thead><tbody>` +
-            "".concat(
-              p.changes
-                .map(
-                  (c) =>
-                    `<tr><td><button class="ticker-link" data-ticker="` +
-                    "".concat(esc(c.ticker)) +
-                    `">` +
-                    "".concat(esc(c.ticker)) +
-                    `</button></td><td>` +
-                    "".concat(esc(c.detail)) +
-                    `</td><td>` +
-                    "".concat(esc(c.account)) +
-                    `</td></tr>`,
-                )
-                .join(""),
-            ) +
-            `</tbody></table></div>`
+        ? `<ul class="home-changes-list">` +
+            p.changes
+              .map(
+                (c) =>
+                  `<li><button class="ticker-link" data-ticker="${esc(c.ticker)}">${esc(c.ticker)}</button> ` +
+                  `<span>${esc(c.detail)}</span> <small>${esc(c.account)}</small></li>`,
+              )
+              .join("") +
+            `</ul>`
         : `<p class="muted">${p.baseline ? "Baseline, nothing to compare yet." : "No changes since the previous distinct positions."}</p>`,
     ) +
     `</details>`;
@@ -96,7 +84,6 @@ export function homeDashboard({
         : "Refresh your evidence, then review the holdings that need a decision."
     }` +
     `</p></div><div class="button-row">` +
-    `${button("Refresh all", "refresh-all")}` +
     `${button("Review all flagged", "review-all")}` +
     `${button("Review next", "weekly", "", !caught)}` +
     `</div></div>` +
@@ -149,8 +136,8 @@ export function homeDashboard({
     `</details></section>`;
   return (
     snapshot(`${coverage}${changes}`, {compact:true}) +
-    `<details class="card home-session" open><summary>Review holdings · ${queue.filter(q=>q.status!=="decided").length} flagged</summary>${session}</details>` +
-    (evidence ? `<details class="card home-documents"><summary>Documents to add or update</summary>${evidence}</details>` : "") +
+    `<details class="card home-session" open><summary>Daily review · ${queue.filter(q=>q.status!=="decided").length} flagged</summary>${session}</details>` +
+    (evidence ? `<details class="card home-documents"><summary>Missing evidence &amp; source coverage</summary>${evidence}</details>` : "") +
     (inbox ? `<details class="card"><summary>New files to import</summary>${inbox}</details>` : "") +
     followingHome(state, esc) +
     (recent ? `<details class="card recent-runs"><summary>Recent runs</summary>${recent}</details>` : "")

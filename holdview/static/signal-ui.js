@@ -122,7 +122,7 @@ export function signalPanel(signal, esc) {
           return `<div class="signal-input"><button data-signal-plot="${input.key}" data-symbol="${esc(signal.ticker)}">
         <span>${esc(input.name)}${input.directional ? "" : " · companion"}</span>
         <span class="num">${esc(input.key === "stretch" ? signal.stretch_label : readingLabel(score, Object.values(signal.modules || {})[0]?.thresholds))}</span><span class="signal-track"><i style="left:${score < 0 ? (1 + score) * 50 : 50}%;
-        width:${score == null ? 0 : Math.abs(score) * 50}%;background:${score < 0 ? colors[0] : colors[2]}"></i></span></button>
+        width:${score == null ? 0 : Math.abs(score) * 50}%;background:${input.directional ? (score < 0 ? colors[0] : colors[2]) : "#8e989b"}"></i></span></button>
         <button class="signal-info" data-signal-input="${input.key}" data-symbol="${esc(signal.ticker)}"
           aria-label="Explain ${esc(input.name)}">i</button></div>`;
         })
@@ -136,7 +136,7 @@ export function signalPanel(signal, esc) {
     "".concat(
       colors
         .map(
-          (c, i) => `<span>${["Weak", "Mixed", "Strong"][i]} <button class="signal-info" style="border-color:${c}" data-signal-band="${i}"
+          (c, i) => `<span><i class="band-swatch" style="background:${c};display:inline-block;width:7px;height:7px;border-radius:50%"></i>${["Weak", "Mixed", "Strong"][i]} <button class="signal-info" style="border-color:${c}" data-signal-band="${i}"
       aria-label="Explain ${["terracotta", "graphite", "sage"][i]}">i</button></span>`,
         )
         .join(""),

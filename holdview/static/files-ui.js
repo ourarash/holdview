@@ -188,7 +188,7 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
       ],
       ["Copy relative path", () => copy(file.location || file.path)],
     );
-    if (!state.data.remote?.enabled)
+    if (!state.data.remote?.phone && !location.hostname.endsWith(".ts.net"))
       actions.push(["Reveal in Finder", () => api("/api/files/reveal", { path: file.path })]);
     if (file.renameable || file.report)
       actions.push([file.report ? "Rename report…" : "Rename…", () => rename(file)]);

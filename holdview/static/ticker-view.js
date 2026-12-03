@@ -3,6 +3,7 @@ import { freshnessNotice } from "./file-freshness.js";
 import { briefChangeCard } from "./brief-change-ui.js";
 import { reviewView } from "./review-ui.js";
 import { evidencePanel } from "./evidence-ui.js";
+import { briefReader, bindBriefReader } from "./brief-reader.js";
 export function setupTickerView({
   state,
   $,
@@ -51,7 +52,7 @@ export function setupTickerView({
         const data = await api("/api/file?path=" + encodeURIComponent(f.path));
         const pending = state.data.brief_changes?.find((c) => c.path === f.path);
         const change = pending ? await api("/api/brief/change?id=" + encodeURIComponent(pending.id)) : null;
-        if (state.tab !== "brief" || f.path !== `briefs/${state.ticker}.md`) return;
+        if (!target.isConnected || state.view !== 'ticker' || state.tab !== "brief" || f.path !== `briefs/${state.ticker}.md`) return;
         target.innerHTML =
           `<div class="card">` +
           `${freshnessNotice(f, { esc, button })}` +
@@ -61,9 +62,10 @@ export function setupTickerView({
           `${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}` +
           `${button("Continue in chat →","chat-artifact",`data-path="${esc(f.path)}"`)}` +
           `${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}` +
-          `</div><div class="markdown reading-sheet">` +
-          `${markdown(data.content)}` +
-          `</div></div>`;
+          `</div>` +
+          briefReader({html:markdown(data.content), ticker:state.ticker, saved:f.sort_date, evidence:data.metadata?.evidence, figures:data.metadata?.source_figures, overview:data.metadata?.brief_overview, readingKey:state.data.workspace+'::'+f.path, version:data.hash, esc}) +
+          `</div>`;
+        bindBriefReader(target);
       } else
         target.innerHTML =
           `<div class="card"><h2>Your ` +
@@ -117,14 +119,16 @@ export function setupTickerView({
                         `</td><td>` +
                         "".concat(money(l.gain, 2)) +
                         `</td><td>` +
-                        "".concat(esc(l.term || "Unavailable")) +
+                        `${esc(l.term === "long" ? "Long" : l.term === "short" ? "Short" : l.term || "Unavailable")}` +
                         `</td><td>` +
-                        "".concat(
-                          l.long_term_on
-                            ? l.long_term_on +
+                        `${
+                          l.account_type === "IRA" || /\bIRA\b/i.test(l.account_label || l.account || "")
+                            ? "Tax-advantaged (IRA)"
+                            : l.long_term_on
+                              ? l.long_term_on +
                                 (l.term === "short" ? " · in " + l.days_to_long_term + " days" : "")
-                            : "Unavailable",
-                        ) +
+                              : "Unavailable"
+                        }` +
                         `</td><td>` +
                         "".concat(l.reconciled ? "Yes" : "Unavailable / stale") +
                         `</td></tr>`,
@@ -141,9 +145,7 @@ export function setupTickerView({
       target.innerHTML =
         `<div class="card"><div class="card-header"><h2>Decisions · ` +
         `${esc(state.ticker)}` +
-        `</h2>` +
-        `${button("Log decision", "journal", `data-symbol="${state.ticker}"`)}` +
-        `</div></div>` +
+        `</h2></div></div>` +
         (state.data.journal
           .filter((j) => j.ticker === state.ticker)
           .map(journalCard)

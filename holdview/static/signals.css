@@ -2,8 +2,9 @@
 .action-pill { font:inherit; font-size:12px; border:1px solid var(--border); border-radius:20px;
   background:var(--surface-note); color:var(--text-main); padding:5px 10px; }
 .action-control.attention .action-pill { color:var(--text-warning); border-color:var(--warning); }
-.signal-info { border:1px solid var(--border); border-radius:50%; width:18px; height:18px;
-  padding:0; font-size:11px; color:var(--text-muted); background:transparent; cursor:pointer; }
+.signal-info { border:1px solid var(--border-strong); border-radius:50%; width:18px; height:18px;
+  padding:0; font-size:11px; color:var(--text-soft); background:transparent; cursor:pointer; }
+.signal-info:hover { border-color:var(--primary); color:var(--text-main); }
 .action-context .badge { white-space:normal; }
 .action-explanation li { margin-bottom:8px; }
 .chart-with-signal { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:22px; align-items:start; }
@@ -23,7 +24,8 @@
 .signal-track i { position:absolute; height:100%; border-radius:4px; }
 .dial-band-info { display:flex; justify-content:space-around; margin-bottom:12px; }
 .dial-band-info > span { display:inline-flex; align-items:center; gap:4px; color:var(--text-muted); font-size:11px; }
-.signal-panel > .text-button { display:block; text-align:left; padding-left:0; }
+.signal-panel > .text-button { display:block; text-align:left; padding-left:0; color:var(--text-soft); text-decoration:underline; text-decoration-color:var(--border-strong); text-underline-offset:3px; }
+.signal-panel > .text-button:hover { color:var(--primary); text-decoration-color:var(--primary); }
 .signal-breakdown { table-layout:fixed; width:100%; min-width:0; }
 .signal-breakdown th,.signal-breakdown td { white-space:normal; overflow-wrap:anywhere; vertical-align:top; }
 .signal-breakdown th:first-child { width:20%; }
@@ -32,7 +34,7 @@
 .trend-dial.mini { width:40px; height:26px; }
 .mini-dial-button span { font-size:11px; }
 .mini-signal { margin:3px 0; }
-.header-trend .mini-dial-button span { display:none; }
+.header-trend .mini-dial-button span { color:var(--text-soft); }
 .no-edge .trend-dial { opacity:.45; }
 #signalSettingsForm details { margin:14px 0; }
 #signalSettingsForm fieldset { border:1px solid var(--border); border-radius:6px; margin:12px 0; padding:12px; }

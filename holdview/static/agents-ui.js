@@ -80,18 +80,45 @@ export function setupAgentUI(host) {
     patchLog($("#chatLog"),
       (conversation.origin ? `<aside class="chat-pinned"><button class="chat-context-origin" data-agent-action="inspect-context"><strong>${esc(conversation.origin.label || "Saved original post")}</strong><span>Inspect saved review and inputs ⓘ</span></button><p>Saved inputs keep their dates. Added sources are listed separately.</p></aside>` : "") +
       (conversation.messages.length ? conversation.messages.map(m=>messageCard(m)).join("") : promptCards(esc,conversation.promptCard)));
-    if(conversation.lastPath && !conversation.busy) {
+    if(conversation.lastPath && !conversation.busy && conversation.messages.at(-1)?.status!=='failed') {
       const actions=document.createElement("div");actions.className="chat-save-actions button-row";
-      actions.innerHTML=(conversation.ticker?'<button class="pill-btn" data-save-chat="review">Save updated review</button><button class="pill-btn" data-save-chat="brief">Apply answer to brief</button>':'')+(conversation.origin?.claim_id?'<button class="pill-btn" data-record-chat>Record new stance</button>':'')+'<span class="help">Discussion is saved automatically. These actions create a separate research record.</span>';
+      const update=state.data.brief_changes?.find((c)=>c.id===conversation.updateId);
+      actions.innerHTML=conversation.updatedBrief
+        ? `<button class="pill-btn" data-open-chat-update>${conversation.updatedBrief.startsWith('briefs/')?'Open updated brief':'Review proposed update'}</button>${update?.can_undo?'<button class="pill-btn" data-undo-chat-update>Undo brief update</button>':''}<span class="help">${conversation.updateUndone?'Update undone.':'Saved from your request. The earlier brief is preserved.'}</span>`
+        : (conversation.ticker?'<button class="pill-btn" data-save-chat="review">Save updated review</button><button class="pill-btn" data-save-chat="brief">Apply answer to brief</button>':'')+(conversation.origin?.claim_id?'<button class="pill-btn" data-record-chat>Record new stance</button>':'')+'<span class="help">Discussion is saved automatically. These actions create a separate research record.</span>';
       actions.onclick=async(e)=>{
+        if(e.target.closest('[data-open-chat-update]'))return host.openFile?.(conversation.updatedBrief);
+        if(e.target.closest('[data-undo-chat-update]')) {
+          e.target.disabled=true;
+          try {await api('/api/brief/change/resolve',{id:update.id,hash:update.current_hash,action:'undo'});await refresh();conversation.updateUndone=true;renderChat();toast('Brief update undone');}
+          catch(error){e.target.disabled=false;toast(error.message);}return;
+        }
         const control=e.target.closest('[data-save-chat],[data-record-chat]');if(!control)return;
+        const savingAgent=active;
         if(control.hasAttribute('data-record-chat'))return document.dispatchEvent(new CustomEvent('holdview-record-stance',{detail:{id:conversation.origin.claim_id,path:conversation.lastPath}}));
         control.disabled=true;
         try { const answer=await api('/api/file?path='+encodeURIComponent(conversation.lastPath));
-          const result=await api('/api/discussion/save',{path:conversation.lastPath,hash:answer.hash,ticker:conversation.ticker,kind:control.dataset.saveChat});
+          let result=await api('/api/discussion/save',{path:conversation.lastPath,hash:answer.hash,ticker:conversation.ticker,kind:control.dataset.saveChat});
+          if(result.id) {
+            conversation.busy=true;conversation.job=result.id;
+            conversation.progress='Preparing the brief’s visual summary';
+            renderChat();busyTab(savingAgent,true);
+            result=await pollJob(result.id,(job)=>{
+              conversation.progress=job.source_figures?.status==='working'?job.source_figures.message:'Preparing the brief’s visual summary and checking sources';
+              if(current()===conversation)renderChat();
+            });
+            if(result.status!=='completed')throw Error(result.error || 'The brief could not be saved. Your chat answer is preserved.');
+            conversation.lastPath=result.chat_result.path;conversation.origin=result.chat_result.origin;
+            conversation.updatedBrief=result.chat_result.updated_brief;conversation.updateId=result.id;conversation.updateUndone=false;
+            conversation.attachments=[];
+            const receipt={role:'assistant',agent:savingAgent,text:result.chat_result.text};
+            conversation.messages.push({...receipt,status:'completed'});conversation.history.push(receipt);
+            if(current()===conversation){state.discussionOrigin=conversation.origin;state.attachments=[];}
+            result={path:result.path};
+          }
           await refresh(false);toast(control.dataset.saveChat==='brief'?(result.path.startsWith('briefs/')?'Brief updated · open Brief to compare or Undo':'The brief changed; a separate proposal was saved'):'New review saved; the earlier review is unchanged');
-          host.openFile?.(result.path);
-        }catch(error){toast(error.message);}finally{control.disabled=false;}
+          if(current()===conversation)host.openFile?.(result.path);
+        }catch(error){toast(error.message);}finally{conversation.busy=false;busyTab(savingAgent,false);control.disabled=false;if(current()===conversation)renderChat();}
       };
       $("#chatLog").append(actions);
     }
@@ -409,6 +436,7 @@ export function setupAgentUI(host) {
     conversation.messages.push(reply);
     conversation.title ||= question.slice(0, 90);
     conversation.busy = true;
+    conversation.progress='Opening named sources and preparing your request';
     conversation.draft = "";
     $("#chatInput").value = "";
     renderChat();
@@ -433,7 +461,8 @@ export function setupAgentUI(host) {
       });
       conversation.job = job.id;
       const result = await pollJob(job.id, (j) => {
-        reply.text = j.error || j.text || j.drafts.answer || "";
+        const updating=j.kind==='brief' && j.requested_in_chat;
+        reply.text = j.error || (updating ? j.chat_result?.text || `Updating your ${j.ticker} brief${j.imported_sources?.length?' using '+j.imported_sources.map(s=>s.supplied_name).join(', '):''}.\n\n${j.source_figures?.status==='working'?j.source_figures.message:j.agent_calls?.answer?.status==='completed'?'The draft is ready; finishing its sources and presentation.':'Reading the sources and preparing the updated brief.'}` : j.text || j.drafts.answer || "");
         reply.status = j.status;
         conversation.progress = readableActivity(j.progress.at(-1));
         sentUser.context_paths=j.context_paths || {};historyUser.context_paths=j.context_paths || {};
@@ -443,11 +472,20 @@ export function setupAgentUI(host) {
         }
       });
       if (result.status === "completed") {
-        conversation.lastPath=result.path;
+        conversation.lastPath=result.chat_result?.path || result.path;
+        conversation.updatedBrief='';conversation.updateId='';conversation.updateUndone=false;
+        if(result.chat_result) {
+          conversation.origin=result.chat_result.origin;
+          conversation.ticker=result.ticker;
+          conversation.updatedBrief=result.chat_result.updated_brief;
+          conversation.updateId=result.id;
+          conversation.attachments=[]; // Already frozen into this saved discussion's original inputs.
+          if(active===agent){state.discussionOrigin=conversation.origin;state.attachments=conversation.attachments;}
+        }
         conversation.history.push({
           role: "assistant",
           agent,
-          text: result.text,
+          text: result.chat_result?.text || result.text,
         });
       }
       await refresh(false);
@@ -658,7 +696,7 @@ export function setupAgentUI(host) {
         const restored = {
           ...fresh(r.model, r.effort),
           id: r.id,
-          title: r.title, origin:r.discussion_origin, ticker:r.ticker, lastPath:r.path, attachments:r.attachments || [],
+          title: r.title, origin:r.discussion_origin, ticker:r.ticker, lastPath:r.path, attachments:r.attachments || [],updatedBrief:r.updated_brief || '',updateId:r.update_id || '',
           history: r.messages.map((m) => ({ ...m })),
           messages: r.messages.map((m) => ({ ...m, status: "completed" })),
         };
@@ -944,7 +982,7 @@ export function setupAgentUI(host) {
             chats[a] = {
               ...fresh(record.model, record.effort),
               id: record.id,
-              title: record.title,origin:record.discussion_origin,ticker:record.ticker,lastPath:record.path,attachments:record.attachments || [],
+              title: record.title,origin:record.discussion_origin,ticker:record.ticker,lastPath:record.path,attachments:record.attachments || [],updatedBrief:record.updated_brief || '',updateId:record.update_id || '',
               history: record.messages,
               messages: record.messages.map((m) => ({
                 ...m,

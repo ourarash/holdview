@@ -57,9 +57,10 @@ export function researchLibrary({ state, esc, button }) {
     const row = (f) =>
       `<div class="triage-row"><button class="review-entry" data-file="` +
       `${esc(f.path)}` +
-      `">` +
+      `"><span>` +
+      `${f.tickers?.length ? `<b class="ticker-pill">${esc(f.tickers[0])}</b> ` : ""}` +
       `${esc(f.title || f.name)}` +
-      `<span>Read →</span></button>` +
+      `</span><span>Read →</span></button>` +
       `${freshnessBadge(f, esc)}` +
       `</div>`;
     return (

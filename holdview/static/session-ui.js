@@ -8,6 +8,7 @@ export function setupSessionUI({
   field,
   formTask,
   refresh,
+  refreshAll,
   navigate,
   showJob,
   button,
@@ -52,7 +53,7 @@ export function setupSessionUI({
       `${overview ? "Portfolio overview" : "Start with one portfolio overview"}` +
       `</h2><p class="card-subtitle">One agent turn over your holdings, lots, realized history and` +
       ` policy. Choose a few for full reviews.</p></div><div class="button-row">` +
-      `${button(overview ? "Update overview" : "Run portfolio overview", "overview", "", true)}` +
+      `${button(overview ? "Update overview" : "Run portfolio overview", "overview", "", false)}` +
       `${overview ? button("Continue in chat →","chat-artifact",`data-path="${esc(overview.path)}"`) : ""}` +
       `${button("Setup", "setup")}` +
       `</div></div>` +
@@ -239,6 +240,7 @@ export function setupSessionUI({
   }
   async function refreshFilings(ticker) {
     const run = async () => {
+      if (!ticker && refreshAll) return refreshAll();
       const result = await api(
         ticker ? "/api/filings/refresh" : "/api/refresh-all",
         ticker ? { ticker } : {},

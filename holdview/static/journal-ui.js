@@ -51,16 +51,17 @@ export function setupJournalUI({
       );
     if (f.sort === "oldest") entries.reverse();
     else if (f.sort === "ticker") entries.sort((a, b) => a.ticker.localeCompare(b.ticker));
+    const voidedCount = state.data.voided_journal?.length || 0;
+    const hasFilters = Boolean(f.ticker || f.action || f.from || f.to);
     return (
       nav +
       (`<div class="card"><div class="card-header"><div><h2>Decision journal</h2><p` +
         ` class="card-subtitle">Confirmed decisions stay unchanged. Fills are appended` +
         ` later.</p></div><div class="button-row">` +
-        `${button("Decision scorecard", "scorecard")}` +
         `${button("+ Log decision", "journal", "", true)}` +
-        `</div></div><details class="journal-filters" ${available.length?'open':''}><summary>Filter decisions</summary><div class="list-controls">` +
+        `</div></div><details class="journal-filters" ${available.length ? "open" : ""} ${!available.length && !hasFilters ? "hidden" : ""}><summary>Filter decisions</summary><div class="list-controls">` +
         `${select("Ticker", "journalTicker", [["", "All tickers"], ...[...new Set(available.map((j) => j.ticker).concat(f.ticker || []))].sort()], f.ticker)}` +
-        `${select("Action", "journalAction", [["", "All actions"], "hold", "trim", "add", "sell", "watch"], f.action)}` +
+        `${select("Action", "journalAction", [["", "All actions"], ["hold", "Hold"], ["trim", "Trim"], ["add", "Add"], ["sell", "Sell"], ["watch", "Watch"]], f.action)}` +
         `${field("From", "journalFrom", "date", f.from || "")}` +
         `${field("Through", "journalTo", "date", f.to || "")}` +
         `${select(
@@ -73,13 +74,18 @@ export function setupJournalUI({
           ],
           f.sort || "newest",
         )}` +
-        `</div></details><p class="help">` +
-        `${entries.length}` +
-        ` of ` +
-        `${available.length}` +
-        ` decisions${state.showVoided ? " (including voided)" : ""}</p>` +
-        `${button((state.showVoided ? "Hide voided" : "Show voided") + ` (${state.data.voided_journal?.length || 0})`, "journal-voided")}` +
-        `${entries.map(journalCard).join("") || '<p class="muted">No matching decisions.</p>'}` +
+        `</div></details>${
+          available.length
+            ? `<p class="help">${entries.length} of ${available.length} decisions${state.showVoided ? " (including voided)" : ""}</p>`
+            : ""
+        }${
+          voidedCount || state.showVoided
+            ? button((state.showVoided ? "Hide voided" : "Show voided") + ` (${voidedCount})`, "journal-voided")
+            : ""
+        }${
+          entries.map(journalCard).join("") ||
+          `<p class="muted">${available.length || hasFilters ? "No matching decisions." : "No decisions logged yet. Record a hold, trim, add, sell or watch decision from any holding or here."}</p>`
+        }` +
         `</div>`)
     );
   }
@@ -191,6 +197,7 @@ export function setupJournalUI({
     const origin = {
       view: state.view,
       ticker: state.ticker,
+      tab: state.tab,
       review: suggestions.review || state.reviewPath,
     };
     let baselineVersion = 0;
@@ -254,7 +261,8 @@ export function setupJournalUI({
         $("#modal").close();
         await refresh(false);
         state.lastDecisionTicker = data.ticker.toUpperCase();
-        if (origin.view === "ticker") navigate("ticker", origin.ticker, "review", origin.review);
+        if (origin.view === "ticker")
+          navigate("ticker", origin.ticker, ["chart", "journal"].includes(origin.tab) ? origin.tab : "review", origin.review);
         else navigate("journal");
         toast("Decision saved to your journal",async()=>{await api('/api/journal/void',{void_of:saved.id,reason:'Undid the save'});await refresh();});
       });

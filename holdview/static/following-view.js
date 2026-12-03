@@ -186,7 +186,7 @@ export function followingHome(state, esc) {
             "".concat(
               feed.items.length
                 ? "Nothing new in the cached disclosures."
-                : "No cached disclosures yet. Refresh all to load enabled sources.",
+                : "No cached disclosures yet. Use Refresh data at the top to check enabled sources.",
             ) +
             `</p>`,
     ) +

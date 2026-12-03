@@ -59,15 +59,16 @@ export function workspaceViews({
     return (
       rows
         .map(
-          (q) =>
-            `<button class="triage-row queue-row ` +
+          (q) => {
+            const holding = state.data.portfolio.holdings.find((h) => h.ticker === q.ticker);
+            return `<button class="triage-row queue-row ` +
             `${q.status === "decided" ? "decided-row" : ""}` +
             `" data-ticker="` +
             `${esc(q.ticker)}` +
             `"><div class="triage-left"><span class="ticker-pill">` +
             `${esc(q.ticker)}` +
             `</span><div><div class="triage-title">` +
-            `${statusBadge(q.status)}` +
+            `${q.status === "needs_review" ? "" : statusBadge(q.status)}` +
             `${q.watchlist ? '<span class="badge badge-info">Watchlist</span>' : ""}` +
             `</div><div class="triage-reasons">` +
             `${
@@ -79,8 +80,10 @@ export function workspaceViews({
                 .join("") || '<span class="muted">First review · this session</span>'
             }` +
             `</div></div></div><span class="triage-right num">` +
-            `${money(q.price, 2)}` +
-            ` →</span></button>`,
+            `${holding?.value != null ? `${money(holding.value, 0)} · ` : ""}` +
+            `${q.price != null ? `${money(q.price, 2)}/sh` : "Price unavailable"}` +
+            ` →</span></button>`;
+          },
         )
         .join("") || '<p class="muted">None this session.</p>'
     );
@@ -123,7 +126,7 @@ export function workspaceViews({
         .map(([v, l]) => `<option value="${v}" ${state.watchSort === v ? "selected" : ""}>${l}</option>`)
         .join("")}` +
       `</select></label></div><div class="table-wrap"><table` +
-      ` class="watchlist-table"><thead><tr><th>Ticker</th><th>Last price</th><th>As of /` +
+      ` class="watchlist-table"><thead><tr><th>Ticker</th><th class="num">Last price</th><th>As of /` +
       ` source</th><th>Trigger</th><th>Actions</th></tr></thead><tbody>` +
       "".concat(
         watches
@@ -162,6 +165,7 @@ export function workspaceViews({
       `${esc(balances.scope().label)}` +
       ` · weights use the whole portfolio · latest cached quotes</p></div><div class="button-row">` +
       `${balances.selector()}` +
+      `${button("Review all flagged", "review-all")}` +
       `${button("Import", "import")}` +
       `</div></div><div class="portfolio-grouping filter-pills" aria-label="Portfolio` +
       ` grouping"><button class="filter-pill ` +

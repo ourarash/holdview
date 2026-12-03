@@ -1,7 +1,10 @@
+import { rememberBriefPosition } from './brief-position.js';
+
 export function setupRouting({ state, navigate, openPdf, openFile, openJob, showError }) {
   let restoring = false,
     last = "";
   function write(route, replace = false) {
+    rememberBriefPosition();
     if (restoring) return;
     const params = new URLSearchParams(
       Object.entries(route).filter(([, value]) => value !== "" && value != null),
@@ -12,6 +15,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
     localStorage.setItem("holdview-route", hash);
   }
   async function restore() {
+    rememberBriefPosition();
     const hash = location.hash || localStorage.getItem("holdview-route") || "#view=home";
     const route = Object.fromEntries(new URLSearchParams(hash.slice(1)));
     restoring = true;

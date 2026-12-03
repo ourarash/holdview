@@ -59,12 +59,16 @@ def test_home_actions_stay_visible_and_stepper_keeps_portfolio_filter(browser_pa
     page=browser_page
     page.set_viewport_size({'width':1440,'height':900})
     expect(page.get_by_role('region',name='Weekly session')).to_be_visible()
-    refresh=page.get_by_role('button',name='Refresh all',exact=True)
+    refresh=page.get_by_role('button',name='Refresh prices and filings',exact=True)
     expect(page.get_by_role('heading',name='Portfolio snapshot',exact=True)).to_be_in_viewport()
     snapshot=page.get_by_role('heading',name='Portfolio snapshot',exact=True)
-    assert refresh.bounding_box()['y']>snapshot.bounding_box()['y']
+    expect(refresh).to_be_in_viewport()
+    assert refresh.bounding_box()['y']<snapshot.bounding_box()['y']
+    expect(page.get_by_role('button',name='Refresh all',exact=True)).to_have_count(0)
     expect(page.locator('.wf-strip')).to_have_count(0)
     page.get_by_role('button',name='Portfolio',exact=True).click()
+    expect(page.get_by_role('button',name='Refresh prices and filings',exact=True)).to_have_count(1)
+    expect(page.get_by_role('button',name='Refresh all',exact=True)).to_have_count(0)
     page.get_by_role('button',name='Single stocks',exact=True).click()
     rows=page.locator('.holdings-table .ticker-link')
     symbols=rows.all_text_contents()
@@ -123,7 +127,7 @@ def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, 
     page.get_by_role('button',name='Update with agent',exact=True).click()
     page.get_by_role('button',name='Start brief',exact=True).click()
     expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
-    page.get_by_role('button',name='Open saved result',exact=True).click()
+    page.get_by_role('button',name='Open brief',exact=True).click()
     card=page.get_by_role('complementary',name='Brief update',exact=True)
     expect(card).to_contain_text('Updated by codex')
     card.get_by_text('Expand diff',exact=True).click()
@@ -135,7 +139,7 @@ def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, 
     page.get_by_role('button',name='Update with agent',exact=True).click()
     page.get_by_role('button',name='Start brief',exact=True).click()
     expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
-    page.get_by_role('button',name='Open saved result',exact=True).click()
+    page.get_by_role('button',name='Open brief',exact=True).click()
     updated=store.path('briefs/NVDA.md').read_bytes()
     card.get_by_role('button',name='Looks good',exact=True).click()
     expect(card).to_have_count(0)
@@ -212,3 +216,18 @@ def test_policy_settings_entry_keeps_the_watch_folder_controls_accessible(browse
     page.get_by_role('button',name='Settings',exact=True).click()
     expect(page.get_by_label('Watched folder',exact=True)).to_be_visible()
     expect(page.get_by_role('button',name='Edit workspace settings',exact=True)).to_be_visible()
+
+
+def test_brief_library_shows_ticker_and_chart_decision_keeps_chart_tab(browser_page, app):
+    page = browser_page
+    page.goto(app['url'] + '/#view=research&tab=briefs')
+    page.reload()
+    expect(page.locator('#mainContent')).to_contain_text('NVDA')
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=chart')
+    page.reload()
+    expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.get_by_role('button', name='Log decision', exact=True).click()
+    page.get_by_role('radio', name='Hold', exact=True).check()
+    page.get_by_label('Why this decision?', exact=True).fill('Chart trend confirmed')
+    page.get_by_role('button', name='Save decision', exact=True).click()
+    expect(page).to_have_url(re.compile('ticker=NVDA&tab=chart'))

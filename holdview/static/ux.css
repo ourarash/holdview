@@ -18,7 +18,11 @@
 .sidebar-resize-handle:after {content:"";position:absolute;left:6px;top:0;bottom:0;width:2px;}
 .sidebar-resize-handle:hover:after,.sidebar-resize-handle:focus-visible:after,.sidebar-resize-handle.is-dragging:after {background:var(--primary);}
 .discuss-resize-handle {touch-action:none;}
-.sidebar-file-info {border:1px solid var(--border);border-radius:50%;width:17px;height:17px;font-size:10px;color:var(--text-muted);background:transparent;cursor:pointer;align-self:start;flex-shrink:0;}
+.sidebar-file-info {border:1px solid var(--border-strong);border-radius:50%;width:17px;height:17px;font-size:10px;color:var(--text-soft);background:transparent;cursor:pointer;align-self:start;flex-shrink:0;}
+.sidebar-file-info:hover {border-color:var(--primary);color:var(--text-main);}
+#fileTree details > summary {list-style:none;}
+#fileTree details > summary::before {content:"";display:inline-block;width:5px;height:5px;margin-right:7px;vertical-align:2px;border:solid var(--text-muted);border-width:0 1.4px 1.4px 0;transform:rotate(-45deg);flex-shrink:0;}
+#fileTree details[open] > summary::before {transform:rotate(45deg);vertical-align:3px;}
 .sidebar-file-row.role-file-row {grid-template-columns:minmax(0,1fr) 18px 18px;}
 .sidebar-file-row.role-file-row .sidebar-file-info {grid-column:2;grid-row:1;margin-top:6px;}
 .sidebar-file-row.role-file-row .sidebar-row-more {grid-column:3;grid-row:1;}

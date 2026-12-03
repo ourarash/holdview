@@ -66,9 +66,11 @@ def test_workflow_defaults_are_compact_and_scorecard_is_a_journal_tab(browser_pa
 
 def test_weekly_batch_reviews_show_individual_results_and_refresh_status(browser_page, app):
     page = browser_page
-    page.route('**/api/refresh-all', lambda route: route.fulfill(json={'tickers':{'NVDA':{'prices':'updated','filings':'skipped: set SEC contact'}},'results':{},'errors':{},'quotes':{}}))
-    page.get_by_role('button', name='Refresh all', exact=True).click()
-    expect(page.locator('#modalBody')).to_contain_text('set SEC contact')
+    page.route('**/api/refresh/start', lambda route: route.fulfill(json={'id':'weekly-refresh-test','status':'complete','finished_at':'2026-11-30T17:05:00+00:00','summary':{'prices_updated':1,'filings_updated':0,'sec_contact_needed':True},'tickers':{'NVDA':{'prices':'updated','filings':'skipped: set SEC contact'}}}))
+    page.get_by_role('button', name='Refresh prices and filings', exact=True).click()
+    expect(page.locator('#dataRefreshStrip')).to_contain_text('SEC filings skipped (optional)')
+    expect(page.locator('#modal')).to_be_visible()
+    expect(page.locator('#modalBody')).to_contain_text('Optional filing checks were skipped')
     page.get_by_role('button', name='Close dialog', exact=True).click()
     page.get_by_role('button', name='Review all flagged', exact=True).click()
     panel = page.get_by_role('region', name='Weekly session', exact=True)
@@ -411,10 +413,11 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
     page.goto(url)
     page.reload()
     expect(page.locator('#jobStatus')).to_have_text('running')
-    expect(page.locator('#reviewStages')).to_contain_text('Bull: Done · Bear: Working · Risk: Working · Decision summary: Waiting')
+    expect(page.locator('#reviewStages')).to_contain_text('Bull: Done · Bear: Waiting for update · Risk: Waiting for update · Decision summary: Waiting')
     expect(page.locator('#jobProgress')).to_be_hidden()
     expect(page.locator('#jobDraft')).to_be_hidden()
-    bull=page.locator('.job-reviewer').filter(has=page.get_by_role('heading',name='Bull',exact=True))
+    page.get_by_role('tab',name=re.compile('Bull · Case for holding')).click()
+    bull=page.locator('#job-panel-bull')
     expect(bull).to_contain_text('codex · test-reasoner')
     bull.get_by_text('Agent details',exact=True).click()
     bull.get_by_role('button',name='Inspect run details',exact=True).click()

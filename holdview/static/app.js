@@ -1,4 +1,5 @@
 import {setupReviewDiagrams} from "./review-diagrams.js";
+import {setupDailyRefresh} from "./daily-refresh.js";
 import {setupDiagrams} from "./diagrams.js";
 import {reviewView} from "./review-ui.js";
 import { organizeFiles } from "./file-organization-ui.js";
@@ -31,11 +32,12 @@ import { workspaceViews } from "./workspace-views.js";
 import { setupFilesUI } from "./files-ui.js";
 import { setupRemoteUI } from "./remote-ui.js";
 import { reviewerInspection } from "./reviewer-info.js";
-import { weeklyPanel, runRefresh } from "./weekly-ui.js";
+import { weeklyPanel } from "./weekly-ui.js";
 import { inboxBanner, setupInboxUI } from "./inbox-ui.js";
 import { evidencePanel, evidenceHelp } from "./evidence-ui.js";
 import { claimHelp } from "./claim-help.js";
 import { researchLibrary } from "./research-library.js";
+import { rememberBriefPosition } from './brief-position.js';
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) =>
@@ -268,6 +270,7 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
 }
 function renderView() {
   if (!state.data) return;
+  rememberBriefPosition();
   if (state.view !== "ticker" || state.tab !== "chart") charts.stop();
   if (state.view !== 'ticker') tickerQuotes.stop();
   const content = $("#mainContent");
@@ -281,9 +284,7 @@ function renderView() {
     });
     sessionUI.mount();
   } else if (state.view === "portfolio")
-    content.innerHTML =
-      `<div class="button-row">${button("Refresh all", "refresh-all")}${button("Review all flagged", "review-all")}</div>` +
-      portfolioView();
+    content.innerHTML = portfolioView();
   else if (state.view === "research") {
     content.innerHTML = researchView();
     if (state.researchMode === "claims") claimUI.mount().catch(showError);
@@ -799,7 +800,8 @@ document.addEventListener("click", async (e) => {
       return;
     }
     if (a === "holding-prev" || a === "holding-next") return reading.step(a === "holding-next" ? 1 : -1);
-    if (a === "refresh-all") return await runRefresh({ api, modal, esc, refresh });
+    if (a === "refresh-all" || a === "daily-refresh") return await dailyRefresh.start();
+    if (a === "refresh-details") return dailyRefresh.inspect();
     if (a === "review-all") {
       await api("/api/reviews/batch", {});
       await refresh();
@@ -1224,6 +1226,7 @@ const sessionUI = setupSessionUI({
   field,
   formTask,
   refresh,
+  refreshAll: () => dailyRefresh.start(),
   navigate,
   showJob,
   button,
@@ -1272,6 +1275,7 @@ const workflows = setupWorkflowUI({
 });
 
 setupPanelLayout();
+const dailyRefresh = setupDailyRefresh({state,api,esc,modal,refresh,renderView,showError});
 
 // Loading text remains selectable while startup controls stay protected.
 const openingMessage = $("#workspaceOpening");
@@ -1281,6 +1285,7 @@ refresh(false)
     await router.restore();
     $("#appShell").inert = false;
     openingMessage?.remove();
+    dailyRefresh.opened();
     await agentUI.restore();
   })
   .catch((error) => {

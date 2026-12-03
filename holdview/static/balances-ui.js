@@ -75,7 +75,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
     );
   }
   function categories(s) {
-    const rows = s.categories.filter((c) => c.kind !== "unclassified" || c.count);
+    const rows = s.categories.filter((c) => c.count > 0);
     return (
       `<section class="balance-categories" aria-label="Balances by category"><div` +
       ` class="card-header"><h3>Balance by category</h3>` +
@@ -134,9 +134,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
       `${compact ? '<button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
       `</div></div><div class="hero-value">` +
       `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}` +
-      `</div><p class="muted">` +
-      `${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"}` +
-      ` · Broker close-of-business values; newer cached quotes used when available</p>` +
+      `</div>${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +
       `${compact ? homeOverview({scope:s,esc,money,percent,colors}) : allocation(s)+categories(s)}` +
       `<div class="stat-grid" ${compact?'hidden':''}><div><div class="stat-label">Largest single stock</div><div` +
       ` class="stat-val">` +

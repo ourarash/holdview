@@ -1,4 +1,4 @@
-import { renderJobReviewers } from "./job-review.js";
+import { renderJobReviewers, jobRoles, roleStatus, roleName, duration } from "./job-review.js";
 export function setupJobsUI({
   state,
   $,
@@ -75,50 +75,44 @@ export function setupJobsUI({
     state.view = "job";
     stopChart();
     writeRoute({ view: "job", id: job.id });
+    const perspectives = ["brief", "review"].includes(job.kind);
     $("#mainContent").innerHTML =
       `<div class="card"><div class="job-strip"><h2>` +
-      `${esc(job.kind)}` +
+      `${esc(({brief:"Investment brief",review:"Holding review"})[job.kind] || job.kind)}` +
       ` · ` +
       `${esc(job.ticker || job.agent)}` +
       `</h2><div class="button-row">` +
       `${button("Home", "home")}` +
       `${button("Stop", "stop-job", `data-id="${job.id}"`)}` +
       `</div></div><div id="jobStatus" class="job-status progress-pulse">Starting…</div><p` +
-      ` id="reviewStages" class="help" aria-live="polite"></p><div id="jobReviewers"` +
-      ` class="job-reviewers"></div><details class="metadata job-activity-log"><summary>Technical` +
+      ` id="jobTiming" class="help"></p><div id="jobCompletion" ${perspectives ? "" : "hidden"}><progress aria-label="Completed agent responses" max="4" value="0"></progress><p class="help" id="jobSummary"></p></div><p` +
+      ` id="reviewStages" class="job-stage-announcement" aria-live="polite"></p><div id="jobReviewers"` +
+      ` class="job-reviewers"></div><details class="metadata job-activity-log" ${perspectives ? "hidden" : ""}><summary>Technical` +
       ` activity</summary><p>These events record tool use. Search queries and results were not` +
       ` recorded here; read the reviewers’ responses for findings and source links.</p><pre` +
       ` id="jobProgress" class="help"></pre></details><details class="job-live-draft" ` +
-      `${job.kind === "review" ? "hidden" : ""}` +
+      `${perspectives ? "hidden" : ""}` +
       `><summary>Live draft · may change</summary><div id="jobDraft"` +
       ` class="markdown"></div></details></div>`;
-    await pollJob(job.id, (j) => {
+    try { await pollJob(job.id, (j) => {
       const target = $("#jobStatus");
       if (target && state.job === j.id && state.jobViewSeq === viewSeq) {
-        target.textContent = j.status === "failed" ? j.error : j.status;
-        if (j.kind === "review") {
+        target.textContent = ["failed", "interrupted"].includes(j.status) ? j.error : j.status;
+        const active = ["running", "queued"].includes(j.status);
+        $("#jobTiming").textContent = active ? `Elapsed ${duration(Date.now() - new Date(j.created))} · ${j.last_event_at ? `Last agent update ${duration(Date.now() - new Date(j.last_event_at))} ago.` : "Waiting for the next provider update."} You can leave this page; the run continues.` : j.finished_at ? `Finished after ${duration(new Date(j.finished_at) - new Date(j.created))}` : "Run finished. Detailed timing was not recorded for this older run.";
+        if (perspectives) {
           renderJobReviewers($("#jobReviewers"), j, { esc, button, markdown });
-          const done = new Set(j.models.map((m) => m.role));
-          $("#reviewStages").textContent = ["bull", "bear", "risk", "synthesis"]
-            .map(
-              (role) =>
-                (role === "synthesis" ? "Decision summary" : role[0].toUpperCase() + role.slice(1)) +
-                ": " +
-                (done.has(role)
-                  ? "Done"
-                  : j.status === "cancelled"
-                    ? "Stopped"
-                    : ["failed", "completed"].includes(j.status)
-                      ? "Not completed"
-                      : j.status === "queued" || (role === "synthesis" && done.size < 3)
-                        ? "Waiting"
-                        : "Working"),
-            )
-            .join(" · ");
+          const roles = jobRoles(j);
+          const done = roles.filter((role) => ['Done', 'Skipped', 'Needs attention'].includes(roleStatus(j, role))).length;
+          $("#jobCompletion progress").max = roles.length;
+          $("#jobCompletion progress").value = done;
+          $("#jobCompletion progress").setAttribute('aria-label', roles.includes('figures') ? 'Completed research steps' : 'Completed agent responses');
+          $("#jobSummary").textContent = `${done} of ${roles.length} ${roles.includes('figures') ? 'research steps' : 'responses'} finished.` + (j.source_figures?.status === 'working' ? ` ${j.source_figures.message}` : active && roles.includes('bull') && roleStatus(j, j.kind === 'review' ? 'synthesis' : 'answer') === 'Waiting' ? " The final writer waits for all three perspectives." : '');
+          $("#reviewStages").textContent = roles.map((role) => `${roleName(role, j)}: ${roleStatus(j, role)}`).join(" · ");
         }
         target.classList.toggle("progress-pulse", ["running", "queued"].includes(j.status));
         $("#jobProgress").textContent = j.progress.join("\n");
-        if (j.kind !== "review")
+        if (!perspectives)
           $("#jobDraft").innerHTML = markdown(
             j.kind === "overview"
               ? j.text || "Ranking your holdings against the frozen facts…"
@@ -141,14 +135,21 @@ export function setupJobsUI({
                           `data-symbol="${esc(j.ticker)}" data-path="${esc(j.path)}"`,
                           true,
                         )
-                      : button("Open saved result", "file", `data-path="${esc(j.path)}"`)
+                      : button(j.kind === "brief" ? "Open brief" : "Open saved result", "file", `data-path="${esc(j.path)}"`)
                   }` +
                   `</p>`
               : "",
           );
         }
       }
-    });
+    }); } catch (error) {
+      if (state.job === job.id && state.jobViewSeq === viewSeq && $("#jobStatus")) {
+        $("#jobStatus").classList.remove("progress-pulse");
+        $("#jobStatus").textContent = `Progress updates disconnected. The agent may still be running. ${error.message}`;
+        $("#jobStatus").insertAdjacentHTML("afterend", button("Reconnect to progress", "show-job", `data-id="${esc(job.id)}"`));
+      }
+      return;
+    }
     await refresh(false);
   }
   async function pollJob(id, onUpdate) {

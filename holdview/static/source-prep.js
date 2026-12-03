@@ -1,88 +1,203 @@
 import { freshnessBadge } from "./file-freshness.js";
+
 const readerUrl = (source) => "/api/research/reader?path=" + encodeURIComponent(source.reader);
 const captureDate = (source) => source.captured?.slice(0, 10) || "date unavailable";
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  return Math.max(1, Math.round(bytes / 1024)) + " KB";
+}
+
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("Could not read selected file"));
+    reader.readAsDataURL(file);
+  });
+}
 
 export function sourceLibrary({ sources, esc, files = [] }) {
   if (!sources?.length) return "";
   return (
-    `<section class="card"><h2>Saved web research</h2><p class="help">Dated captures prepared before` +
-    ` a review. Each section keeps its own data date.</p>` +
-    "".concat(
-      sources
-        .map(
-          (source) =>
-            `<article class="saved-web-source"><div><strong>` +
-            "".concat(esc(source.name)) +
-            `</strong><small>Captured ` +
-            "".concat(esc(captureDate(source))) +
-            ` · ` +
-            "".concat(esc(source.ticker)) +
-            `</small></div>` +
-            "".concat(
-              freshnessBadge(
-                files.find((f) => f.path === source.context),
-                esc,
-              ),
-            ) +
-            "".concat(
-              source.available
-                ? `<a class="pill-btn" href="${readerUrl(source)}" target="_blank" rel="noopener">Read source summary</a>`
-                : '<span class="badge badge-warn">Capture files unavailable</span>',
-            ) +
-            `</article>`,
-        )
-        .join(""),
-    ) +
+    `<section class="card"><h2>Saved web research</h2><p class="help">Dated captures imported into` +
+    ` Holdview before a review. Each section keeps its own data date.</p>` +
+    sources
+      .map((source) => {
+        const size = formatBytes(source.size_bytes);
+        return (
+          `<article class="saved-web-source"><div><strong>${esc(source.name)}</strong>` +
+          `<small>Captured ${esc(captureDate(source))} · ${esc(source.ticker)}` +
+          `${size ? ` · ${esc(size)}` : ""}</small></div>` +
+          freshnessBadge(
+            files.find((f) => f.path === source.context),
+            esc,
+          ) +
+          (source.available
+            ? `<a class="pill-btn" href="${readerUrl(source)}" target="_blank" rel="noopener">Read source summary</a>`
+            : '<span class="badge badge-warn">Capture files unavailable</span>') +
+          `</article>`
+        );
+      })
+      .join("") +
     `</section>`
   );
 }
 
-export function sourcePreparation({ sources, ticker, esc, workflow = "review" }) {
-  ticker = ticker.trim().toUpperCase();
+export function sourcePreparation({ sources, ticker, esc, workflow = "review", checkedPaths = null, uploadBusy = false }) {
+  ticker = String(ticker || "").trim().toUpperCase();
   const latest = new Map();
-  for (const source of sources || [])
-    if (source.ticker === ticker && !latest.has(source.kind)) latest.set(source.kind, source);
+  for (const source of sources || []) {
+    // Separate pages can share a kind. Only group newer captures of the same page.
+    const key = source.source_url || source.context;
+    if (source.ticker === ticker && !latest.has(key)) latest.set(key, source);
+  }
   const url =
     "https://olui2.fs.ml.com/RIStocksUI/RIStocksStory.aspx#/stock-story/" + encodeURIComponent(ticker) + "/0";
+  const listHtml = [...latest.values()]
+    .map((source) => {
+      const size = formatBytes(source.size_bytes);
+      const shouldCheck =
+        source.available && (!checkedPaths || checkedPaths.has(source.context));
+      return (
+        `<div class="source-row">` +
+        `<label class="prepared-source"><input type="checkbox" name="pdf" value="${esc(source.context)}" ` +
+        `${shouldCheck ? "checked" : source.available ? "" : "disabled"}>` +
+        `<span><strong>${esc(source.name)}</strong>` +
+        `<small>Captured ${esc(captureDate(source))}${size ? ` · ${esc(size)}` : ""}` +
+        `${source.available ? " · web capture" : " · capture files unavailable"}</small></span></label>` +
+        `${
+          source.available
+            ? `<a class="mini-pill-link" href="${readerUrl(source)}" target="_blank" rel="noopener">Read capture</a>`
+            : ""
+        }</div>`
+      );
+    })
+    .join("");
+
   return (
-    `<h3>Saved web sources for this ` +
-    `${esc(workflow)}` +
-    `</h3>` +
-    "".concat(
-      [...latest.values()]
-        .map(
-          (source) =>
-            `<label class="prepared-source"><input type="checkbox" name="pdf" value="` +
-            "".concat(esc(source.context)) +
-            `" ` +
-            "".concat(source.available ? "checked" : "disabled") +
-            `><span><strong>` +
-            "".concat(esc(source.name)) +
-            `</strong><small>Captured ` +
-            "".concat(esc(captureDate(source))) +
-            "".concat(source.available ? " · used when checked" : " · capture files unavailable") +
-            `</small></span></label>` +
-            "".concat(
-              source.available
-                ? `<a href="${readerUrl(source)}" target="_blank" rel="noopener">Read the saved source</a>`
-                : "",
-            ),
-        )
-        .join("") || '<p class="help">No saved web source for this ticker yet.</p>',
-    ) +
-    `<details><summary>Prepare or refresh a Merrill Stock Story</summary><ol><li>` +
+    `<div class="source-prep-head">` +
+    `<h3>Saved web sources${ticker ? ` for ${esc(ticker)}` : ""}</h3>` +
+    `<div class="source-prep-actions">` +
     `${
       ticker
-        ? `<a href="${url}" target="_blank" rel="noopener">Open ${esc(ticker)} Stock Story in Merrill</a>`
-        : "Open the ticker’s Stock Story in Merrill."
+        ? `<a class="mini-pill-link" href="${url}" target="_blank" rel="noopener">Open ${esc(ticker)} Stock Story &#8599;</a>`
+        : ""
     }` +
-    `</li><li>In Chrome, use File → Save Page As → Webpage, Single File. This preserves the page` +
-    ` more faithfully than printing it.</li><li>Ask your desktop assistant to import the archive and` +
-    ` prepare a dated source note. Then reopen this ` +
-    `${esc(workflow)}` +
-    ` to include it.</li></ol><p class="help">Your browser sign-in stays with you. Source gathering` +
-    ` happens before ` +
-    `${workflow === "brief" ? "the agent starts" : "the reviewers start"}` +
-    `. Report dates and section dates remain separate from the capture date.</p></details>`
+    `<label class="mini-pill-btn web-upload-trigger" role="button" tabindex="0">+ Upload .mhtml / .html` +
+    `<input type="file" class="web-capture-file-input" accept=".mhtml,.mht,.html,.htm" multiple ${uploadBusy ? "disabled" : ""} hidden></label>` +
+    `</div></div>` +
+    (listHtml ||
+      `<p class="help">No saved web source for ${ticker ? esc(ticker) : "this ticker"} yet.` +
+        ` Save a page in Chrome (<em>File &rarr; Save Page As &rarr; Webpage, Single File</em>) and upload it right here.</p>`) +
+    `<p class="web-capture-status help" aria-live="polite"></p><div class="web-capture-errors"></div>`
   );
+}
+
+export function attachWebCaptureUpload({ slot, getTicker, api, state, onUploaded, onBusyChange = () => {}, canUpload = () => true }) {
+  if (!slot || slot.dataset.webUploadBound) return;
+  slot.dataset.webUploadBound = "1";
+
+  let busy = false;
+  function setStatus(message) {
+    const statusEl = slot.querySelector(".web-capture-status");
+    if (statusEl) statusEl.textContent = message;
+  }
+
+  async function handleFiles(files) {
+    if (!files.length || busy || !canUpload()) return;
+    const ticker = String(getTicker() || "").trim().toUpperCase();
+    if (!ticker) {
+      setStatus("Enter or select a ticker above before uploading saved pages.");
+      return;
+    }
+    busy = true;
+    onBusyChange(true);
+    slot.querySelector(".web-capture-errors")?.replaceChildren();
+    const failures = [];
+    let imported = 0;
+    let duplicates = 0;
+    try {
+      for (const [index, file] of files.entries()) {
+        setStatus(`Importing ${index + 1} of ${files.length}: ${file.name}…`);
+        try {
+          const encoded = await readAsBase64(file);
+          const saved = await api("/api/research/web/upload", {
+            name: file.name,
+            data: encoded,
+            ticker,
+          });
+          state.data.web_sources = [
+            saved,
+            ...(state.data.web_sources || []).filter((item) => item.context !== saved.context),
+          ];
+          onUploaded(saved);
+          if (saved.duplicate) duplicates++;
+          else imported++;
+        } catch (err) {
+          failures.push(`${file.name}: ${err.message || String(err)}`);
+        }
+      }
+    } finally {
+      busy = false;
+      onBusyChange(false);
+    }
+    const parts = [];
+    if (imported) parts.push(`${imported} page${imported === 1 ? "" : "s"} imported`);
+    if (duplicates) parts.push(`${duplicates} already saved`);
+    setStatus((parts.length ? parts.join(" · ") + ". Selected below." : "No pages imported.") +
+      (failures.length ? ` ${failures.length} file${failures.length === 1 ? "" : "s"} could not be imported. Select those files again to retry.` : ""));
+    const errorsEl = slot.querySelector(".web-capture-errors");
+    if (errorsEl && failures.length) {
+      const list = document.createElement("ul");
+      for (const failure of failures) {
+        const item = document.createElement("li");
+        item.textContent = failure;
+        list.append(item);
+      }
+      errorsEl.replaceChildren(list);
+    }
+  }
+
+  slot.addEventListener("change", (event) => {
+    const input = event.target.closest(".web-capture-file-input");
+    if (input?.files?.length) {
+      const files = [...input.files];
+      input.value = "";
+      handleFiles(files);
+    }
+  });
+
+  slot.addEventListener("dragover", (event) => {
+    if ([...(event.dataTransfer?.types || [])].includes("Files")) {
+      event.preventDefault();
+      slot.classList.add("is-drop-active");
+    }
+  });
+
+  slot.addEventListener("keydown", (event) => {
+    const trigger = event.target.closest(".web-upload-trigger");
+    if (trigger && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      trigger.querySelector(".web-capture-file-input")?.click();
+    }
+  });
+
+  slot.addEventListener("dragleave", (event) => {
+    if (event.relatedTarget && slot.contains(event.relatedTarget)) return;
+    slot.classList.remove("is-drop-active");
+  });
+
+  slot.addEventListener("drop", (event) => {
+    const files = [...(event.dataTransfer?.files || [])];
+    if (!files.some((file) => /\.(mhtml?|html?)$/i.test(file.name))) return;
+    event.preventDefault();
+    slot.classList.remove("is-drop-active");
+    handleFiles(files);
+  });
 }

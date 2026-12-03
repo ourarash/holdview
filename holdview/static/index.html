@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="/static/ux.css" />
     <link rel="stylesheet" href="/static/home-ux.css" />
     <link rel="stylesheet" href="/static/reading-ux.css" />
+    <link rel="stylesheet" href="/static/daily-refresh.css" />
     <script src="/static/vendor/marked.js"></script>
     <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
     <script type="module" src="/static/app.js"></script>
@@ -145,16 +146,16 @@
               >
                 Agents</button
               ><button
-                class="icon-btn"
-                data-action="refresh"
-                aria-label="Refresh"
-                title="Refresh market prices and local data"
+                class="pill-btn refresh-data-button"
+                id="refreshDataButton"
+                data-action="daily-refresh"
+                aria-label="Refresh prices and filings"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path
                     d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"
                   />
-                </svg></button
+                </svg><span>Refresh data</span></button
               ><button
                 class="icon-btn"
                 data-action="privacy"
@@ -176,6 +177,7 @@
               </button>
             </div>
           </header>
+          <div id="dataRefreshStrip" class="data-refresh-strip" role="status" aria-live="polite"></div>
           <div id="notice" role="status"></div>
           <section id="mainContent" aria-live="polite">
             <div class="card" id="workspaceOpening" role="status">Opening your workspace…</div>

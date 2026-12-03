@@ -4,17 +4,19 @@ const purposes = {
   bear: "Make the strongest supported case for reducing, selling or waiting, without manufacturing a bearish conclusion.",
   risk: "Check concentration, account placement, tax lots and missing information. A review flag is not a trade order.",
   synthesis: "Compare the independent reviews, explain agreements and disagreements, and frame the decision.",
+  answer: "Bring the research together into one clear, source-linked investment brief. Explain the thesis, risks and what would change the view.",
+  figures: "Choose useful excerpts from the selected PDFs, then check each crop against its original page before embedding it.",
 };
 
 export function reviewerIdentity(record, role) {
   const call = record.agent_calls?.[role];
-  const actual = (record.models || record.agents || []).find((model) => model.role === role);
+  const actual = (record.models || record.agents || []).findLast((model) => model.role === role);
   return {
     call,
     actual,
     agent: actual?.agent || call?.agent || "Not recorded",
     model:
-      actual?.model ||
+      actual?.model || call?.reported_model ||
       (call
         ? call.requested_model
           ? `${call.requested_model} (requested)`
@@ -95,12 +97,12 @@ export function reviewerInfo({ record, role, esc, button }) {
     `${esc(web)}` +
     `</dd></dl>`;
   inspections.set(key, {
-    title: role[0].toUpperCase() + role.slice(1) + " run details",
+    title: (role === 'answer' && record.kind === 'brief' ? 'Final brief' : role[0].toUpperCase() + role.slice(1)) + " run details",
     body:
       `${identity}` +
       `<details><summary>Read the exact task prompt</summary><pre>` +
-      `${esc(call?.task || "The exact task prompt was not saved for this older run.")}` +
-      `</pre></details><details><summary>Read shared instructions</summary><pre>` +
+      `${esc(call?.task || (call?.status === 'waiting' ? 'This role has not started. Its exact task will appear when it starts.' : "The exact task prompt was not saved for this older run."))}` +
+      `</pre></details>${(call?.previous_calls || []).map((previous) => `<details><summary>Earlier task in this step</summary><pre>${esc(previous.task)}</pre></details>`).join('')}<details><summary>Read shared instructions</summary><pre>` +
       `${esc(record.agent_instructions || "The exact instructions were not saved for this older run.")}` +
       `</pre></details><h3>Context and sources</h3><div class="markdown">` +
       `${sourceList ? `<ul>${sourceList}</ul>` : "<p>No original documents were recorded.</p>"}` +
@@ -120,7 +122,7 @@ export function reviewerInfo({ record, role, esc, button }) {
     }` +
     `${identity}` +
     `<p class="reviewer-purpose">` +
-    `${esc(purposes[role])}` +
+      `${esc(purposes[role] || "Explain the supplied research and its evidence.")}` +
     `</p>` +
     `${button("Inspect run details", "inspect-reviewer", `data-inspection="${esc(key)}"`)}` +
     `</details>`

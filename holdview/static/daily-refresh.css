@@ -1,0 +1,36 @@
+.workspace-header .refresh-data-button {display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:11px;padding:7px 10px;min-height:32px}
+.refresh-data-button svg {width:16px;height:16px;flex-shrink:0}
+.refresh-data-button.is-refreshing svg {animation:refresh-turn 1.2s linear infinite}
+.data-refresh-strip {display:flex;justify-content:space-between;align-items:center;gap:14px;margin:-12px 2px 22px;padding:0 2px;color:var(--text-muted);font-size:11px;line-height:1.5;min-height:24px}
+.data-refresh-message {display:flex;align-items:center;gap:8px;min-width:0}
+.data-refresh-summary {min-width:0;flex:1}
+.data-refresh-bar {display:block;width:calc(100% - 14px);height:7px;margin:8px 0 0 14px;accent-color:#8ab0c4;border:0;border-radius:5px;overflow:hidden}
+.data-refresh-bar:indeterminate {appearance:none;background:linear-gradient(90deg,var(--surface-note) 25%,#8ab0c4 50%,var(--surface-note) 75%);background-size:200% 100%;animation:refresh-slide 1.5s linear infinite}
+.data-refresh-bar:indeterminate::-webkit-progress-bar {background:transparent}
+.refresh-strip-actions {display:flex;align-items:center;gap:8px;flex-shrink:0}
+.refresh-strip-actions>.text-button {font-size:11px;padding:4px}
+.refresh-strip-button {display:none;font-size:10px;white-space:nowrap;padding:5px 8px}
+.refresh-dot {height:6px;width:6px;border-radius:50%;background:var(--text-muted);flex-shrink:0}
+.refresh-dot.complete {background:#7eac98}.refresh-dot.attention {background:#c7a66b}.refresh-dot.running {background:#8ab0c4}
+.refresh-source-table td {vertical-align:top;white-space:normal;overflow-wrap:anywhere}.refresh-source-table small {display:block;max-width:38ch;font-size:11px;line-height:1.5;margin-top:5px;color:var(--text-muted)}
+.refresh-source-error {color:var(--primary)}
+.refresh-progress-panel {padding:20px;border:1px solid var(--border);border-radius:12px;background:var(--surface-note);margin-bottom:18px}
+.refresh-progress-caption {display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.refresh-progress-caption strong {font-size:18px;line-height:1.4;color:var(--text-main)}
+.refresh-progress-caption span,.refresh-current-stage {font-size:12px;line-height:1.6;color:var(--text-muted)}
+.refresh-current-stage {margin:12px 0 0}
+.refresh-dialog-bar {display:block;width:100%;height:12px;appearance:none;border:0;border-radius:8px;overflow:hidden;background:var(--surface-card);accent-color:#82ac9b}
+.refresh-dialog-bar::-webkit-progress-bar {background:var(--surface-card);border-radius:8px}
+.refresh-dialog-bar::-webkit-progress-value {background:#82ac9b;border-radius:8px}.refresh-dialog-bar::-moz-progress-bar{background:#82ac9b;border-radius:8px}
+.refresh-dialog-bar:indeterminate {background:linear-gradient(90deg,var(--surface-card) 15%,#8ab0c4 45%,var(--surface-card) 75%);background-size:200% 100%;animation:refresh-slide 1.4s linear infinite}
+.refresh-dialog-bar:indeterminate::-webkit-progress-bar {background:transparent}
+.refresh-progress-panel.has-issues .refresh-dialog-bar::-webkit-progress-value {background:#c7a66b}.refresh-progress-panel.has-issues .refresh-dialog-bar::-moz-progress-bar{background:#c7a66b}
+.refresh-setup-note {padding:12px 14px;border-left:3px solid #c7a66b;background:var(--surface-note);border-radius:4px;font-size:13px;line-height:1.6}
+.refresh-issue-list {padding-left:20px;font-size:13px;line-height:1.7;color:var(--text-main)}
+.refresh-skip-list {padding-left:20px;font-size:13px;line-height:1.7;color:var(--text-muted)}
+.refresh-outcomes {display:grid;gap:10px;margin:18px 0;font-size:13px}.refresh-outcomes>div{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}.refresh-outcomes dt{color:var(--text-muted)}.refresh-outcomes dd{margin:0;font-weight:600}
+@keyframes refresh-turn {to {transform:rotate(360deg)}}
+@keyframes refresh-slide {from {background-position:100% 0}to {background-position:-100% 0}}
+@media(prefers-reduced-motion:reduce){.refresh-data-button.is-refreshing svg,.data-refresh-bar:indeterminate,.refresh-dialog-bar:indeterminate{animation:none}}
+@media(max-width:700px){.data-refresh-strip{margin:0 0 16px;font-size:10px;align-items:flex-start}.workspace-header .refresh-data-button{font-size:10px;padding:6px 8px;gap:4px}.refresh-source-table{font-size:11px}}
+@container(max-width:620px){.workspace-header #refreshDataButton{display:none}.refresh-strip-button{display:inline-flex}}

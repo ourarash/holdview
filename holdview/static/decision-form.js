@@ -90,8 +90,9 @@ export function decisionForm({ ticker, tickers, recheck, proposal, esc, money })
     ` decision-baselines" id="decisionBaselines" role="status">Checking available` +
     ` prices…</div></details>
     <div class="decision-save"><p class="help">This saves a journal` +
-    ` note. Record an actual fill later if you trade.</p><button type="submit"` +
-    ` class="primary-pill">Save decision</button></div>
+    ` note. Record an actual fill later if you trade.</p><div class="button-row"><button type="button"` +
+    ` class="pill-btn" data-action="close-modal">Cancel</button><button type="submit"` +
+    ` class="primary-pill">Save decision</button></div></div>
   </form>`
   );
 }

@@ -1,7 +1,7 @@
 import { signalChecks } from "./signal-check-ui.js";
 import { reviewerInfo, reviewerIdentity } from "./reviewer-info.js";
 import { reviewBasis } from "./review-basis.js";
-import { CLAIM_HELP } from "./claim-help.js";
+import { decorateEvidence } from "./evidence-labels.js";
 import { reviewVisuals } from "./review-visuals.js";
 
 // Present saved review text without changing the agent's conclusions or citations.
@@ -46,38 +46,7 @@ export function reviewView({
       link.textContent = "Saved facts";
       link.setAttribute("href", review.evidence);
     }
-  const walker = document.createTreeWalker(documentBody, NodeFilter.SHOW_TEXT);
-  const textNodes = [];
-  while (walker.nextNode())
-    if (!walker.currentNode.parentElement.closest("a,code,pre")) textNodes.push(walker.currentNode);
-  for (const node of textNodes) {
-    const matches = [...node.textContent.matchAll(/\[(Fact|Inference|Analyst opinion)([^\]\n]{0,100})\]/g)];
-    if (!matches.length) continue;
-    const fragment = document.createDocumentFragment();
-    let start = 0;
-    for (const match of matches) {
-      fragment.append(node.textContent.slice(start, match.index));
-      const pill = document.createElement("button");
-      const kind = match[1] === "Fact" ? "fact" : match[1] === "Inference" ? "inference" : "opinion";
-      pill.type = "button";
-      pill.dataset.action = "claim-help";
-      pill.dataset.claim = kind;
-      pill.setAttribute("aria-label", "Explain " + CLAIM_HELP[kind].label);
-      pill.setAttribute("aria-haspopup", "dialog");
-      pill.className =
-        "claim-pill claim-" +
-        (match[1] === "Fact" ? "fact" : match[1] === "Inference" ? "inference" : "opinion");
-      pill.textContent = ({Fact:"From a source",Inference:"Reviewer’s interpretation","Analyst opinion":"Analyst’s view"})[match[1]] + match[2];
-      pill.insertAdjacentHTML(
-        "beforeend",
-        '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 4.5v.5"/></svg>',
-      );
-      fragment.append(pill);
-      start = match.index + match[0].length;
-    }
-    fragment.append(node.textContent.slice(start));
-    node.replaceWith(fragment);
-  }
+  decorateEvidence(documentBody);
   const references = document.createTreeWalker(documentBody, NodeFilter.SHOW_TEXT);
   const refs = [];
   while (references.nextNode())
