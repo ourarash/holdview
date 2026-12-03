@@ -41,8 +41,11 @@ def test_capture_is_immutable_and_rejects_a_stale_display(demo):
     with pytest.raises(ValueError,match='immutable'):
         save_edit(demo,saved['path'],'changed',saved['hash'])
     rows=demo.rows('prices/cache/local/NVDA.csv')
+    # The last synthetic row may be today's unfinished candle. Change the
+    # closed candle that actually produced the displayed signal instead.
+    displayed=next(row for row in rows if row['date'][:10]==signal['bar_date'])
     for key in ('close','adjusted_close'):
-        rows[-1][key]=str(Decimal(rows[-1][key])+1)
+        displayed[key]=str(Decimal(displayed[key])+1)
     demo.put_rows('prices/cache/local/NVDA.csv',rows)
     from holdview.signal_config import save_config
     save_config(demo,'NVDA',{'source':'local'})

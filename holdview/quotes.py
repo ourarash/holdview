@@ -1,10 +1,60 @@
 """One cached, dated quote for portfolio values, decisions and headers."""
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import threading
+
+_refresh_locks = {}
+_refresh_guard = threading.Lock()
+
+
+def refresh_quote(store, ticker):
+    """Refresh one displayed quote without replacing chart history or closed-bar signals."""
+    from .market import fetch_json, price_cache_base
+    from .store import now
+    from urllib.parse import quote
+    ticker = str(ticker).strip().upper()
+    price_cache_base(ticker)
+    key = (str(store.root), ticker)
+    with _refresh_guard:
+        lock = _refresh_locks.setdefault(key, threading.Lock())
+    with lock:
+        path = f'prices/quotes/{ticker}.csv'
+        saved = next(iter(store.rows(path)), {})
+        try:
+            age = (datetime.now(timezone.utc) - datetime.fromisoformat(saved['fetched'])).total_seconds()
+            if 0 <= age < 60:
+                return {'quote': latest_quote(store, ticker), 'cached': True}
+        except (KeyError, ValueError, TypeError):
+            pass
+        payload = fetch_json(f'https://query1.finance.yahoo.com/v8/finance/chart/{quote(ticker, safe="")}?range=1d&interval=1m', {'User-Agent': 'Mozilla/5.0'})
+        try:
+            meta = payload['chart']['result'][0]['meta']
+            price = Decimal(str(meta['regularMarketPrice']))
+            stamp = int(meta['regularMarketTime'])
+            if not price.is_finite() or price <= 0 or stamp <= 0:
+                raise ValueError()
+            datetime.fromtimestamp(stamp, timezone.utc)
+        except (KeyError, IndexError, TypeError, ValueError, InvalidOperation, OverflowError, OSError):
+            raise ValueError('The provider did not return a valid latest price; the saved price was kept') from None
+        regular = (meta.get('currentTradingPeriod') or {}).get('regular') or {}
+        row = {'source': 'yahoo', 'quote_price': str(price), 'quote_timestamp': str(stamp),
+               'fetched': now(), 'currency': meta.get('currency') or 'USD',
+               'company_name': meta.get('longName') or meta.get('shortName') or '',
+               'regular_start': str(regular.get('start') or ''), 'regular_end': str(regular.get('end') or '')}
+        with store.lock:
+            store.put_rows(path, [row])
+        return {'quote': latest_quote(store, ticker), 'cached': False}
 
 
 def latest_quote(store, ticker, fallback=None):
     candidates = []
+    saved = next(iter(store.rows(f'prices/quotes/{ticker}.csv')), {})
+    if saved.get('quote_price') and saved.get('quote_timestamp'):
+        stamp = datetime.fromtimestamp(int(saved['quote_timestamp']), timezone.utc)
+        candidates.append({'price': saved['quote_price'], 'as_of': stamp.date().isoformat(),
+                           'timestamp': stamp.isoformat(), 'source': saved.get('source', 'yahoo'),
+                           'fetched': saved.get('fetched', ''), 'currency': saved.get('currency', 'USD'),
+                           'company_name': saved.get('company_name', ''), 'kind': 'Last trade', 'metadata': saved})
     from .price_cache import active_base
     bases = [active_base(store, ticker)]
     for interval in ("1m", "5m", "15m", "1h"):

@@ -1,0 +1,53 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from holdview.market import prices_for_chart
+from holdview.quotes import latest_quote, refresh_quote
+from holdview.store import now
+
+
+def test_chart_quote_uses_the_newest_trade_across_intervals_without_changing_daily_bars(store):
+    store.put_rows('prices/TEST.csv',[dict(date='2026-11-30',close='17.52')])
+    base='prices/cache/yahoo/1h/TEST'
+    stamp=int(datetime.fromisoformat('2026-12-01T20:30:00+00:00').timestamp())
+    store.put_rows(base+'.csv',[dict(date='2026-12-01T15:30:00-05:00',timestamp=str(stamp),close='19.045')])
+    store.put_rows(base+'-source.csv',[dict(source='yahoo',quote_price='19.05',quote_timestamp=str(stamp+1803))])
+    result=prices_for_chart(store,'TEST')
+    assert result['rows'][-1]['close']=='17.52'
+    assert result['quote']['price']=='19.05' and result['quote']['kind']=='Last trade'
+    assert latest_quote(store,'TEST')==result['quote']
+
+
+def test_single_quote_refresh_is_cached_and_does_not_replace_closed_history(store,monkeypatch):
+    calls=[]
+    store.put_rows('prices/TEST.csv',[dict(date='2026-11-30',close='17.52')])
+    original=store.path('prices/TEST.csv').read_bytes()
+    def fetch(url,headers):
+        calls.append(url)
+        return {'chart':{'result':[{'meta':dict(regularMarketPrice=19.05,regularMarketTime=1796158803,currency='USD')} ]}}
+    monkeypatch.setattr('holdview.market.fetch_json',fetch)
+    result=refresh_quote(store,'test')
+    assert result['quote']['price']=='19.05' and not result['cached']
+    assert refresh_quote(store,'TEST')['cached'] and len(calls)==1
+    assert store.path('prices/TEST.csv').read_bytes()==original
+    assert latest_quote(store,'TEST')['timestamp']=='2026-12-01T21:00:03+00:00'
+    assert not store.path('prices/cache/active.csv').exists()
+
+
+@pytest.mark.parametrize('price',[None,-1,float('nan')])
+def test_bad_latest_quote_keeps_the_saved_value(store,monkeypatch,price):
+    path='prices/quotes/TEST.csv'
+    store.put_rows(path,[dict(source='yahoo',quote_price='19.05',quote_timestamp='1796158803',fetched='2020-01-01T00:00:00+00:00')])
+    old=store.path(path).read_bytes()
+    monkeypatch.setattr('holdview.market.fetch_json',lambda *args:{'chart':{'result':[{'meta':dict(regularMarketPrice=price,regularMarketTime=1796158803)}]}})
+    with pytest.raises(ValueError,match='saved price was kept'):refresh_quote(store,'TEST')
+    assert store.path(path).read_bytes()==old
+
+
+def test_older_quote_refresh_cannot_displace_newer_chart_trade(store,monkeypatch):
+    base='prices/cache/yahoo/1h/TEST'
+    store.put_rows(base+'.csv',[dict(date='2026-12-01',close='19.05',timestamp='1796158803')])
+    store.put_rows(base+'-source.csv',[dict(source='yahoo',quote_price='19.05',quote_timestamp='1796158803',fetched=now())])
+    monkeypatch.setattr('holdview.market.fetch_json',lambda *args:{'chart':{'result':[{'meta':dict(regularMarketPrice=17.52,regularMarketTime=1796072403)}]}})
+    assert refresh_quote(store,'TEST')['quote']['price']=='19.05'

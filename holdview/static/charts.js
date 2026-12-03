@@ -5,6 +5,7 @@ import { legacyPeriods, signalPanel, miniSignal } from "./signal-ui.js";
 import { extraOverlays, extraPanes, selectStudy, sequentialMarkers, cloudDrawing } from "./chart-studies.js";
 import { overlayChoices, paneNames, defaultMarks, applyPreset } from "./chart-controls.js";
 import { chartExperience } from "./chart-experience.js";
+import { paintQuote, quoteStatus } from './ticker-quotes.js';
 
 export function setupCharts({ state, api, esc, money, showError, refresh, renderContexts, modal }) {
   const $ = (s) => document.querySelector(s),
@@ -162,18 +163,11 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
             timeZoneName: "short",
           })
         : row.date;
-    const quote =
-      state.data.portfolio.queue.find((q) => q.ticker === ticker)?.quote ||
-      {kind:"Saved closing price",price:r.rows.at(-1)?.close == null ? null : Number(r.rows.at(-1).close),as_of:r.rows.at(-1)?.date,market_status:"unknown"};
+    const quote=paintQuote({state,ticker,quote:r.quote,esc,money});
     if (!current()) return;
     if (signal) {
       if ($(".header-trend")) $(".header-trend").innerHTML = miniSignal(signal, ticker, esc);
       if ($("#holdingAction")) $("#holdingAction").innerHTML = actionPill(signal.action, esc);
-    }
-    const quoteNode = $(".ticker-quote");
-    if (quoteNode && quote.price != null) {
-      quoteNode.textContent = money(Number(quote.price), 2);
-      quoteNode.title = `${quote.kind} · ${quote.timestamp || quote.as_of} · ${quote.source}`;
     }
     const holdingQuote = state.data.portfolio.holdings.find((h) => h.ticker === ticker);
     const weightNode = $(".ticker-weight");
@@ -181,18 +175,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       weightNode.textContent =
         (holdingQuote.weight_total == null ? "Unknown" : holdingQuote.weight_total.toFixed(1) + "%") +
         " of total";
-    const age = quote.timestamp
-      ? Math.max(0, Math.floor((Date.now() - Date.parse(quote.timestamp)) / 60000))
-      : null;
-    const status =
-      `${quote.kind}` +
-      `: ` +
-      `${quote.price == null ? "Unavailable" : money(Number(quote.price), 2)}` +
-      ` · ` +
-      `${quote.timestamp ? new Date(quote.timestamp).toLocaleString() : quote.as_of || "date unavailable"}` +
-      `${age == null ? "" : ` · ${age < 60 ? age + "m" : Math.floor(age / 60) + "h"} old`}` +
-      ` · Market ` +
-      `${String(quote.market_status || "unknown").toLowerCase()}`;
+    const status=quoteStatus(quote,money);
     target.innerHTML =
       `<div class="card chart-card"><div class="card-header"><div><h2>` +
       `${esc(ticker)}` +
@@ -223,7 +206,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       `${esc(r.chart_note || "")}` +
       `</p><p class="help">` +
       `${esc(metadata.adjustment || "")}` +
-      `</p></details><details><summary>View chart data (` +
+      `</p></details><details id="chartDataDetails"><summary>View chart data (` +
       `${r.rows.length}` +
       ` rows)</summary><div class="button-row"><button class="chart-tool-button"` +
       ` id="exportChartData">Download chart CSV</button></div><div id="chartDataTable"` +
@@ -579,6 +562,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
           },
           timeScale: {
             borderVisible: false,
+            rightOffset: 2,
             timeVisible: intraday,
             secondsVisible: false,
             ...(intraday

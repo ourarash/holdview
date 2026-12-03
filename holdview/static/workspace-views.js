@@ -1,4 +1,5 @@
 import { miniSignal } from "./signal-ui.js";
+import { rememberQuote, tickerPrice } from './ticker-quotes.js';
 import { actionPill, actionContext } from "./action-ui.js";
 import { homeDashboard } from "./home-dashboard.js";
 import { followingStrip } from "./following-ui.js";
@@ -278,8 +279,8 @@ export function workspaceViews({
       `${q ? statusBadge(q.status) : ""}` +
       `<span id="holdingAction">${actionPill(state.data.actions?.[state.ticker], esc)}</span>` +
       `<span class="header-trend">${miniSignal(state.data.signals?.[state.ticker], state.ticker, esc)}</span>` +
-      `<span class="ticker-quote num">` +
-      `${h || q?.price != null ? money(h?.price ?? q.price, 2) : "Research ticker"}` +
+      `<span class="ticker-price" aria-label="Latest available price">` +
+      `${tickerPrice({quote:rememberQuote(state,state.ticker,q?.quote || h?.quote),esc,money})}` +
       `</span>` +
       `${h ? `<span class="muted ticker-weight">${percent(h.weight_total)} of total</span>` : ""}` +
       `</div><div class="ticker-actions">` +

@@ -196,7 +196,7 @@ def refresh_many(store, tickers=None, use_cache=False):
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from .quotes import latest_quote
     if tickers is None:
-        tickers = [r["ticker"] for r in store.snapshot()["positions"] if r["asset_type"] not in {"cash", "money_market"}]
+        tickers = [r["ticker"] for r in store.snapshot()["positions"] if r["asset_type"] not in {"cash", "money_market"} and r.get('active_ticker') != 'false']
         tickers += [r["ticker"] for r in store.rows("watchlist.csv")] + ["SPY"]
     if not isinstance(tickers, list) or len(tickers) > 200:
         raise ValueError("Choose at most 200 tickers to refresh")
@@ -292,6 +292,7 @@ def adjusted_chart_rows(rows):
 
 
 def prices_for_chart(store, ticker, source="", interval="1d", *, base_override=None):
+    from .quotes import latest_quote
     if not source and interval in {'1m', '5m', '15m', '1h'}:
         source = 'yahoo'
     price_cache_base(ticker, source, interval)
@@ -316,7 +317,7 @@ def prices_for_chart(store, ticker, source="", interval="1d", *, base_override=N
                  "volume": str(sum(number(r["volume"]) for r in group)) if all(r["volume"] for r in group) else ""}
                 for group in groups.values()]
         note = "Candles aggregated from split/dividend-adjusted daily bars. First and current periods may contain a partial week/month."
-    return {"rows": rows, "source": [{**m, "interval": interval} for m in metadata], "interval": interval,
+    return {"rows": rows, "quote": latest_quote(store, ticker), "source": [{**m, "interval": interval} for m in metadata], "interval": interval,
             "adjusted": adjusted, "chart_note": note}
 
 

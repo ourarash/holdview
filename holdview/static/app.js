@@ -9,6 +9,7 @@ import { setupFollowingUI } from "./following-ui.js";
 import { setupClaimsUI } from "./claims-ui.js";
 import { setupActionUI } from "./action-ui.js";
 import { setupTickerView } from "./ticker-view.js";
+import { setupTickerQuotes } from './ticker-quotes.js';
 import { setupJobsUI } from "./jobs-ui.js";
 import { setupPdfViewer } from "./pdf-viewer.js";
 import { setupDataDialogs } from "./data-dialogs.js";
@@ -266,6 +267,7 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
 function renderView() {
   if (!state.data) return;
   if (state.view !== "ticker" || state.tab !== "chart") charts.stop();
+  if (state.view !== 'ticker') tickerQuotes.stop();
   const content = $("#mainContent");
   if (state.view === "home") {
     content.innerHTML = views.home({
@@ -289,6 +291,7 @@ function renderView() {
     if (target) renderScorecard(target, { api, esc, percent }).catch(showError);
   } else if (state.view === "ticker") {
     content.innerHTML = tickerView();
+    tickerQuotes.start();
     loadTickerTab().catch(showError);
   } else if (state.view === "pdf") return;
 }
@@ -1103,6 +1106,7 @@ const setupTickerViewInstance = setupTickerView({
   renderChart: (target) => charts.render(target),
   loadPublicClaims: (target, ticker) => claimUI.strip(target, ticker),
 });
+const tickerQuotes=setupTickerQuotes({state,api,esc,money});
 const signalUI = setupSignalUI({
   state,
   api,

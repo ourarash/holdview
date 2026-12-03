@@ -339,6 +339,9 @@ class App:
             return self.jobs.stop(data["id"])
         if route == "/api/prices/refresh":
             return refresh_prices(s, data["ticker"], data.get("source", "yahoo"), use_cache=bool(data.get("use_cache", False)), interval=data.get("interval", "1d"))
+        if route == '/api/quotes/refresh':
+            from .quotes import refresh_quote
+            return refresh_quote(s, data['ticker'])
         if route == "/api/prices/refresh-all":
             return refresh_many(s, data.get("tickers"), bool(data.get("use_cache", False)))
         if route == "/api/filings/refresh":
