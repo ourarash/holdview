@@ -91,3 +91,54 @@ def test_mhtml_and_html_archive_import_sanitizes_and_dedupes(tmp_path):
     aapl = next(s for s in sources if s["ticker"] == "AAPL")
     assert aapl["source_url"] == "https://example.com/research/aapl-q4.html"
     assert aapl["available"] is True
+
+
+def test_review_single_depth_and_brief_panel_depth(tmp_path):
+    from holdview.demo import seed_demo
+    from holdview.store import Store
+    import time
+
+    store = Store(tmp_path / "ws")
+    seed_demo(store)
+    # Mark setup complete cleanly with minimal AGENTS.md policy status or fake runner
+    calls = []
+
+    class FakeRunner:
+        def run(self, provider, prompt, model="", effort="", web=False, on_event=None, cancel=None, **extra):
+            calls.append((provider, model, effort))
+            text = (
+                "## Decision summary\n\n**Holding seems reasonable.** Synthetic single-agent evaluation.\n\n"
+                "### Reasons to hold\n- Synthetic thesis intact.\n\n"
+                "### Main risks\n- Synthetic valuation risk.\n\n"
+                "### What would change this view\n- Margin compression.\n\n"
+                "### Missing evidence\n- Next quarter 10-Q.\n\n"
+                "### Your decision\n- Hold and monitor.\n"
+                "```holdview-action\n{\"ticker\":\"NVDA\",\"verdict\":\"Hold\",\"reason\":\"Synthetic single-agent evaluation.\",\"events\":[]}\n```"
+            )
+            return {"agent": provider, "model": model or "test-model", "text": text}
+
+    jobs = Jobs(store, runner=FakeRunner())
+    try:
+        # Ensure setup policy check is satisfied for review
+        store.write("AGENTS.md", store.path("AGENTS.md").read_text() + "\nTarget single-stock cap: 15%.\nHorizon: 5+ years.\n")
+        store.put_rows("accounts.csv", [{**a, "as_of": store.today().isoformat()} for a in store.rows("accounts.csv")])
+
+        job = jobs.submit("review", {"ticker": "NVDA", "agent": "codex", "depth": "single", "web": False})
+        while job["status"] in {"queued", "running"}:
+            time.sleep(0.05)
+            job = jobs.get(job["id"])
+        assert job["status"] == "completed", job.get("error")
+        assert len(calls) == 1
+        assert "## Independent agent passes" not in job["text"]
+        assert job["action_assessment"]["agreement"] == "Single-agent review (quick mode)"
+
+        calls.clear()
+        bjob = jobs.submit("brief", {"ticker": "NVDA", "agent": "claude", "depth": "panel", "web": False})
+        while bjob["status"] in {"queued", "running"}:
+            time.sleep(0.05)
+            bjob = jobs.get(bjob["id"])
+        assert bjob["status"] == "completed", bjob.get("error")
+        # 3 role memos + 1 brief author synthesis = 4 calls
+        assert len(calls) == 4
+    finally:
+        jobs.close()

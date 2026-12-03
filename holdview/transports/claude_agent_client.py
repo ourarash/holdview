@@ -421,6 +421,11 @@ def sanitize_claude_message(message: dict[str, Any]) -> list[dict[str, Any]]:
             ]
         elif activity["kind"] == "webSearch":
             activity["query"] = _bounded(params.get("query"), 4000)
+            activity['tool'] = tool
+            if tool == 'WebFetch':
+                activity.update(kind='webFetch', url=activity['query'])
+            if params.get('output'):
+                activity['output'] = _bounded(params['output'])
         else:
             activity.update(
                 tool=_bounded(tool, 1000),

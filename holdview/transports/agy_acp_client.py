@@ -26,6 +26,7 @@ Structurally, ``agy acp --stdio`` behaves much like ``codex app-server``:
 from __future__ import annotations
 
 import json
+import base64
 import queue
 import re
 import shutil
@@ -287,6 +288,9 @@ def sanitize_agy_message(message: dict[str, Any]) -> list[dict[str, Any]]:
                 ]
             elif activity_kind == "webSearch":
                 activity["query"] = _bounded(args.get("query") or args.get("Url") or args.get("url") or "", 4000)
+                activity['output'] = output
+                if args.get('Url') or args.get('url'):
+                    activity.update(kind='webFetch', url=activity['query'])
             else:
                 paths = _extract_tool_paths(update)
                 activity.update(
@@ -1033,6 +1037,17 @@ class AgyAcpClient:
 
         self._apply_model_selection(session, params, timeout=timeout)
 
+        pictures = [item for item in (params.get('input') or []) if isinstance(item, dict) and item.get('type') == 'localImage']
+        if pictures and not self._agent_capabilities.get('promptCapabilities', {}).get('image'):
+            raise AgyRequestError('This Agy session does not support reading images; automatic PDF excerpts could not be checked.', code=-32602)
+        image_blocks = []
+        for picture in pictures:
+            path = Path(picture['path'])
+            if path.suffix.lower() not in {'.png', '.jpg', '.jpeg'}:
+                raise AgyRequestError('Use a PNG or JPEG for visual context', code=-32602)
+            image_blocks.append({'type': 'image', 'mimeType': 'image/png' if path.suffix.lower() == '.png' else 'image/jpeg',
+                                 'data': base64.b64encode(path.read_bytes()).decode('ascii')})
+
         schema = params.get("outputSchema")
         expects_structured = bool(schema)
         if schema:
@@ -1064,7 +1079,7 @@ class AgyAcpClient:
         })
         worker = threading.Thread(
             target=self._run_prompt_turn,
-            args=(session, turn_id, prompt, expects_structured),
+            args=(session, turn_id, prompt, expects_structured, image_blocks),
             name=f"proseview-agy-turn-{turn_id[:8]}",
             daemon=True,
         )
@@ -1111,7 +1126,7 @@ class AgyAcpClient:
         session.effort = req_effort
 
     def _run_prompt_turn(
-        self, session: _Session, turn_id: str, prompt: str, expects_structured: bool = False
+        self, session: _Session, turn_id: str, prompt: str, expects_structured: bool = False, image_blocks=None
     ) -> None:
         session_id = session.session_id
         common = {"sessionId": session_id, "threadId": session_id, "turnId": turn_id}
@@ -1121,7 +1136,7 @@ class AgyAcpClient:
             # Wait indefinitely (until turn completes, is cancelled, or transport stops)
             result = self._acp_request(
                 "session/prompt",
-                {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]},
+                {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}, *(image_blocks or [])]},
                 timeout=None,
             )
             stop_reason = str(result.get("stopReason") or "end_turn")

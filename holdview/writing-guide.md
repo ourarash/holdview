@@ -64,8 +64,9 @@ does not need those skills installed on the machine where it runs.
   Put supporting detail under clear headings; do not repeat the full evidence
   ledger in the opening. Keep reported results, management forecasts, analyst
   opinions and your own judgment distinct without repeating generic caveats.
-- Use a diagram only when it explains a comparison, sequence, dependency or
-  trade-off more clearly than prose. A short table or paragraph may be enough.
+- Prefer a small diagram when it explains a comparison, sequence, dependency or
+  trade-off more clearly than prose. Actively look for a useful visual, but keep
+  diagrams optional: a short table or paragraph may be enough.
   Do not add a visual for every section or use a fixed template for every answer.
 - The app renders fenced mermaid flowchart, graph, sequenceDiagram and pie
   blocks. Use simple labeled nodes, no embedded HTML, images, actions, custom
@@ -77,3 +78,13 @@ does not need those skills installed on the machine where it runs.
   Missing data stays unavailable, not zero. Label an explanatory diagram as
   your interpretation; it does not independently verify a source or forecast.
 - Return the finished explanation. Do not narrate the drafting/editing steps.
+- Investment briefs include a compact overview above the full text: a short
+  conditional view, a source-linked decision map, a small chart when a dated
+  table supports it, and up to three observable conditions to watch. The app
+  builds this presentation from the `holdview-overview` block requested by the
+  brief task. Its chart copies values from the cited Markdown table; do not
+  invent values or force an unsuitable comparison to fill the layout.
+- For investment briefs with attached PDFs, the app asks the author to choose
+  useful excerpts from rendered source pages after writing, checks the crops
+  against their originals, and embeds approved images with source-page links.
+  Do not tell the reader to clip PDFs themselves or invent source-image links.

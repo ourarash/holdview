@@ -66,6 +66,14 @@ for line in sys.stdin:
                 else:continue
                 ranked.append({'ticker':t,'reason_tags':[tag],'fact_ids':ids})
             text='```holdview-overview\n'+json.dumps({'ranked':ranked})+'\n```'
+        if 'Prepare the compact visual summary for an already written investment brief.' in prompt:
+            def point(t):return {'text':t,'quote':t}
+            overview={'title':'Cash still needs to improve','summary':'The earnings beat helps; cash generation is still the test.',
+              'view':'Wait before adding','support':point('Earnings beat expectations in the latest quarter.'),
+              'concern':point('Weak pricing and heavy ship spending remain concerns.'),
+              'test':point('Stronger bookings need to become cash after spending.'),
+              'watch':[{'label':'Cash generation',**point('A sustained surplus after spending would help.')}],'chart':None}
+            text='```holdview-overview\n'+json.dumps(overview)+'\n```'
         print(json.dumps({'method':'item/agentMessage/delta','params':{'threadId':thread,'turnId':'turn-1','itemId':'answer-1','delta':text}}),flush=True)
         print(json.dumps({'method':'item/completed','params':{'threadId':thread,'turnId':'turn-1','item':{'type':'agentMessage','id':'answer-1','phase':'final_answer','text':text}}}),flush=True)
         print(json.dumps({'method':'turn/completed','params':{'threadId':thread,'turn':{'id':'turn-1','status':'failed' if failed else 'completed','error':{'message':'Intentional test failure'} if failed else None}}}),flush=True)

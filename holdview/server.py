@@ -71,7 +71,7 @@ class App:
                                   "effort": record.get("effort", ""), "path": record["path"],
                                   "discussion_origin": record.get("discussion_origin"), "ticker":record.get("ticker"),
                                   "context_paths":record.get("context_paths",{}),
-                                  "attachments":record.get("attachments",[])}
+                                  "attachments":record.get("attachments",[]),'updated_brief':record.get('updated_brief'),'update_id':record.get('update_id')}
         return list(conversations.values())
 
     def inbox_state(self, use_cache=True, evidence=None, position_state=None):
@@ -99,7 +99,11 @@ class App:
         for ticker, signal in signals.items():
             if signal.get('action'):
                 actions[ticker] = out(signal['action'])
-        return {'setup': setup_state(self.store), "portfolio": p, "files": file_catalog(self.store), "brief_changes": changes_view(self.store), "research": self.store.rows("research/index.csv"),
+        research_rows = []
+        for row in self.store.rows("research/index.csv"):
+            target = self.store.root / row["path"]
+            research_rows.append({**row, "size_bytes": target.stat().st_size if target.is_file() else None})
+        return {'setup': setup_state(self.store), "portfolio": p, "files": file_catalog(self.store), "brief_changes": changes_view(self.store), "research": research_rows,
                 'following': following_view(self.store, raw),
                 'actions': actions,
                 'signals': json.loads(exact_json(signals)),
@@ -274,6 +278,8 @@ class App:
                 text, _ = self.jobs.context(data.get('ticker', ''), data.get('attachments') or [], data.get('chart'))
             return describe(s, json.loads(text), origin, saved=False)
         if route == "/api/discussion/save":
+            if data.get('kind') == 'brief':
+                return self.jobs.submit_saved_brief(data)
             from .discussions import save_answer
             return save_answer(s,data)
         if route == "/api/brief/change/resolve":
@@ -515,6 +521,9 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send({"catalog": app.model_catalogs[agent][1]})
                 if path.path == "/api/job":
                     return self.send(app.jobs.get(q["id"][0]))
+                if path.path == '/api/job/activity':
+                    return self.send(app.jobs.activity_log(q['id'][0]), content_type='application/x-ndjson; charset=utf-8',
+                                     headers={'Content-Disposition': 'attachment; filename="holdview-activity.jsonl"'})
                 if path.path == "/api/brief/change":
                     return self.send(change_detail(app.store,q["id"][0]))
                 if path.path == "/api/file":
@@ -528,7 +537,13 @@ def make_server(app, port=0, *, remote_only=False):
                             raise ValueError('The original PDF version changed. Reopen it from your library.')
                         return self.send(content, content_type="application/pdf")
                     text = target.read_text(encoding="utf-8")
-                    return self.send({"path": relative, "content": text, "hash": digest(text), **file_capabilities(relative)})
+                    metadata = {}
+                    if relative.startswith('briefs/') and target.suffix == '.md':
+                        saved, brief_body = read_record(target)
+                        metadata = {key: saved[key] for key in ('kind', 'ticker', 'created', 'evidence', 'job_id', 'source_figures') if key in saved}
+                        from .brief_overview import for_record
+                        metadata['brief_overview'] = for_record(saved, brief_body)
+                    return self.send({"path": relative, "content": text, "hash": digest(text), 'metadata': metadata, **file_capabilities(relative)})
                 if path.path in {'/api/research/reader', '/api/research/archive'}:
                     from .web_sources import saved_web_sources
                     from urllib.parse import quote
@@ -615,6 +630,10 @@ def make_server(app, port=0, *, remote_only=False):
                     raise ValueError("Request must be an object")
                 if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/research/web/upload", "/api/files/reveal", '/api/following/congress/confirm'}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
+                if remote_only and urlparse(self.path).path=='/api/jobs' and data.get('kind')=='chat':
+                    from .chat_files import named_pdfs
+                    if named_pdfs(str(data.get('question',''))):
+                        return self.send({'error':'Local file paths are available on the Holdview desktop. Import this PDF there, then use its saved source from your phone.'},403)
                 self.send(app.post(urlparse(self.path).path, data))
             except (ValueError, KeyError, TypeError) as exc:
                 self.send({"error": str(exc)}, 400)

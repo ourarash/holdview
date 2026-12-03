@@ -68,6 +68,45 @@ def test_group_is_bounded_and_preserves_conversation(demo):
     jobs.close()
 
 
+def test_brief_records_agent_identity_prompts_and_full_activity_after_restart(demo):
+    import json
+    class ResearchRunner(RecordingRunner):
+        def run(self, agent, prompt, **kwargs):
+            emit = kwargs['on_event']
+            emit({'type':'provider.status','phase':'ready','model':'reported-model'})
+            for index in range(25):
+                emit({'type':'activity.updated','activity':{'id':f'search-{index}','kind':'webSearch','status':'running','query':f'Company result {index}'}})
+                emit({'type':'activity.updated','activity':{'id':f'search-{index}','status':'completed',
+                      'output':'Provider result ' + ('x' * 13_000)}})
+            return super().run(agent, prompt, **kwargs)
+    jobs = Jobs(demo, ResearchRunner())
+    started = jobs.submit('brief', {'ticker':'NVDA','agent':'codex','depth':'single','web':True})
+    result = wait(jobs, started['id'])
+    assert result['status'] == 'completed', result['error']
+    assert result['roles'] == ['answer']
+    call = result['agent_calls']['answer']
+    assert call['agent'] == 'codex' and call['reported_model'] == 'test-model'
+    assert call['status'] == 'completed' and call['started_at'] and call['finished_at']
+    assert 'Create or update the Markdown investment brief' in call['task']
+    assert result['web_research']['used'] is True
+    searches = [a for a in result['activities'] if a['kind'] == 'webSearch']
+    assert len(searches) == 25, 'The visible record must not discard all but the last 20 steps'
+    assert searches[0]['query'] == 'Company result 0' and searches[0]['status'] == 'completed'
+    assert searches[0]['output_truncated'] and len(searches[0]['output']) == 12_000
+    events = [json.loads(line) for line in jobs.activity_log(result['id']).decode().splitlines()]
+    assert len([e for e in events if e.get('id','').startswith('search-')]) == 50
+    assert any(len(e.get('output','')) > 12_000 for e in events)
+    saved = next(r for r in demo.records('briefs') if r['path'] == result['path'])
+    assert saved['agent_calls'] == result['agent_calls']
+    jobs.close()
+    reopened = Jobs(demo, RecordingRunner())
+    restored = reopened.get(result['id'])
+    assert restored['activities'] == result['activities']
+    assert restored['text'] == result['text']
+    assert reopened.activity_log(result['id']) == jobs.activity_log(result['id'])
+    reopened.close()
+
+
 @pytest.mark.parametrize('allowed,report_activity,expected',[(False,False,False),(True,False,None),(True,True,True)])
 def test_review_distinguishes_web_permission_from_observed_use_and_persists_it(demo,allowed,report_activity,expected):
     class WebRunner(RecordingRunner):

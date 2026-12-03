@@ -39,6 +39,10 @@ def test_phone_listener_requires_identity_for_every_request_and_blocks_imports(s
         with pytest.raises(HTTPError) as exc:
             urlopen(Request(url+'/api/research/web/upload',data=b'{}',headers={**headers,'Content-Type':'application/json'}))
         assert exc.value.code==403
+        with pytest.raises(HTTPError) as exc:
+            urlopen(Request(url+'/api/jobs',data=json.dumps({'kind':'chat','ticker':'NVDA','question':'Update the brief from /tmp/private.pdf'}).encode(),headers={**headers,'Content-Type':'application/json'}))
+        assert exc.value.code==403
+        assert not app.jobs.jobs
     finally:
         server.shutdown();server.server_close();app.jobs.close()
 
