@@ -2,12 +2,15 @@ import base64
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from playwright.sync_api import expect
 
 from holdview.claims.store import capture, confirm, records
 from holdview.claims.capture import capture_page
+from holdview.claims.scoring import end_date
 
 pytestmark=pytest.mark.e2e_browser
 
@@ -15,7 +18,8 @@ pytestmark=pytest.mark.e2e_browser
 def tracker(page):
     page.get_by_role('button',name='Research',exact=True).click()
     page.get_by_role('combobox',name='Research area',exact=True).select_option('claims')
-    expect(page.get_by_role('heading',name='Claim tracker',exact=True)).to_be_visible()
+    # A fresh app process builds its trading calendar on the first claims load.
+    expect(page.get_by_role('heading',name='Claim tracker',exact=True)).to_be_visible(timeout=15000)
 
 
 def test_claim_tabs_reuse_state_but_refresh_and_saved_changes_invalidate_it(browser_page,app):
@@ -36,10 +40,14 @@ def test_claim_tabs_reuse_state_but_refresh_and_saved_changes_invalidate_it(brow
     assert page.locator('#claimRankSort').evaluate('(el)=>parseFloat(getComputedStyle(el).paddingRight)')>=28
 
 
+def recent_post(store):
+    return datetime.combine(store.today()-timedelta(days=7), time(14,32), ZoneInfo('America/New_York')).isoformat()
+
+
 def seed(app, **extra):
     cap=capture(app['store'],{'text':'NVDA will rise.','url':'https://example.com/synthetic-post'})
     return confirm(app['store'],{'capture_id':cap['id'],'author':'@synthetic_caller','platform':'Example','tickers':['NVDA'],
-        'direction':'Long','type':'Technical','posted_at':'2026-11-01T14:32:00-05:00','quote':'NVDA will rise.',**extra})['claims'][0]
+        'direction':'Long','type':'Technical','posted_at':recent_post(app['store']),'quote':'NVDA will rise.',**extra})['claims'][0]
 
 
 def test_paste_propose_confirm_evaluate_correct_and_person_route(browser_page,app):
@@ -272,7 +280,7 @@ def test_result_separates_verdict_tracking_evidence_filters_and_highlighted_sour
     store=app['store'];url='https://example.com/post';source='https://example.com/earnings'
     cap=capture(store,{'text':'Revenue grew. EPS doubled. NVDA will rise.','url':url})
     row=confirm(store,{'capture_id':cap['id'],'author':'@source','platform':'Example','tickers':['NVDA'],
-        'direction':'Long','type':'Technical','posted_at':'2026-11-01T14:32:00-05:00','quote':'NVDA will rise.'})['claims'][0]
+        'direction':'Long','type':'Technical','posted_at':recent_post(store),'quote':'NVDA will rise.'})['claims'][0]
     value={'checks':[
         {'quote':'Revenue grew.','verdict':'Supported','kind':'Fact','explanation':'The earnings source confirms growth.','sources':[source],'source_quotes':{source:'Revenue grew.'}},
         {'quote':'EPS doubled.','verdict':'Contradicted','kind':'Fact','explanation':'Earnings declined.','sources':[source],'source_quotes':{source:'EPS fell.'}},
@@ -283,7 +291,7 @@ def test_result_separates_verdict_tracking_evidence_filters_and_highlighted_sour
     page=browser_page;tracker(page);page.locator('[data-claim-detail]').first.click()
     expect(page.locator('.claim-ai-takeaway')).to_contain_text('The agent has not backed or rejected this claim.')
     page.get_by_role('button',name='Explain tracking status',exact=True).click()
-    expect(page.get_by_role('dialog')).to_contain_text('2026-12-01')
+    expect(page.get_by_role('dialog')).to_contain_text(end_date(row).isoformat())
     page.get_by_role('button',name='Close dialog',exact=True).click()
     page.get_by_role('button',name='1 Needs evidence',exact=True).click()
     expect(page.locator('.claim-check:visible')).to_have_count(1)
@@ -302,12 +310,12 @@ def test_result_separates_verdict_tracking_evidence_filters_and_highlighted_sour
 
 
 def test_people_explain_unfinished_results_and_help_uses_examples(browser_page,app):
-    seed(app);page=browser_page;tracker(page)
+    row=seed(app);page=browser_page;tracker(page)
     page.locator('.claim-toolbar').get_by_role('button',name='People',exact=True).click()
     card=page.locator('.claim-person-card')
     expect(card).to_contain_text('No completed calls yet')
     expect(card).to_contain_text('1 claim logged')
-    expect(card).to_contain_text('2026-12-01')
+    expect(card).to_contain_text(end_date(row).isoformat())
     expect(card).not_to_contain_text('0/0')
     expect(card).not_to_contain_text('Unavailable vs SPY')
     card.click()
