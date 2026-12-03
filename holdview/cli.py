@@ -8,11 +8,12 @@ import webbrowser
 from pathlib import Path
 
 from .store import Store
+from .workspace import default_workspace, resolve_workspace
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="holdview", description="Personal investment research and decisions, locally")
-    parser.add_argument("--data", type=Path, default=Path("data"), help="Private workspace folder (default: data/)")
+    parser.add_argument("--data", type=Path, help="Private workspace folder outside the code tree (default: ~/holdview-workspace)")
     sub = parser.add_subparsers(dest="command")
     serve = sub.add_parser("serve", help="Open the web app")
     serve.add_argument("--port", type=int, default=8788)
@@ -51,8 +52,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         from .test_workspace import guard_test_workspace
-        guard_test_workspace(args.data)
-        store = Store(args.data)
+        guard_test_workspace(args.data if args.data is not None else default_workspace())
+        store = Store(resolve_workspace(args.data))
         if args.command == "init":
             result = {"workspace": str(store.root)}
         elif args.command == "demo":

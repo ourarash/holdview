@@ -1,0 +1,73 @@
+from pathlib import Path
+
+import pytest
+
+from holdview.cli import main
+from holdview import workspace
+
+
+def test_default_workspace_is_independent_of_launch_directory(tmp_path, monkeypatch, capsys):
+    home = tmp_path / 'home'
+    launch = tmp_path / 'code'
+    home.mkdir()
+    launch.mkdir()
+    monkeypatch.setattr(Path, 'home', classmethod(lambda cls: home))
+    monkeypatch.setattr(workspace, 'SOURCE_ROOT', launch)
+    monkeypatch.chdir(launch)
+    main(['init'])
+    assert (home / 'holdview-workspace' / 'AGENTS.md').is_file()
+    assert not (launch / 'data').exists()
+    assert str(home / 'holdview-workspace') in capsys.readouterr().out
+    monkeypatch.chdir(tmp_path)
+    main(['init'])
+    assert str(home / 'holdview-workspace') in capsys.readouterr().out
+    assert not (tmp_path / 'data').exists()
+
+
+def test_explicit_workspace_overrides_the_default(tmp_path, monkeypatch, capsys):
+    home = tmp_path / 'home'
+    monkeypatch.setattr(Path, 'home', classmethod(lambda cls: home))
+    selected = tmp_path / 'personal'
+    main(['--data', str(selected), 'init'])
+    assert (selected / 'AGENTS.md').is_file()
+    assert not workspace.default_workspace().exists()
+    assert str(selected) in capsys.readouterr().out
+
+
+def test_code_tree_and_symlinks_to_it_are_rejected_before_initialization(tmp_path, monkeypatch, capsys):
+    code = tmp_path / 'code'
+    code.mkdir()
+    monkeypatch.setattr(workspace, 'SOURCE_ROOT', code)
+    link = tmp_path / 'linked'
+    link.symlink_to(code, target_is_directory=True)
+    for candidate in [code, code / 'data', tmp_path, link / 'private']:
+        with pytest.raises(SystemExit) as error:
+            main(['--data', str(candidate), 'init'])
+        assert error.value.code == 1
+        assert 'separate from the Holdview code folder' in capsys.readouterr().err
+    assert list(code.iterdir()) == []
+    assert not (tmp_path / 'AGENTS.md').exists()
+
+
+def test_legacy_data_is_not_silently_replaced_with_an_empty_default(tmp_path, monkeypatch, capsys):
+    code = tmp_path / 'code'
+    old = code / 'data'
+    old.mkdir(parents=True)
+    original = old / 'private.txt'
+    original.write_text('original synthetic contents')
+    monkeypatch.setattr(workspace, 'SOURCE_ROOT', code)
+    monkeypatch.setattr(Path, 'home', classmethod(lambda cls: tmp_path / 'home'))
+    with pytest.raises(SystemExit):
+        main(['init'])
+    assert 'existing workspace' in capsys.readouterr().err
+    assert original.read_text() == 'original synthetic contents'
+    assert not workspace.default_workspace().exists()
+
+
+def test_e2e_guard_refuses_the_default_private_workspace(tmp_path, monkeypatch):
+    from holdview.test_workspace import guard_test_workspace
+    monkeypatch.setattr(Path, 'home', classmethod(lambda cls: tmp_path))
+    with pytest.raises(ValueError, match='E2E refuses'):
+        guard_test_workspace(workspace.default_workspace(), {
+            'HOLDVIEW_E2E': '1', 'HOLDVIEW_TEST_ROOT': str(tmp_path),
+        })

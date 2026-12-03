@@ -9,7 +9,7 @@ actions stop with a "this needs X" error. No agent parses financial rows.
 Use **Import → choose/drop the export pack → Preview → Confirm & import**, or:
 
 ```bash
-holdview --data data import-merrill Holdings.csv Lots.csv Activity.csv Realized.csv --all-accounts
+holdview import-merrill Holdings.csv Lots.csv Activity.csv Realized.csv --all-accounts
 ```
 
 Use the actual downloaded filenames. `--all-accounts` confirms the exports

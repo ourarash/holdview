@@ -1,4 +1,4 @@
-# Private financial data: keep out of git until git-crypt is set up
+# Legacy private workspace; new workspaces belong outside this repository
 data/
 .env
 .env.*

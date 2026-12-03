@@ -11,16 +11,27 @@ backend, or model API key. Agent connections use your signed-in local CLIs.
 
 ```bash
 uv sync --extra claude --extra dev
-uv run --extra claude holdview --data data serve
+uv run --extra claude holdview serve
 ```
 
 The app opens at **http://127.0.0.1:8788**. `--no-browser` leaves it in the
 background; `--port 8790` chooses another port. Python 3.11+ is required.
 Without uv: `python -m pip install -e '.[claude,dev]'`, then use `holdview`.
 
-Keep broker exports, research and decisions in your private `data/` workspace.
-The `data/` directory and environment files are excluded from git.
-No cloud backup or git-crypt setup is performed automatically.
+Broker exports, research, holdings and decisions belong in your
+private workspace, **`~/holdview-workspace`** by default. The repository contains
+application code and synthetic test fixtures. The default workspace is the same
+regardless of the directory you launch from. Choose another location with
+`holdview --data /path/to/private-workspace serve`; the CLI refuses a workspace
+inside the code tree or a parent folder containing the code.
+
+For an older install using this repository's `data/`, stop Holdview and move the
+entire folder outside the repository. If `~/holdview-workspace` does not already
+exist, run `mv data ~/holdview-workspace` from the repository, then start the app
+with the command above. Do not merge or overwrite an existing workspace. The CLI
+will report the old workspace instead of silently creating a new default while
+`data/` is still present. Legacy `data/` and environment files remain excluded
+from Git. No cloud backup or encryption is configured automatically.
 
 To try the portfolio flow with visibly marked synthetic data, use a separate,
 empty workspace:
@@ -37,7 +48,7 @@ and connect both devices. Enable MagicDNS and HTTPS certificates in Tailscale.
 On the Mac, run:
 
 ```bash
-uv run --extra claude holdview --data data serve --remote
+uv run --extra claude holdview serve --remote
 ```
 
 Open the printed private HTTPS address on your phone. Only your Tailscale login
@@ -54,7 +65,7 @@ mapping. An existing service is left alone. If port 443 is occupied, choose a
 separate private HTTPS port:
 
 ```bash
-uv run --extra claude holdview --data data serve --remote --remote-https-port 8443
+uv run --extra claude holdview serve --remote --remote-https-port 8443
 ```
 
 Use the printed address including `:8443`. For testing, substitute
@@ -269,16 +280,16 @@ No paid calendar subscription is required for this manual path.
 ## Command line
 
 ```bash
-holdview --data data init
-holdview --data data import positions.csv --kind positions
-holdview --data data import report.pdf
-holdview --data data status
-holdview --data data brief --ticker NFLX --agent codex --web
-holdview --data data review --ticker NFLX --agent claude --web
-holdview --data data digest --agent codex --attach research/report.pdf
-holdview --data data group 'Does this evidence invalidate the thesis?' \
+holdview init
+holdview import positions.csv --kind positions
+holdview import report.pdf
+holdview status
+holdview brief --ticker NFLX --agent codex --web
+holdview review --ticker NFLX --agent claude --web
+holdview digest --agent codex --attach research/report.pdf
+holdview group 'Does this evidence invalidate the thesis?' \
   --ticker NFLX --participants codex,claude --agent codex
-holdview --data data journal NFLX --action hold --reason 'Thesis reaffirmed' \
+holdview journal NFLX --action hold --reason 'Thesis reaffirmed' \
   --invalidation 'Persistent margin deterioration' --recheck 2027-02-27
 ```
 
