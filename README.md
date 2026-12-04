@@ -317,6 +317,5 @@ and group flows, keyless charts and cache fallback, file menus, rich/plain-text
 editing, save conflicts, portfolio filters, policy edits and phone navigation.
 GitHub Actions runs both test tiers and retains failure traces.
 
-See [implementation status](docs/implementation-status.md) for requirement
-coverage and remaining dependencies, and [third-party notices](THIRD_PARTY.md)
-for the reused Proseview code and bundled browser libraries.
+See [third-party notices](THIRD_PARTY.md) for the reused Proseview code and
+bundled browser libraries.

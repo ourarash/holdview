@@ -1,6 +1,6 @@
 # Claude spec: claim tracker (test public stock calls and the people who make them)
 
-Nov 28, 2026 · Claude for Ari · Builds on the signal scoring in [signals.md](signals.md) and the evidence rules in [PRD.md](PRD.md). Interactive visual mock: [mock-claim-tracker.html](mock-claim-tracker.html).
+Nov 28, 2026 · Claude for Ari · Builds on the signal scoring in [signals.md](signals.md) and the evidence rules in [PRD.md](PRD.md).
 
 ## Implementation status
 
@@ -88,7 +88,7 @@ Your agents on the same 11 calls: Claude 8 · Codex 7 · Agy 6 · Doing nothing 
 
 **Ticker page:** a quiet, compact **"Public claims"** strip tucked below your Brief and Tax Lots listing open claims on this ticker (each with author hit rate + agent stance), so internet noise never competes visually with your Investment Policy.
 
-## UI & Layout (answer-first, calm — [mock-claim-tracker.html](mock-claim-tracker.html))
+## UI & Layout (answer-first, calm)
 - **Navigation:** Three clean tabs — **`Claims`** · **`People`** · **`Leaderboard`** — with **`+ Claim`** as the single primary button. Keep the Ticker page's `"Public claims"` strip inside the ticker workspace only (not in the Claim Tracker nav).
 - **Home = Claims list:** Grouped into **`Open`** (with proportional horizon progress bars, e.g. `day 8 of 30`), **`Resolving soon`**, and **`Recently scored`**. Each card puts `Ticker · Direction → target` + status pill on the first line, the author and a quiet external source link (`X ↗` / `Reddit ↗`) on the next line, and opens the claim detail on click.
 - **Claim detail (answer first):**
@@ -110,7 +110,7 @@ Append-only CSVs under `data/claims/`: `people.csv`, `claims.csv`, `evaluations.
 - [x] Missing post time or ticker stops with "this needs X". No horizon means default + "vague". Untestable or options/leverage claims are saved as unscorable (or tagged underlying-only); multi-ticker posts link child claims via `claim_group_id`.
 - [x] Evaluate produces claim check, hype markers, technical read vs. Holdview indicators, and an agent stance. The stance is scored like the claim.
 - [x] Scoring uses the post-time entry rule (intraday bar during market hours, next open outside hours), excess return vs. SPY, max drawdown & stop-loss checks, and independent-call deduplication, with interim and final marks. Person and leaderboard pages show raw + independent sample size, coverage, source and "too few to trust (< 20 independent)".
-- [x] UI follows the answer-first layout in [mock-claim-tracker.html](mock-claim-tracker.html): 3-tab nav (`Claims` · `People` · `Leaderboard`) + `+ Claim`; Claims home with proportional horizon bars; Verdict bar (with target distance) + `For you` (red border only on real conflicts) + compact `Original post` (no duplicate quote, click-to-open screenshot) + `Details ⓘ` provenance popover; status-only pills; Person list → Person detail with scored-only cumulative chart (hollow open dots, axis ticks for unscorable); per-agent pinned Leaderboard baselines (`Claude`, `Codex`, `Agy`, `SPY`) + collapsed `< 20` rows; mobile bottom tab bar with zero horizontal scroll at 390px.
+- [x] UI uses an answer-first layout: 3-tab nav (`Claims` · `People` · `Leaderboard`) + `+ Claim`; Claims home with proportional horizon bars; Verdict bar (with target distance) + `For you` (red border only on real conflicts) + compact `Original post` (no duplicate quote, click-to-open screenshot) + `Details ⓘ` provenance popover; status-only pills; Person list → Person detail with scored-only cumulative chart (hollow open dots, axis ticks for unscorable); per-agent pinned Leaderboard baselines (`Claude`, `Codex`, `Agy`, `SPY`) + collapsed `< 20` rows; mobile bottom tab bar with zero horizontal scroll at 390px.
 - [x] Synthetic tests: claims before/during/after market hours, overlapping duplicate calls on the same ticker, a short claim, a target hit, a stop-loss breach, a vague claim, an unscorable/options claim, and a split during the horizon.
 
 ## Order

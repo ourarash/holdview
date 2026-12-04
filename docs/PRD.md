@@ -1,6 +1,6 @@
 # holdview: requirements
 
-Nov 27, 2026 · Ari · Details: [details.md](details.md) · Mock: [mock.html](mock.html)
+Nov 27, 2026 · Ari · Details: [details.md](details.md)
 
 ## What it is
 

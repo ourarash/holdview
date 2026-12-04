@@ -2,7 +2,7 @@
 
 The long-form notes behind [PRD.md](PRD.md), kept from the review rounds. FR numbers here are the earlier ones. Where the two differ (for example `policy.md` vs. `AGENTS.md`, or opening the folder in proseview vs. a standalone app), PRD.md wins.
 
-Nov 27, 2026 · Ari · Live doc: [private draft link removed]
+Nov 27, 2026 · Ari
 
 ## What it is
 
