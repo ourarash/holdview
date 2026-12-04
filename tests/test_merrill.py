@@ -108,4 +108,6 @@ def test_preview_is_read_only_and_exact_original_bytes_are_preserved(store):
     result=preview(store,selected)
     assert result['summary']['positions']==6 and not store.rows('snapshots/index.csv')
     import_pack(store,selected)
-    assert next(store.path('exports/x').parent.glob('*.csv')).read_bytes()==original
+    archived=[path for path in store.path('exports/x').parent.glob('*.csv') if path.name!='imports.csv']
+    assert len(archived)==1
+    assert archived[0].read_bytes()==original
