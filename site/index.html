@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holdview · Personal investment research and decision workspace</title>
+<meta name="description" content="A personal, local investment research and decision workspace in plain Markdown and CSV. Import broker exports, read original PDFs, check tax lots and pre-trade math, consult Codex, Claude, or Agy when you ask, and keep your reasons in an append-only journal.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Holdview · Personal investment research and decision workspace">
+<meta property="og:description" content="Every holding, every thesis, in one calm local workspace. Plain Markdown and CSV, exact tax-lot math, original PDFs, optional AI reviews, and an append-only decision journal.">
+<meta property="og:url" content="https://ourarash.github.io/holdview/">
+<meta property="og:image" content="https://ourarash.github.io/holdview/images/ticker-chart-light.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Holdview · Personal investment research and decision workspace">
+<meta name="twitter:description" content="Every holding, every thesis, in one calm local workspace. Plain Markdown and CSV, exact tax-lot math, original PDFs, optional AI reviews, and an append-only decision journal.">
+<meta name="twitter:image" content="https://ourarash.github.io/holdview/images/ticker-chart-light.png">
+<link rel="stylesheet" href="landing.css">
+<script>try{if(localStorage.getItem('holdview-site-theme')==='dark')document.documentElement.dataset.theme='dark';}catch(e){}</script>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23cb4c48%22/%3E%3Cpath d=%22M8 23V10m8 13V7m8 16V13%22 stroke=%22%23fff%22 stroke-width=%223%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="./"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M8 23V10m8 13V7m8 16V13" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>Holdview</a>
+    <nav aria-label="Sections">
+      <a href="#workspace">Workspace</a>
+      <a href="#checks">Checks</a>
+      <a href="#ai">Agents</a>
+      <a href="#compare">Compare</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/ourarash/holdview">GitHub</a>
+      <button type="button" class="theme-toggle" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme">
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+      <a class="top-cta" href="#get-started">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="hero">
+  <div class="hero-art" aria-hidden="true">
+    <img src="images/hero-market.png" data-light-src="images/hero-market.png" data-dark-src="images/hero-market-dark.png" width="960" height="267" alt="">
+  </div>
+  <p class="eyebrow">Local, private, and open source</p>
+  <h1>Every holding, every thesis, in one <em>calm&nbsp;workspace.</em></h1>
+  <p class="lede">A personal investment research and decision workspace in plain Markdown and CSV. Import broker exports, read original PDFs, check tax lots and pre-trade math, consult your own AI agents when you ask, and keep your reasons in an append-only journal.</p>
+  <div class="actions">
+    <a class="button primary" href="#get-started">Install Holdview</a>
+    <a class="button" href="#demo">Try synthetic demo</a>
+  </div>
+  <div class="hero-cli" aria-label="Quick install command">
+    <div class="hero-cli-tabs" role="tablist" aria-label="Install method">
+      <button type="button" role="tab" aria-selected="true" data-hero-cmd="curl -LsSf https://ourarash.github.io/holdview/install.sh | sh" data-hero-os="mac">Mac / Linux</button>
+      <button type="button" role="tab" aria-selected="false" data-hero-cmd='uv tool install "holdview[claude] @ git+https://github.com/ourarash/holdview.git"' data-hero-os="uv">uv tool</button>
+      <button type="button" role="tab" aria-selected="false" data-hero-cmd="git clone https://github.com/ourarash/holdview.git &amp;&amp; cd holdview &amp;&amp; uv sync --extra claude &amp;&amp; uv run --extra claude holdview serve" data-hero-os="git">From source</button>
+    </div>
+    <div class="install hero-install">
+      <code id="heroInstallCmd">curl -LsSf https://ourarash.github.io/holdview/install.sh | sh</code>
+      <button type="button" data-copy="heroInstallCmd">Copy</button>
+    </div>
+  </div>
+  <p class="fine">macOS &amp; Linux · Python 3.11+ · works with Merrill, Schwab &amp; plain CSVs</p>
+  <div class="hero-stage">
+    <figure class="shot hero-shot">
+      <img src="images/home-dashboard-light.png" data-light-src="images/home-dashboard-light.png" data-dark-src="images/home-dashboard-dark.png" width="2560" height="1520" alt="Holdview Home view showing Portfolio snapshot across Schwab Taxable and Merrill Rollover IRA, asset mix bar, largest holdings, account coverage, and the Files sidebar grouped by role">
+    </figure>
+    <svg class="hero-lines" viewBox="0 0 1200 463" aria-hidden="true">
+      <g class="hl hl-parchment">
+        <path d="M 190 92 C 214 92, 224 106, 259 106"/>
+        <circle class="hl-origin" cx="190" cy="92" r="2.6"/>
+        <circle class="hl-halo" cx="259" cy="106" r="7.5"/>
+        <circle class="hl-dot" cx="259" cy="106" r="3.6"/>
+      </g>
+      <g class="hl hl-sage">
+        <path d="M 190 296 C 216 296, 228 288, 262 288"/>
+        <circle class="hl-origin" cx="190" cy="296" r="2.6"/>
+        <circle class="hl-halo" cx="262" cy="288" r="7.5"/>
+        <circle class="hl-dot" cx="262" cy="288" r="3.6"/>
+      </g>
+      <g class="hl hl-rose">
+        <path d="M 1010 116 C 954 116, 912 128, 862 128"/>
+        <circle class="hl-origin" cx="1010" cy="116" r="2.6"/>
+        <circle class="hl-halo" cx="862" cy="128" r="7.5"/>
+        <circle class="hl-dot" cx="862" cy="128" r="3.6"/>
+      </g>
+      <g class="hl hl-slate">
+        <path d="M 1010 410 C 950 410, 892 424, 832 424"/>
+        <circle class="hl-origin" cx="1010" cy="410" r="2.6"/>
+        <circle class="hl-halo" cx="832" cy="424" r="7.5"/>
+        <circle class="hl-dot" cx="832" cy="424" r="3.6"/>
+      </g>
+    </svg>
+    <ul class="hero-callouts" aria-label="Workspace highlights">
+      <li class="hero-callout c-parchment"><b>Plain files by role</b> briefs, PDFs &amp; reviews stay on disk</li>
+      <li class="hero-callout c-sage"><b>Investment policy</b> caps &amp; goals guide every review</li>
+      <li class="hero-callout c-rose"><b>Guided imports</b> preview broker CSVs safely</li>
+      <li class="hero-callout c-slate"><b>Account coverage</b> exact as-of dates across brokers</li>
+    </ul>
+  </div>
+</section>
+
+<section class="section-rule" id="workspace">
+  <div class="shape-head">
+    <p class="eyebrow">Plain files, no lock-in</p>
+    <h2>Your portfolio stays a private folder on disk.</h2>
+    <p class="prose">Holdview is free and MIT open source, with no database, no hosted backend, and no broker login stored in the cloud. Everything lives in your private <code>~/holdview-workspace</code> folder outside the code tree—easy to inspect, version, or encrypt with <code>git-crypt</code>.</p>
+  </div>
+  <div class="folder-diagram-card">
+    <svg class="folder-diagram" viewBox="0 0 980 342" role="img" aria-label="Workspace structure diagram: exports/ holds dated broker snapshots, research/ and briefs/ hold original PDFs and Markdown briefs, reviews/ holds frozen fact packs and Bull Bear Risk reviews, and journal/ holds append-only decisions and fills">
+      <defs>
+        <marker id="fdArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+          <path d="M1 1.5 L8.5 5 L1 8.5" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+      <!-- Left: workspace folder tree -->
+      <rect class="fd-tree-bg" x="2" y="10" width="372" height="322" rx="12"/>
+      <text class="fd-mono-dim" x="26" y="42">~/holdview-workspace/</text>
+
+      <rect class="fd-pill" x="50" y="56" width="118" height="28" rx="6"/>
+      <path class="fd-branch" d="M38 50 V284 H50 M38 70 H50"/>
+      <text class="fd-mono" x="60" y="75">exports/</text>
+
+      <rect class="fd-pill" x="50" y="128" width="212" height="28" rx="6"/>
+      <path class="fd-branch" d="M38 142 H50"/>
+      <text class="fd-mono" x="60" y="147">research/ &amp; briefs/</text>
+      <text class="fd-mono-dim" x="78" y="172">NVDA.md · report.pdf</text>
+
+      <rect class="fd-pill" x="50" y="200" width="114" height="28" rx="6"/>
+      <path class="fd-branch" d="M38 214 H50"/>
+      <text class="fd-mono" x="60" y="219">reviews/</text>
+      <text class="fd-mono-dim" x="78" y="244">review-NVDA-….md</text>
+
+      <rect class="fd-pill" x="50" y="270" width="114" height="28" rx="6"/>
+      <text class="fd-mono" x="60" y="289">journal/</text>
+      <text class="fd-mono-dim" x="78" y="314">decisions.csv</text>
+
+      <!-- Connecting arrows -->
+      <circle class="fd-dot" cx="174" cy="70" r="3.2"/>
+      <path class="fd-arrow" d="M178 70 C292 70, 360 44, 466 44" marker-end="url(#fdArrow)"/>
+
+      <circle class="fd-dot" cx="268" cy="142" r="3.2"/>
+      <path class="fd-arrow" d="M272 142 C344 142, 392 126, 466 126" marker-end="url(#fdArrow)"/>
+
+      <circle class="fd-dot" cx="170" cy="214" r="3.2"/>
+      <path class="fd-arrow" d="M174 214 C290 214, 360 208, 466 208" marker-end="url(#fdArrow)"/>
+
+      <circle class="fd-dot" cx="170" cy="284" r="3.2"/>
+      <path class="fd-arrow" d="M174 284 C290 284, 360 290, 466 290" marker-end="url(#fdArrow)"/>
+
+      <!-- Right: 4 workspace pillars -->
+      <rect class="fd-node-bg" x="476" y="10" width="500" height="68" rx="10"/>
+      <text class="fd-num" x="498" y="34">01 ·</text>
+      <text class="fd-title" x="530" y="35">Broker Snapshots</text>
+      <text class="fd-desc" x="498" y="60">Dated positions, tax lots &amp; transactions; originals stay untouched.</text>
+
+      <rect class="fd-node-bg" x="476" y="92" width="500" height="68" rx="10"/>
+      <text class="fd-num" x="498" y="116">02 ·</text>
+      <text class="fd-title" x="530" y="117">Research &amp; Briefs</text>
+      <text class="fd-desc" x="498" y="142">Original PDFs with page citations beside editable Markdown briefs.</text>
+
+      <rect class="fd-node-bg" x="476" y="174" width="500" height="68" rx="10"/>
+      <text class="fd-num" x="498" y="198">03 ·</text>
+      <text class="fd-title" x="530" y="199">Reviews &amp; Checks</text>
+      <text class="fd-desc" x="498" y="224">Frozen fact packs, Bull / Bear / Risk passes &amp; signal readings.</text>
+
+      <rect class="fd-node-bg" x="476" y="256" width="500" height="68" rx="10"/>
+      <text class="fd-num" x="498" y="280">04 ·</text>
+      <text class="fd-title" x="530" y="281">Decision Journal</text>
+      <text class="fd-desc" x="498" y="306">Append-only choices, invalidation rules, fills &amp; SPY baselines.</text>
+    </svg>
+  </div>
+
+  <div class="feature">
+    <div class="copy">
+      <p class="eyebrow">Keyless charts &amp; signals</p>
+      <h3>Candles, indicators, and closed-candle signals.</h3>
+      <p class="prose">Press <kbd>Cmd/Ctrl+K</kbd> and type any ticker for a live Yahoo Finance chart via TradingView Lightweight Charts v5—complete with editable studies, average cost-basis lines, SPY comparison, and a prospective trend dial.</p>
+      <ul class="notes">
+        <li><strong>1m to 1M candles &amp; studies:</strong> Toggle SMA, EMA, MACD, RSI, Bollinger, Ichimoku, Stochastic, ADX, ATR, OBV, VWAP, and Sequential, or inspect and export raw OHLCV rows.</li>
+        <li><strong>No repainting or backfill:</strong> The Price trend dial scores closed candles only and logs immutable readings to track forward outcomes against SPY.</li>
+      </ul>
+    </div>
+    <figure class="shot">
+      <img src="images/ticker-chart-light.png" data-light-src="images/ticker-chart-light.png" data-dark-src="images/ticker-chart-dark.png" width="2664" height="1592" loading="lazy" alt="NVDA Chart and indicators view showing candlesticks, 50-day SMA, average cost basis legend, Studies & Settings, and the Price trend dial">
+    </figure>
+  </div>
+</section>
+
+<section class="section-rule spotlight" id="checks">
+  <p class="eyebrow">Exact math, zero guessing</p>
+  <h2>Tax lots, wash sales, and pre-trade checks.</h2>
+  <p class="prose">Code performs only exact accounting: positions, tax-lot holding periods, IRA vs. taxable placement, cross-account wash-sale windows, and before/after trade math. When data is missing, Holdview says unavailable rather than guessing.</p>
+  <div class="view-toggle" role="group" aria-label="Portfolio check view">
+    <button type="button" data-checks-view="portfolio" aria-pressed="true">Portfolio Overview</button>
+    <button type="button" data-checks-view="lots" aria-pressed="false">Lots &amp; Wash Sales</button>
+    <button type="button" data-checks-view="pretrade" aria-pressed="false">Pre-trade Check</button>
+  </div>
+  <figure class="shot">
+    <img id="checksImg"
+      src="images/portfolio-overview-light.png"
+      data-portfolio-light="images/portfolio-overview-light.png"
+      data-portfolio-dark="images/portfolio-overview-dark.png"
+      data-lots-light="images/lots-tax-light.png"
+      data-lots-dark="images/lots-tax-dark.png"
+      data-pretrade-light="images/pretrade-check-light.png"
+      data-pretrade-dark="images/pretrade-check-dark.png"
+      width="2664" height="1512" loading="lazy"
+      alt="Portfolio view showing merged holdings across Taxable and IRA accounts, unrealized gains, policy cap triggers, and trend dials">
+  </figure>
+  <ul class="spotlight-notes">
+    <li><strong>Concentration &amp; SIC sectors</strong>Measure weights as % of total portfolio or % of single stocks, mapped from SEC EDGAR SIC codes.</li>
+    <li><strong>Cross-account wash sales</strong>Checks exact-ticker loss sales and DRIP buys across both taxable and IRA accounts, flagging open 30-day windows.</li>
+    <li><strong>Pre-trade sanity check</strong>Test a trim, sell, or add on exact lots to inspect before/after weights and tax impact before placing any order.</li>
+  </ul>
+</section>
+
+<section class="section-rule feature flip" id="research">
+  <div class="copy">
+    <p class="eyebrow">Original sources</p>
+    <h2>Read research PDFs with citations one click away.</h2>
+    <p class="prose">Read broker research PDFs right inside Holdview with full-document search, page jumps, and figure clipping—or press <kbd>E</kbd> to edit any Markdown brief or investment policy in ProseMirror with dated revisions and conflict guards.</p>
+    <ul class="notes">
+      <li><strong>Page &amp; quote citations:</strong> Click any citation link to open the exact page; attach a whole PDF, current page, or selected passage straight to the agent dock.</li>
+      <li><strong>Instant local search:</strong> Press <kbd>Cmd/Ctrl+K</kbd> to jump to any ticker, search local Markdown notes and PDFs, or open a real Yahoo Finance chart on demand.</li>
+    </ul>
+  </div>
+  <figure class="shot">
+    <img src="images/research-pdf-light.png" data-light-src="images/research-pdf-light.png" data-dark-src="images/research-pdf-dark.png" width="2664" height="1512" loading="lazy" alt="Holdview built-in PDF viewer displaying a research report with page navigation, whole-PDF search, and buttons to attach a page or clip figures to a brief">
+  </figure>
+</section>
+
+<section class="tools-band" id="evidence">
+  <div class="tools-surface">
+    <p class="eyebrow">Built for real evidence</p>
+    <h2>Market data, SEC filings, and public calls.</h2>
+    <div class="tools">
+      <div>
+        <h3>Keyless charts &amp; signals</h3>
+        <p>TradingView Lightweight Charts v5 with 1m–1M candles, editable SMA, MACD, RSI, Bollinger, Ichimoku, VWAP, and Sequential studies, plus a closed-candle trend dial and prospective scorecard.</p>
+      </div>
+      <div>
+        <h3>Following (Insiders, 13F &amp; Congress)</h3>
+        <p>Tracks delayed Form 4 insider filings, 13F fund top-ten overlap, and agent-extracted Congress transaction PDFs, scored against SPY with explicit sample-size cautions.</p>
+      </div>
+      <div>
+        <h3>Claim tracker</h3>
+        <p>Log public stock calls from a URL, text, or screenshot, audit their assertions against saved filings and reports, and track outcomes against SPY without overfitting.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="spotlight" id="claims" style="padding-top: 12px;">
+  <p class="eyebrow">Verify public calls</p>
+  <h2>Test stock predictions against facts and SPY.</h2>
+  <p class="prose">Paste a link, quote, or screenshot—or type <code>/claim &lt;url&gt;</code> in the agent dock. Holdview records the timestamp, checks each claim against frozen reports, and tracks real outcomes against SPY while keeping small samples off the leaderboard.</p>
+  <figure class="shot">
+    <img src="images/claims-tracker-light.png" data-light-src="images/claims-tracker-light.png" data-dark-src="images/claims-tracker-dark.png" width="2664" height="1592" loading="lazy" alt="Claim tracker in Holdview Research showing a tracked NVDA prediction with horizon countdown, author, and outcome tracking">
+  </figure>
+</section>
+
+<div class="linen-band" id="ai">
+  <section class="ai-intro">
+    <div class="ai-art" aria-hidden="true">
+      <img src="images/ai-bull-bear.png" data-light-src="images/ai-bull-bear.png" data-dark-src="images/ai-bull-bear-dark.png" width="960" height="493" loading="lazy" alt="">
+    </div>
+    <p class="eyebrow">Optional AI agents</p>
+    <h2>Your own Codex, Claude, or Agy, <em>only when you ask.</em></h2>
+    <p class="ai-lede">Connect the signed-in Codex, Claude Code, or Antigravity (Agy) CLI already on your machine. No separate API keys, no usage markup, and agents run read-only—they never place trades or alter your exports.</p>
+    <ul class="agent-pills" aria-label="Supported agents">
+      <li>Codex <span>· OpenAI</span></li>
+      <li>Claude <span>· Claude Code</span></li>
+      <li>Agy <span>· Google Gemini</span></li>
+    </ul>
+  </section>
+
+  <section class="spotlight" id="reviews" style="padding-top: 40px;">
+    <p class="eyebrow">Independent reviews &amp; Group</p>
+    <h2>Bull, Bear, and Risk—without groupthink.</h2>
+    <p class="prose">Each reviewer reads the same frozen fact pack independently before a synthesis separates shared conclusions, disagreements, and missing evidence. Every claim carries a <code>[Fact]</code>, <code>[Analyst opinion]</code>, or <code>[Inference]</code> label—and you can send any disagreement straight to a bounded Group debate.</p>
+    <div class="view-toggle" role="group" aria-label="Agent workflow view">
+      <button type="button" data-ai-view="review" aria-pressed="true">Bull / Bear / Risk Review</button>
+      <button type="button" data-ai-view="group" aria-pressed="false">Brief &amp; Group Debate</button>
+    </div>
+    <figure class="shot">
+      <img id="aiImg"
+        src="images/review-passes-light.png"
+        data-review-light="images/review-passes-light.png"
+        data-review-dark="images/review-passes-dark.png"
+        data-group-light="images/agents-group-light.png"
+        data-group-dark="images/agents-group-dark.png"
+        width="2656" height="1640" loading="lazy"
+        alt="NVDA holding review showing Decision summary, disagreements with Debate in Group, Log decision action, and Bull, Bear, and Risk perspective cards">
+    </figure>
+    <ul class="spotlight-notes">
+      <li><strong>You pick every reviewer</strong>Assign Codex, Claude, or Agy—with separate model and reasoning effort—to Bull, Bear, Risk, and Synthesis.</li>
+      <li><strong>Reversible brief updates</strong>Agent-updated briefs show <strong>Expand diff</strong>, <strong>Undo update</strong>, and <strong>Looks good</strong> before you keep a single edit.</li>
+      <li><strong>Event studies &amp; digests</strong>Propose sourced historical event dates, digest broker PDFs, and summarize earnings transcripts on demand.</li>
+    </ul>
+  </section>
+</div>
+
+<section class="feature" id="journal">
+  <div class="copy">
+    <p class="eyebrow">Accountability</p>
+    <h2>An append-only journal for every decision.</h2>
+    <p class="prose">Record <code>hold</code>, <code>trim</code>, <code>add</code>, <code>sell</code>, or <code>watch</code> with your reason, what would change your mind, and a re-check date. Holdview captures the ticker and SPY baseline automatically—and never places an order.</p>
+    <ul class="notes">
+      <li><strong>Fills &amp; transparent voids:</strong> Append actual trade executions later, or void an entry with a required reason while keeping the original record intact.</li>
+      <li><strong>Scorecard vs. SPY:</strong> Later reviews display your past decisions beside what actually happened, and the Scorecard tracks completed calls on total return.</li>
+    </ul>
+  </div>
+  <figure class="shot">
+    <img src="images/journal-entries-light.png" data-light-src="images/journal-entries-light.png" data-dark-src="images/journal-entries-dark.png" width="2664" height="1512" loading="lazy" alt="Holdview Decision journal showing confirmed append-only decisions with invalidation criteria, re-check dates, entry price, and SPY baseline">
+  </figure>
+</section>
+
+<section class="section-rule feature flip" id="phone">
+  <div class="copy">
+    <p class="eyebrow">Remote mode</p>
+    <h2>Read reviews, chat, and log fills from your phone.</h2>
+    <p class="prose">Your portfolio never leaves your computer. Run <code>holdview serve --remote</code> and open your private Tailscale HTTPS address in your phone’s browser to read briefs and reviews, chat with agents, and record decisions, fills, or voids.</p>
+    <ul class="notes">
+      <li><strong>Locked to your <a href="https://tailscale.com" target="_blank" rel="noopener">Tailscale</a> account:</strong> Traffic stays on your private encrypted tailnet with identity verification on every request; other tailnet users are refused.</li>
+      <li><strong>Desktop-only mutations:</strong> Broker CSV imports, Downloads Inbox, PDF uploads, and Finder actions remain desktop-only.</li>
+    </ul>
+  </div>
+  <div class="phone-stage">
+    <div class="phone-mock">
+      <div class="phone-screen">
+        <div class="phone-status" aria-hidden="true"><span class="phone-island"></span></div>
+        <img src="images/phone-remote-light.png" data-light-src="images/phone-remote-light.png" data-dark-src="images/phone-remote-dark.png" width="780" height="1520" loading="lazy" alt="Holdview mobile layout showing the Portfolio snapshot, asset mix, and top navigation tabs on a smartphone">
+        <div class="phone-home" aria-hidden="true"><span></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section-rule compare" id="compare">
+  <p class="eyebrow center">Comparison</p>
+  <h2>How Holdview compares.</h2>
+  <div class="compare-scroll">
+    <table>
+      <thead>
+        <tr><th scope="col"><span class="visually-hidden">Feature</span></th><th scope="col" class="us">Holdview</th><th scope="col">Spreadsheets</th><th scope="col">Broker Portals</th><th scope="col">Koyfin / Morningstar</th><th scope="col">General AI Chat</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Price</th><td class="us">Free (MIT)</td><td>Free / Office license</td><td>Free with account</td><td>$249–$500+/yr</td><td>Your existing AI plan</td></tr>
+        <tr><th scope="row">Where your data lives</th><td class="us">Plain Markdown &amp; CSV on your computer</td><td>Spreadsheet file on disk or cloud</td><td>Broker’s servers</td><td>Vendor cloud servers</td><td>Chat history on AI provider servers</td></tr>
+        <tr><th scope="row">Tax lots &amp; cross-account math</th><td class="us">Merged multi-broker positions, short/long lots, cross-account wash-sale &amp; pre-trade math</td><td>Manual formulas (fragile across accounts)</td><td>Single-broker view only</td><td>Portfolio tracking; limited lot/wash checks</td><td>No deterministic ledger or lot reconciliation</td></tr>
+        <tr><th scope="row">Research PDFs &amp; briefs</th><td class="us">Built-in PDF viewer with page citations beside editable Markdown briefs</td><td>Separate files or folders</td><td>Download-only PDFs</td><td>Built-in analyst notes; no local Markdown</td><td>One-off file uploads per thread</td></tr>
+        <tr><th scope="row">AI reviews</th><td class="us">Independent Bull / Bear / Risk + Group debate on Codex, Claude &amp; Agy (no API key)</td><td>None</td><td>None or generic summaries</td><td>Vendor AI summaries</td><td>Single model; tends toward consensus</td></tr>
+        <tr><th scope="row">Decision journal &amp; scorecard</th><td class="us">Append-only journal with invalidation rules, fills, voids &amp; SPY scorecard</td><td>DIY sheet</td><td>Trade confirmations only</td><td>Notes without structured invalidation</td><td>No structured decision ledger</td></tr>
+        <tr><th scope="row">Places trades</th><td class="us">Never (decision record only)</td><td>Never</td><td>Yes</td><td>No</td><td>No</td></tr>
+        <tr><th scope="row">Open source</th><td class="us">Yes (MIT)</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="compare-swipe" aria-hidden="true">Swipe table to compare all tools →</p>
+  <p class="compare-note">Holdview runs locally on your machine with no database or hosted backend; remote phone access uses your private Tailscale network.</p>
+</section>
+
+<section class="ways" id="get-started">
+  <p class="eyebrow center">Get started</p>
+  <h2>Install Holdview.</h2>
+  <div class="cards single">
+    <article class="card">
+      <h3>On your computer</h3>
+      <p class="tag">macOS &amp; Linux · Python 3.11+ · private workspace at ~/holdview-workspace</p>
+      <div class="os-tabs" role="tablist" aria-label="Install options">
+        <button type="button" role="tab" id="osTabMac" aria-controls="osPanelMac" aria-selected="true" data-os="mac">One-line installer</button>
+        <button type="button" role="tab" id="osTabUv" aria-controls="osPanelUv" aria-selected="false" data-os="uv" tabindex="-1">From source (uv)</button>
+        <button type="button" role="tab" id="osTabDemo" aria-controls="osPanelDemo" aria-selected="false" data-os="demo" tabindex="-1">Synthetic demo</button>
+      </div>
+      <div class="os-panel" id="osPanelMac" role="tabpanel" aria-labelledby="osTabMac">
+        <p class="step">Open <strong>Terminal</strong>, paste this line, and press Return. It installs <code>uv</code> if needed, installs Holdview with Claude support, initializes <code>~/holdview-workspace</code>, and opens the app:</p>
+        <div class="install">
+          <code id="installMac">curl -LsSf https://ourarash.github.io/holdview/install.sh | sh</code>
+          <button type="button" data-copy="installMac">Copy</button>
+        </div>
+      </div>
+      <div class="os-panel" id="osPanelUv" role="tabpanel" aria-labelledby="osTabUv" hidden>
+        <p class="step">Clone the repository and launch with <code>uv</code> (add <code>--extra dev</code> if you want to run Playwright tests or URL claim capture):</p>
+        <div class="install">
+          <code id="installUv">git clone https://github.com/ourarash/holdview.git &amp;&amp; cd holdview &amp;&amp; uv sync --extra claude &amp;&amp; uv run --extra claude holdview serve</code>
+          <button type="button" data-copy="installUv">Copy</button>
+        </div>
+      </div>
+      <div class="os-panel" id="osPanelDemo" role="tabpanel" aria-labelledby="osTabDemo" hidden>
+        <p class="step" id="demo">Try the complete portfolio, chart, PDF, and journal flow with visibly marked synthetic holdings in an isolated folder:</p>
+        <div class="install">
+          <code id="installDemo">uv run holdview --data /tmp/holdview-demo demo &amp;&amp; uv run --extra claude holdview --data /tmp/holdview-demo serve --port 8789</code>
+          <button type="button" data-copy="installDemo">Copy</button>
+        </div>
+      </div>
+      <ul>
+        <li>Your broker exports, PDFs, briefs, and journal stay in <code>~/holdview-workspace</code>, completely outside any code directory.</li>
+        <li>Press <kbd>Cmd/Ctrl+K</kbd> and type a ticker like <code>NVDA</code> right away for a live keyless Yahoo Finance chart.</li>
+        <li>Sign in with your existing <code>codex</code>, <code>claude</code>, or <code>agy</code> CLI whenever you want agent reviews or chat.</li>
+      </ul>
+      <a class="button" href="https://github.com/ourarash/holdview#quick-start">Read the README</a>
+    </article>
+  </div>
+</section>
+
+<section class="faq" id="faq">
+  <p class="eyebrow center">FAQ</p>
+  <h2>Questions</h2>
+  <details>
+    <summary>Is Holdview free and open source?</summary>
+    <p>Yes. Holdview is open source under the MIT license with no paid tier, no subscription, and no account. Optional AI reviews and chat use the local Codex, Claude, or Agy CLIs under your own existing plan.</p>
+  </details>
+  <details>
+    <summary>Where is my portfolio data stored?</summary>
+    <p>On your computer, as plain Markdown and CSV files inside <code>~/holdview-workspace</code> (or any directory outside the repository passed via <code>--data</code>). There is no hosted backend or database.</p>
+  </details>
+  <details>
+    <summary>Does Holdview connect to my broker login or place trades?</summary>
+    <p>Never. Holdview reads CSV exports you download and never executes or routes orders. Pre-trade checks and journal decisions record your reasoning and calculations only.</p>
+  </details>
+  <details>
+    <summary>Do I need API keys for charts, filings, or AI?</summary>
+    <p>No. Charts work out of the box via Yahoo Finance (or CSV price imports) with no API key. Agent tabs reuse your signed-in <code>codex</code>, <code>claude</code>, and <code>agy</code> CLIs. Optional <code>TIINGO_API_KEY</code>, <code>FMP_API_KEY</code>, and <code>SEC_USER_AGENT</code> environment variables add extra market and SEC filing feeds.</p>
+  </details>
+  <details>
+    <summary>Which broker CSV formats are supported?</summary>
+    <p>Merrill’s four native export tables (Holdings, Unrealized Gain/Loss Tax Lots, Activity, and Realized Gain/Loss Tax Lots) are detected automatically via the Downloads Inbox or <code>holdview import-merrill</code>. Any other broker works via Holdview’s documented CSV schemas or explicit header mapping.</p>
+  </details>
+  <details>
+    <summary>Can I try Holdview without importing my real portfolio?</summary>
+    <p>Yes. Run <code>holdview --data /tmp/holdview-demo demo</code> followed by <code>holdview --data /tmp/holdview-demo serve --port 8789</code> to explore a synthetic workspace with sample holdings, tax lots, 300 days of price history, a sample PDF, and a brief.</p>
+  </details>
+</section>
+
+<section class="closing">
+  <h2>Know why you own what you own.</h2>
+  <div class="actions">
+    <a class="button primary" href="#get-started">Install Holdview</a>
+    <a class="button" href="https://github.com/ourarash/holdview">View on GitHub</a>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p class="end">Made with <span class="heart" aria-label="love">♥</span> in California</p>
+  <p><a href="https://github.com/ourarash/holdview">GitHub</a> · <a href="https://github.com/ourarash/holdview/tree/main/docs">Docs</a> · MIT license</p>
+</footer>
+
+<script>
+(function () {
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.os-tabs [role=tab]'));
+  function show(os) {
+    tabs.forEach(function (tab) {
+      var on = tab.dataset.os === os;
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.tabIndex = on ? 0 : -1;
+      document.getElementById(tab.getAttribute('aria-controls')).hidden = !on;
+    });
+  }
+  tabs.forEach(function (tab, i) {
+    tab.addEventListener('click', function () { show(tab.dataset.os); });
+    tab.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+      var next = tabs[(i + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+      show(next.dataset.os); next.focus();
+    });
+  });
+})();
+(function () {
+  var heroTabs = Array.prototype.slice.call(document.querySelectorAll('[data-hero-cmd]'));
+  var heroCode = document.getElementById('heroInstallCmd');
+  function pickHero(os) {
+    heroTabs.forEach(function (tab) {
+      var on = tab.dataset.heroOs === os;
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      if (on && heroCode) heroCode.textContent = tab.dataset.heroCmd;
+    });
+  }
+  heroTabs.forEach(function (tab) {
+    tab.addEventListener('click', function () { pickHero(tab.dataset.heroOs); });
+  });
+})();
+document.querySelectorAll('[data-copy]').forEach(function (button) {
+  button.addEventListener('click', function () {
+    var text = document.getElementById(button.dataset.copy).textContent;
+    navigator.clipboard.writeText(text).then(function () {
+      button.textContent = 'Copied';
+      setTimeout(function () { button.textContent = 'Copy'; }, 1500);
+    });
+  });
+});
+(function () {
+  var toggle = document.getElementById('themeToggle');
+  var checksImg = document.getElementById('checksImg');
+  var aiImg = document.getElementById('aiImg');
+  var checksView = 'portfolio';
+  var aiView = 'review';
+
+  var viewSizes = {
+    portfolio: [2664, 1512],
+    lots: [2664, 1432],
+    pretrade: [1748, 1832],
+    review: [2656, 1640],
+    group: [2560, 1520]
+  };
+  function syncToggledImage(img, view, dark) {
+    if (!img) return;
+    var want = img.getAttribute('data-' + view + '-' + (dark ? 'dark' : 'light'));
+    if (want && img.getAttribute('src') !== want) img.setAttribute('src', want);
+    if (viewSizes[view]) {
+      img.setAttribute('width', String(viewSizes[view][0]));
+      img.setAttribute('height', String(viewSizes[view][1]));
+    }
+  }
+
+  function applyTheme(theme) {
+    var dark = theme === 'dark';
+    if (dark) document.documentElement.dataset.theme = 'dark';
+    else delete document.documentElement.dataset.theme;
+    if (toggle) {
+      toggle.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+      toggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+    }
+    document.querySelectorAll('img[data-light-src][data-dark-src]').forEach(function (img) {
+      var want = img.getAttribute(dark ? 'data-dark-src' : 'data-light-src');
+      if (want && img.getAttribute('src') !== want) img.setAttribute('src', want);
+    });
+    syncToggledImage(checksImg, checksView, dark);
+    syncToggledImage(aiImg, aiView, dark);
+  }
+
+  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+
+  if (toggle) {
+    toggle.addEventListener('click', function () {
+      var next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      try { localStorage.setItem('holdview-site-theme', next); } catch (e) {}
+      applyTheme(next);
+    });
+  }
+
+  document.querySelectorAll('[data-checks-view]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      checksView = btn.getAttribute('data-checks-view') || 'portfolio';
+      document.querySelectorAll('[data-checks-view]').forEach(function (other) {
+        other.setAttribute('aria-pressed', other === btn ? 'true' : 'false');
+      });
+      syncToggledImage(checksImg, checksView, document.documentElement.dataset.theme === 'dark');
+    });
+  });
+
+  document.querySelectorAll('[data-ai-view]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      aiView = btn.getAttribute('data-ai-view') || 'review';
+      document.querySelectorAll('[data-ai-view]').forEach(function (other) {
+        other.setAttribute('aria-pressed', other === btn ? 'true' : 'false');
+      });
+      syncToggledImage(aiImg, aiView, document.documentElement.dataset.theme === 'dark');
+    });
+  });
+
+  /* Calm pan-and-zoom lightbox for product screenshots (.shot img) */
+  (function () {
+    var imgs = Array.prototype.slice.call(document.querySelectorAll('.shot img, .phone-screen img'));
+    var lb = document.createElement('div');
+    lb.className = 'lightbox';
+    lb.id = 'lightbox';
+    lb.setAttribute('role', 'dialog');
+    lb.setAttribute('aria-modal', 'true');
+    lb.setAttribute('aria-label', 'Zoomed screenshot viewer');
+    lb.hidden = true;
+    lb.innerHTML =
+      '<div class="lb-bar" role="toolbar" aria-label="Zoom controls">' +
+        '<button type="button" class="lb-btn" id="lbOut" aria-label="Zoom out" title="Zoom out (−)">−</button>' +
+        '<button type="button" class="lb-pct" id="lbReset" aria-label="Reset zoom" title="Reset zoom (0)">100%</button>' +
+        '<button type="button" class="lb-btn" id="lbIn" aria-label="Zoom in" title="Zoom in (+)">+</button>' +
+        '<span class="lb-sep" aria-hidden="true"></span>' +
+        '<button type="button" class="lb-btn lb-close" id="lbClose" aria-label="Close viewer" title="Close (Esc)">×</button>' +
+      '</div>' +
+      '<div class="lb-stage" id="lbStage">' +
+        '<img class="lb-img" id="lbImg" draggable="false" alt="">' +
+      '</div>' +
+      '<p class="lb-hint" id="lbHint">Click or scroll to zoom · Drag to pan · Esc to close</p>';
+    document.body.appendChild(lb);
+
+    var stage = document.getElementById('lbStage');
+    var lbImg = document.getElementById('lbImg');
+    var btnIn = document.getElementById('lbIn');
+    var btnOut = document.getElementById('lbOut');
+    var btnReset = document.getElementById('lbReset');
+    var btnClose = document.getElementById('lbClose');
+    var hint = document.getElementById('lbHint');
+    if ('ontouchstart' in window) hint.textContent = 'Pinch or tap to zoom · Drag to pan';
+
+    var MIN_S = 1, MAX_S = 3.5;
+    var scale = 1, tx = 0, ty = 0;
+    var returnFocus = null;
+    var pointers = new Map();
+    var pinchStartDist = 0, pinchStartScale = 1, pinchStartTx = 0, pinchStartTy = 0, pinchMidX = 0, pinchMidY = 0;
+    var dragStartX = 0, dragStartY = 0, dragOrigTx = 0, dragOrigTy = 0, dragMoved = false;
+
+    function clampPan() {
+      if (scale <= 1.001) { tx = 0; ty = 0; return; }
+      var bw = lbImg.offsetWidth || 0;
+      var bh = lbImg.offsetHeight || 0;
+      var sw = stage.clientWidth || window.innerWidth;
+      var sh = stage.clientHeight || window.innerHeight;
+      var maxX = Math.max(0, (bw * scale - sw) / 2 + 48);
+      var maxY = Math.max(0, (bh * scale - sh) / 2 + 48);
+      tx = Math.max(-maxX, Math.min(maxX, tx));
+      ty = Math.max(-maxY, Math.min(maxY, ty));
+    }
+
+    function render(animate) {
+      clampPan();
+      lbImg.classList.toggle('is-animating', !!animate);
+      lbImg.style.transform = 'translate3d(' + tx.toFixed(1) + 'px,' + ty.toFixed(1) + 'px,0) scale(' + scale.toFixed(3) + ')';
+      lb.dataset.zoomed = scale > 1.02 ? 'true' : 'false';
+      btnReset.textContent = Math.round(scale * 100) + '%';
+      btnOut.disabled = scale <= MIN_S + 0.01;
+      btnIn.disabled = scale >= MAX_S - 0.01;
+    }
+
+    function zoomTo(nextScale, clientX, clientY, animate) {
+      var clamped = Math.max(MIN_S, Math.min(MAX_S, nextScale));
+      if (clamped <= 1.02) {
+        scale = 1; tx = 0; ty = 0;
+        render(animate);
+        return;
+      }
+      if (typeof clientX === 'number' && typeof clientY === 'number') {
+        var rect = stage.getBoundingClientRect();
+        var cx = clientX - (rect.left + rect.width / 2);
+        var cy = clientY - (rect.top + rect.height / 2);
+        var ratio = clamped / scale;
+        tx = cx - (cx - tx) * ratio;
+        ty = cy - (cy - ty) * ratio;
+      } else {
+        var r = clamped / scale;
+        tx *= r; ty *= r;
+      }
+      scale = clamped;
+      render(animate);
+    }
+
+    function openLightbox(imgEl) {
+      returnFocus = imgEl;
+      lbImg.src = imgEl.currentSrc || imgEl.getAttribute('src') || '';
+      lbImg.alt = imgEl.getAttribute('alt') || '';
+      scale = 1; tx = 0; ty = 0;
+      lb.hidden = false;
+      document.body.style.overflow = 'hidden';
+      render(false);
+      requestAnimationFrame(function () { lb.classList.add('is-open'); });
+      btnClose.focus();
+    }
+
+    function closeLightbox() {
+      if (lb.hidden) return;
+      lb.classList.remove('is-open');
+      lb.hidden = true;
+      document.body.style.overflow = '';
+      pointers.clear();
+      if (returnFocus && returnFocus.focus) returnFocus.focus();
+      returnFocus = null;
+    }
+
+    imgs.forEach(function (img) {
+      img.classList.add('zoomable');
+      img.setAttribute('tabindex', '0');
+      img.setAttribute('role', 'button');
+      img.setAttribute('title', 'Click to zoom & pan');
+      img.addEventListener('click', function () { openLightbox(img); });
+      img.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightbox(img); }
+      });
+    });
+
+    btnIn.addEventListener('click', function () { zoomTo(scale + 0.6, null, null, true); });
+    btnOut.addEventListener('click', function () { zoomTo(scale - 0.6, null, null, true); });
+    btnReset.addEventListener('click', function () { zoomTo(1, null, null, true); });
+    btnClose.addEventListener('click', closeLightbox);
+
+    stage.addEventListener('wheel', function (e) {
+      if (lb.hidden) return;
+      e.preventDefault();
+      var delta = -e.deltaY * (e.ctrlKey ? 0.012 : 0.0025);
+      zoomTo(scale * Math.exp(delta), e.clientX, e.clientY, false);
+    }, { passive: false });
+
+    stage.addEventListener('pointerdown', function (e) {
+      if (e.button && e.button !== 0) return;
+      stage.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 1) {
+        dragStartX = e.clientX; dragStartY = e.clientY;
+        dragOrigTx = tx; dragOrigTy = ty; dragMoved = false;
+        lb.classList.add('is-dragging');
+      } else if (pointers.size === 2) {
+        var pts = Array.from(pointers.values());
+        pinchStartDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+        pinchStartScale = scale; pinchStartTx = tx; pinchStartTy = ty;
+        var rect = stage.getBoundingClientRect();
+        pinchMidX = (pts[0].x + pts[1].x) / 2 - (rect.left + rect.width / 2);
+        pinchMidY = (pts[0].y + pts[1].y) / 2 - (rect.top + rect.height / 2);
+        dragMoved = true;
+      }
+    });
+
+    stage.addEventListener('pointermove', function (e) {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        var pts = Array.from(pointers.values());
+        var dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        var next = Math.max(MIN_S, Math.min(MAX_S, pinchStartScale * (dist / pinchStartDist)));
+        var ratio = next / pinchStartScale;
+        scale = next;
+        tx = pinchMidX - (pinchMidX - pinchStartTx) * ratio;
+        ty = pinchMidY - (pinchMidY - pinchStartTy) * ratio;
+        render(false);
+      } else if (pointers.size === 1 && scale > 1.02) {
+        var dx = e.clientX - dragStartX;
+        var dy = e.clientY - dragStartY;
+        if (Math.hypot(dx, dy) > 4) dragMoved = true;
+        tx = dragOrigTx + dx;
+        ty = dragOrigTy + dy;
+        render(false);
+      }
+    });
+
+    function endPointer(e) {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+      if (pointers.size === 0) {
+        lb.classList.remove('is-dragging');
+        if (!dragMoved) {
+          if (e.target === lbImg) zoomTo(scale > 1.05 ? 1 : 2.1, e.clientX, e.clientY, true);
+          else if (e.target === stage) closeLightbox();
+        }
+      }
+    }
+    stage.addEventListener('pointerup', endPointer);
+    stage.addEventListener('pointercancel', endPointer);
+
+    document.addEventListener('keydown', function (e) {
+      if (lb.hidden) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeLightbox(); }
+      else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomTo(scale + 0.6, null, null, true); }
+      else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomTo(scale - 0.6, null, null, true); }
+      else if (e.key === '0') { e.preventDefault(); zoomTo(1, null, null, true); }
+    });
+  })();
+})();
+</script>
+</body>
+</html>
