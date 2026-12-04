@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="/static/home-ux.css" />
     <link rel="stylesheet" href="/static/reading-ux.css" />
     <link rel="stylesheet" href="/static/daily-refresh.css" />
+    <link rel="stylesheet" href="/static/workspace-chrome.css" />
     <script src="/static/vendor/marked.js"></script>
     <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
     <script type="module" src="/static/app.js"></script>
@@ -140,12 +141,6 @@
                 ><span>Search <kbd>⌘K</kbd></span></button
               ><button class="primary-pill" data-action="start">+ Start</button
               ><button
-                class="pill-btn"
-                data-action="dock"
-                aria-label="Toggle agents"
-              >
-                Agents</button
-              ><button
                 class="pill-btn refresh-data-button"
                 id="refreshDataButton"
                 data-action="daily-refresh"
@@ -155,25 +150,37 @@
                   <path
                     d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"
                   />
-                </svg><span>Refresh data</span></button
-              ><button
-                class="icon-btn"
-                data-action="privacy"
-                aria-label="Privacy screen"
+                </svg><span>Refresh data</span></button>
+              <details class="workspace-options">
+                <summary class="toolbar-icon" aria-label="Workspace options" title="Workspace options">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
+                </summary>
+                <div class="workspace-options-menu" role="group" aria-label="Workspace options">
+                  <button type="button" data-action="privacy" aria-label="Privacy screen">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /><path d="m3 3 18 18" /></svg>
+                    Privacy screen <kbd>Esc to return</kbd>
+                  </button>
+                  <button type="button" data-action="theme" aria-label="Toggle theme">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path class="theme-moon" d="M20 14a8 8 0 0 1-10-10 8 8 0 1 0 10 10Z" />
+                      <g class="theme-sun"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" /></g>
+                    </svg>
+                    Switch appearance
+                  </button>
+                </div>
+              </details>
+              <span class="toolbar-divider" aria-hidden="true"></span>
+              <button
+                type="button"
+                class="toolbar-icon agents-launcher"
+                id="agentsLauncher"
+                data-action="dock"
+                aria-label="Toggle agents"
+                aria-controls="discussPanel"
+                aria-expanded="false"
+                title="Show agents"
               >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z" />
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="m3 3 18 18" />
-                </svg></button
-              ><button
-                class="icon-btn"
-                data-action="theme"
-                aria-label="Toggle theme"
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M20 14a8 8 0 0 1-10-10 8 8 0 1 0 10 10Z" />
-                </svg>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M15 3v18" /></svg>
               </button>
             </div>
           </header>
@@ -184,7 +191,8 @@
           </section>
         </div>
       </main>
-      <aside class="agent-dock discuss-panel" aria-label="AI agents">
+      <div class="agents-backdrop" data-action="dock" aria-hidden="true"></div>
+      <aside class="agent-dock discuss-panel" id="discussPanel" aria-label="AI agents">
         <div
           class="discuss-resize-handle"
           role="separator"

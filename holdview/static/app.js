@@ -5,6 +5,7 @@ import {reviewView} from "./review-ui.js";
 import { organizeFiles } from "./file-organization-ui.js";
 import { factsTable } from "./ui-format.js";
 import { setupPanelLayout } from "./panel-layout.js";
+import { setupWorkspaceChrome } from "./workspace-chrome.js";
 import { setupSignalUI } from "./signal-ui.js";
 import { setupFollowingUI } from "./following-ui.js";
 import { setupClaimsUI } from "./claims-ui.js";
@@ -582,7 +583,7 @@ async function editFile(path) {
     },
   });
 }
-document.addEventListener('holdview-command',(e)=>{const {key,type}=e.detail;if(type==='view')return navigate(key);if(key==='add-claim')return claimUI.addDialog();if(key==='agents'){$('#appShell').classList.remove('dock-closed');return;}if(key==='import')return importDialog();});
+document.addEventListener('holdview-command',(e)=>{const {key,type}=e.detail;if(type==='view')return navigate(key);if(key==='add-claim')return claimUI.addDialog();if(key==='agents'){workspaceChrome.openAgents();return;}if(key==='import')return importDialog();});
 function searchDialog() {
   researchTools.search();
 }
@@ -864,7 +865,7 @@ document.addEventListener("click", async (e) => {
     } else if (a === "sidebar") {
       if (innerWidth < 760) $("#appShell").classList.toggle("sidebar-open");
       else $("#appShell").classList.toggle("sidebar-closed");
-    } else if (a === "dock") $("#appShell").classList.toggle("dock-closed");
+    } else if (a === "dock") workspaceChrome.toggleAgents();
     else if (a === "theme") {
       const theme =
         document.documentElement.dataset.theme === "graphite-dark" ? "graphite-light" : "graphite-dark";
@@ -1275,6 +1276,7 @@ const workflows = setupWorkflowUI({
 });
 
 setupPanelLayout();
+const workspaceChrome = setupWorkspaceChrome();
 const dailyRefresh = setupDailyRefresh({state,api,esc,modal,refresh,renderView,showError});
 
 // Loading text remains selectable while startup controls stay protected.

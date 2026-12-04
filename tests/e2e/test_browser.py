@@ -457,6 +457,7 @@ def test_phone_navigation_and_privacy(browser_page,app):
     page.set_viewport_size({'width':390,'height':844})
     page.get_by_role('button',name='Portfolio',exact=True).click()
     expect(page.get_by_role('heading',name='Portfolio',exact=True)).to_be_visible()
+    page.locator('.workspace-options > summary').click()
     page.get_by_role('button',name='Privacy screen',exact=True).click()
     expect(page.locator('#privacyOverlay')).to_be_visible()
     page.keyboard.press('Escape')
