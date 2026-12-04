@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 
 import pytest
 from playwright.sync_api import expect
@@ -12,8 +12,10 @@ pytestmark=pytest.mark.e2e_browser
 def test_new_chart_trade_updates_header_and_survives_switching_tabs(browser_page,app):
     page=browser_page
     base='prices/cache/yahoo/1h/NVDA'
-    stamp=int(datetime.now(timezone.utc).timestamp())
-    app['store'].put_rows(base+'.csv',[dict(date=datetime.now(timezone.utc).isoformat(),timestamp=str(stamp),open='190',high='192',low='189',close='191',volume='1000')])
+    # The demo includes today's daily close. Keep this trade newer in every timezone.
+    trade_at=datetime.combine(app['store'].today()+timedelta(days=1),time(20),timezone.utc)
+    stamp=int(trade_at.timestamp())
+    app['store'].put_rows(base+'.csv',[dict(date=trade_at.isoformat(),timestamp=str(stamp),open='190',high='192',low='189',close='191',volume='1000')])
     app['store'].put_rows(base+'-source.csv',[dict(source='yahoo',quote_price='191.25',quote_timestamp=str(stamp+1),fetched=now())])
     page.route('**/api/prices/refresh',lambda route:route.fulfill(json={'cached':True}))
     page.get_by_role('button',name='Portfolio',exact=True).click()
