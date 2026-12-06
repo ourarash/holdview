@@ -5,6 +5,7 @@ import { reviewView } from "./review-ui.js";
 import { evidencePanel } from "./evidence-ui.js";
 import { briefReader, bindBriefReader, refreshBriefLive } from "./brief-reader.js";
 import { latestCaptureFigures } from "./brief-stances.js";
+import { whoElseSlot } from "./who-else.js";
 import { optionCards, bindOptionCards } from "./option-cards.js";
 import {
   renderBriefMarketSummary,
@@ -130,6 +131,8 @@ export function setupTickerView({
       const pastDecisions = state.data.journal.filter((j) => j.ticker === state.ticker);
       const unifiedExtras =
         `<div id="briefMarketStrip" style="margin-top:16px"><div class="brief-market-summary" aria-busy="true"><span class="skeleton-line med"></span></div></div>` +
+        // With a brief, the who-else line sits under the brief's own summary instead.
+        (f ? "" : whoElseSlot(state, state.ticker, esc, "who-else brief-who-else")) +
         (latestReview
           ? `<div class="triage-row" style="margin-top:16px"><div><strong>Dated review snapshot</strong><small>${esc(latestReview.created?.slice(0, 10) || "")} · Multi-agent review saved separately</small></div><button type="button" class="pill-btn" data-tab="review">Open past review →</button></div>`
           : "") +
@@ -168,6 +171,7 @@ export function setupTickerView({
             signal: state.data.signals?.[state.ticker],
             capture: latestCaptureFigures(state.data.web_sources, state.ticker),
             briefPrice: data.metadata?.brief_price,
+            whoElse: whoElseSlot(state, state.ticker, esc, "who-else brief-who-else"),
             readingKey: state.data.workspace + "::" + f.path,
             version: data.hash,
             afterOverview: optionCards({ options, ticker: state.ticker, esc, money }),

@@ -2,55 +2,11 @@
 // and To do (files and documents you can add). The top navigation already has a Portfolio page, so balances
 // live on Today rather than a second Portfolio tab.
 export const HOME_TABS = ["today", "news", "todo"];
-const SHOWN_TRADES = 8;
 
-// Insider trades at your holdings (SEC Form 4). Non-routine trades are listed, buys first; routine ones are
-// only counted. Rendered again when the deferred Following data arrives.
-export function insiderTradesCard(state, esc) {
-  const feed = state.data.following;
-  if (!feed)
-    return state.data?.deferred?.includes("following")
-      ? `<section class="card home-insiders" aria-busy="true"><h3>Insider trades at your holdings</h3><p class="help">Loading…</p></section>`
-      : "";
-  const trades = (feed.items || []).filter((i) => i.source_kind === "insiders");
-  if (!trades.length) return "";
-  const when = (i) => String(i.traded || i.disclosed || "");
-  const notable = trades
-    .filter((i) => !i.routine && (i.type === "buy" || i.type === "sell"))
-    .sort((a, b) => (a.type === b.type ? 0 : a.type === "buy" ? -1 : 1) || when(b).localeCompare(when(a)));
-  const buys = notable.filter((i) => i.type === "buy").length;
-  const sells = notable.length - buys;
-  const routine = trades.length - notable.length;
-  const role = (i) => {
-    const o = i.owners?.[0] || {};
-    return o.officer_title || (o.director ? "Director" : o.ten_percent ? "10% owner" : o.officer ? "Officer" : "");
-  };
-  const dollars = (n) => "$" + Number(n).toLocaleString([], { maximumFractionDigits: 0 });
-  const row = (i) => {
-    const href = safeExternalUrl(i.source_url);
-    const date = esc(formatHumanDate(when(i)));
-    return `<li><span><button class="ticker-link" data-ticker="${esc(i.ticker)}">${esc(i.ticker)}</button> ` +
-      `<span class="insider-type" data-type="${esc(i.type)}">${i.type === "buy" ? "Bought" : "Sold"}</span> ` +
-      `${esc(Number(i.shares).toLocaleString())} shares${Number(i.amount) > 0 ? " · " + esc(dollars(i.amount)) : ""} ` +
-      `<small><button type="button" class="link-btn" data-follow-open data-follow-item-id="${esc(i.id)}" title="Open in Following">${esc(i.person || "")}</button>${role(i) ? ", " + esc(role(i)) : ""}${i.planned ? " · pre-planned" : ""}</small></span>` +
-      `<small class="news-date-nowrap">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="Open the SEC filing">${date} ↗</a>` : date}</small></li>`;
-  };
-  const counts = [buys && `${buys} ${buys === 1 ? "buy" : "buys"}`, sells && `${sells} ${sells === 1 ? "sell" : "sells"}`].filter(Boolean).join(" · ");
-  return `<section class="card home-insiders"><div class="radar-card-head"><h3>Insider trades at your holdings${counts ? ` <span class="help">· ${counts}</span>` : ""}</h3>` +
-    `<button type="button" class="link-btn" data-follow-open>See all →</button></div>` +
-    `<p class="help home-feed-help">Executives, directors and large owners buying or selling their own company’s stock, from SEC Form 4 filings. Buys are listed first because they are rarer.</p>` +
-    (notable.length
-      ? `<ul class="home-radar-list">${notable.slice(0, SHOWN_TRADES).map(row).join("")}</ul>` +
-        (notable.length > SHOWN_TRADES
-          ? `<details class="home-more-rows"><summary>Show ${notable.length - SHOWN_TRADES} more</summary><ul class="home-radar-list">${notable.slice(SHOWN_TRADES).map(row).join("")}</ul></details>`
-          : "")
-      : `<p class="help">No notable insider trades right now.</p>`) +
-    (routine
-      ? `<p class="help home-routine-note">${routine} routine ${routine === 1 ? "trade is" : "trades are"} not listed: pre-planned sales, option exercises, shares withheld for tax, grants and gifts.</p>`
-      : "") +
-    `</section>`;
-}
+export { insiderTradesCard } from "./insider-trades.js";
+import { insiderTradesCard } from "./insider-trades.js";
 const FIRST_ROWS = 5;
+import { filingButtons } from "./filing-reader.js";
 import { formatHumanDate, formatNewsTimestamp, renderMacroStrip, safeExternalUrl } from "./market-panels.js";
 export function homeDashboard({
   state,
@@ -230,20 +186,25 @@ export function homeDashboard({
     "20-F": "Annual report (foreign company)", "4": "Insider trade", "S-1": "Share offering", "S-3": "Share offering",
     "SC 13D": "Large stake disclosed", "SC 13G": "Large stake disclosed", "DEF 14A": "Shareholder meeting proxy",
   };
-  const FORM_HELP = {
-    "10-Q": "quarterly results", "10-K": "annual results", "8-K": "a major event such as earnings, a deal or a leadership change",
-    "4": "an executive or director bought or sold shares", "6-K": "news from a foreign company",
-  };
   const rawChanged = radar.what_changed?.length ? radar.what_changed : radar.feed || [];
   const changedItems = [...rawChanged]
     .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
-    .map((item) => item.kind === "filing" && FORM_NAMES[item.badge]
-      ? { ...item, title: `${FORM_NAMES[item.badge]} (${item.badge})`, badge: "SEC filing" }
+    .map((item) => item.kind === "filing"
+      ? { ...item, title: `${item.label || FORM_NAMES[item.badge] || "Filing"} (${item.form || item.badge})`, badge: "SEC filing" }
       : item);
-  const formsShown = [...new Set(rawChanged.filter((i) => i.kind === "filing" && FORM_HELP[i.badge]).map((i) => i.badge))];
+  const filingRow = (item) => {
+    const hd = formatHumanDate(item.date);
+    const flag = item.serious ? `<span class="badge filing-serious" title="This kind of filing can change the case for owning the stock">Important</span> ` : "";
+    return `<li class="home-filing${item.routine ? " is-routine" : ""}"><span class="home-filing-main"><span><button class="ticker-link" data-ticker="${esc(item.ticker)}">${esc(item.ticker)}</button> ` +
+      `<span class="badge badge-neutral catalyst-badge">SEC filing</span> ${flag}<strong>${esc(item.title)}</strong></span>` +
+      (item.numbers ? `<span class="filing-numbers">${esc(item.numbers)}</span>` : "") +
+      (item.routine ? `<span class="help">Paperwork: usually nothing to act on.</span>` : "") +
+      `</span><span class="home-filing-side">${filingButtons({ accession: item.accession, ticker: item.ticker, label: item.label, form: item.form || item.badge }, esc)}` +
+      `<small class="news-date-nowrap" title="${esc(item.date || "")}">${esc(hd)}</small></span></li>`;
+  };
   const feedHelp =
-    `<p class="help home-feed-help">Company filings with the SEC and news about stocks you own, newest first.` +
-    (formsShown.length ? " " + formsShown.map((f) => `${f}: ${FORM_HELP[f]}`).join(" · ") + "." : "") +
+    `<p class="help home-feed-help">Company filings with the SEC and news about stocks you own, newest first. ` +
+    `Each filing says what it is about; <b>Read</b> opens a clean copy here and <b>Summarize</b> asks an agent what changed for you.` +
     `</p>`;
   const catalystHeading = radar.has_visit_watermark
     ? `Filings &amp; news for your holdings <span class="help catalyst-since-note">· Since your last visit</span>`
@@ -269,7 +230,7 @@ export function homeDashboard({
     ? `<section class="card home-catalysts"><div class="radar-card-head"><h3>${catalystHeading}</h3><button type="button" class="link-btn" data-view="news">All news &amp; filters →</button></div>` +
       feedHelp +
       `${moveContextHtml}` +
-      `${changedItems.length ? `<ul class="home-radar-list">${changedItems.map((item) => { const href = safeExternalUrl(item.url); const hd = formatHumanDate(item.date); const badge = item.kind === "news" && item.extra_count > 0 ? `<button type="button" class="badge badge-neutral catalyst-badge badge-link" data-ticker="${esc(item.ticker)}" data-tab="market" title="View all ${esc(item.ticker)} news">${esc(item.badge)}</button>` : `<span class="badge badge-neutral catalyst-badge">${esc(item.badge || item.kind)}</span>`; return `<li><span><button class="ticker-link" data-ticker="${esc(item.ticker)}">${esc(item.ticker)}</button> ${badge} ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(item.title)}</a>` : esc(item.title)}</span><small class="news-date-nowrap" title="${esc(item.date || "")}">${esc(hd)}</small></li>`; }).join("")}</ul>` : `<p class="help">No new position changes, filings, or dated news captured yet.</p>`}` +
+      `${changedItems.length ? `<ul class="home-radar-list">${changedItems.map((item) => { if (item.kind === "filing" && item.accession) return filingRow(item); const href = safeExternalUrl(item.url); const hd = formatHumanDate(item.date); const badge = item.kind === "news" && item.extra_count > 0 ? `<button type="button" class="badge badge-neutral catalyst-badge badge-link" data-ticker="${esc(item.ticker)}" data-tab="market" title="View all ${esc(item.ticker)} news">${esc(item.badge)}</button>` : `<span class="badge badge-neutral catalyst-badge">${esc(item.badge || item.kind)}</span>`; return `<li><span><button class="ticker-link" data-ticker="${esc(item.ticker)}">${esc(item.ticker)}</button> ${badge} ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(item.title)}</a>` : esc(item.title)}</span><small class="news-date-nowrap" title="${esc(item.date || "")}">${esc(hd)}</small></li>`; }).join("")}</ul>` : `<p class="help">No new position changes, filings, or dated news captured yet.</p>`}` +
       `</section>`
     : "";
   const upcomingCard = radar.risk_checks

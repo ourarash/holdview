@@ -6,7 +6,7 @@ import { briefStances, bindBriefStances } from './brief-stances.js';
 import { priceBasis, unwrapTagCode, quietSources, labeledGrid } from './brief-layout.js';
 
 // Present the author's actual text and citations; do not generate a new investment view.
-export function briefReader({html, ticker, saved, evidence, figures, overview, signal, capture, briefPrice, readingKey, version, afterOverview = "", esc}) {
+export function briefReader({whoElse = '', html, ticker, saved, evidence, figures, overview, signal, capture, briefPrice, readingKey, version, afterOverview = "", esc}) {
   const root = document.createElement("div");
   root.innerHTML = unwrapTagCode(html);
   decorateEvidence(root);
@@ -54,7 +54,8 @@ export function briefReader({html, ticker, saved, evidence, figures, overview, s
     const visual = section.nodes.some((node) => node.matches('figure,img') || node.querySelector('img,figure,.generated-diagram,code.language-mermaid'));
     return `<details class="brief-section" data-brief-section="${section.index}" ${visual ? "open" : ""}><summary><span>${esc(section.title || "Research context")}</span>${points ? `<small>${points} ${points === 1 ? "note" : "notes"}</small>` : ""}</summary><div class="markdown reading-sheet">${body(section.nodes)}</div></details>`;
   }).join("");
-  const live = `<div class="brief-live" data-brief-live>${stances}${priceBasis(briefPrice, signal, esc)}</div>`;
+  // The who-else line sits outside the live slot so refreshing signals does not clear it.
+  const live = `<div class="brief-live" data-brief-live>${stances}${priceBasis(briefPrice, signal, esc)}</div>${whoElse}`;
   return `<article class="brief-reader"${readingKey?` data-reading-key="${esc(readingKey)}" data-reading-version="${esc(version)}"`:''}>` + (compact ? compact + live : `<header class="brief-reading-header"><p class="brief-eyebrow">${esc(ticker)} · SAVED RESEARCH</p><h2>Investment brief</h2><p class="help">${saved ? `Saved ${esc(new Date(saved).toLocaleDateString([], {year:"numeric", month:"short", day:"numeric"}))} · ` : ""}Full brief: about ${Math.max(1, Math.ceil(words / 220))} min read</p></header>` +
     live +
     (glance || (lead ? `<section class="brief-takeaway" aria-label="Brief takeaway"><h3>Takeaway</h3><div class="markdown reading-sheet">${lead}</div></section>` : ""))) +

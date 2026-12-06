@@ -424,7 +424,9 @@ def unsave_news_citation(store, article_id: str) -> dict:
 
 def _sec_filing_items(store, weights: dict[str, float]) -> list[dict]:
     """Convert filings/events.csv rows into uniform feed cards marked topic='filing'."""
+    from .filing_facts import enrich
     out: list[dict] = []
+    facts_cache: dict = {}
     for row in store.rows("filings/events.csv"):
         sym = str(row.get("ticker") or "").strip().upper()
         acc = str(row.get("accession") or "").strip()
@@ -439,7 +441,8 @@ def _sec_filing_items(store, weights: dict[str, float]) -> list[dict]:
         first_seen_iso = first_seen if "T" in first_seen else f"{first_seen[:10]}T00:00:00+00:00"
         pub_iso = f"{fdate}T21:00:00+00:00"
         aid = compute_article_id("sec", native_id=acc)
-        title = f"{sym} filed Form {form} with the SEC"
+        facts = enrich(store, row, facts_cache) if scope == "holding" else {"label": "", "numbers": "", "routine": False, "serious": False}
+        title = f"{sym} · {facts['label']} (Form {form})" if facts["label"] else f"{sym} filed Form {form} with the SEC"
         out.append(
             {
                 "article_id": aid,
@@ -449,7 +452,12 @@ def _sec_filing_items(store, weights: dict[str, float]) -> list[dict]:
                 "relevance": "direct",
                 "tickers": [{"ticker": sym, "scope": scope, "weight_total": weight, "relevance": "direct"}],
                 "title": title,
-                "summary": f"Official SEC {form} filing (accession {acc}).",
+                "summary": facts["numbers"] or f"Official SEC {form} filing (accession {acc}).",
+                "accession": acc,
+                "form": form,
+                "filing_label": facts["label"],
+                "filing_routine": facts["routine"],
+                "filing_serious": facts["serious"],
                 "published": fdate,
                 "published_at": pub_iso,
                 "fetched_at": first_seen_iso,

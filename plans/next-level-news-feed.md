@@ -1,6 +1,6 @@
 # Proposal: Next-Level News Feed Architecture & UX
 
-**Status:** Proposed (builds on Phase 1–4 baseline in [automated-market-news-and-fundamentals.md](automated-market-news-and-fundamentals.md))
+**Status:** Implemented (Releases 1–4 built on Phase 1–4 baseline in [automated-market-news-and-fundamentals.md](automated-market-news-and-fundamentals.md))
 
 **Scope:** Backend news ingestion & coverage guarantees, exact cross-ticker dedupe, snapshot-paginated query APIs, `News` page & holding `Market` tab UX, lightweight research citations, wire-story clustering, and on-demand sanitized Reader extraction.
 

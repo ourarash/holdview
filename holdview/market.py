@@ -287,10 +287,17 @@ def refresh_filings(store, ticker, *, max_age_seconds=0):
     with store.lock:
         old = {r["accession"]: r for r in store.rows("filings/events.csv")}
         events_changed = False
+        # 8-K item codes ("2.02,9.01") say what a filing is about; reportDate is the period or event it covers.
+        item_codes = recent.get("items") if len(recent.get("items") or []) == len(recent["accessionNumber"]) else None
+        report_dates = recent.get("reportDate") if len(recent.get("reportDate") or []) == len(recent["accessionNumber"]) else None
         for i, accession in enumerate(recent["accessionNumber"]):
             form = recent["form"][i]
             if form not in {"10-Q", "10-K", "8-K", "20-F", "6-K"}:
                 continue
+            about = {"items": str(item_codes[i] or "") if item_codes else "", "report_date": str(report_dates[i] or "") if report_dates else ""}
+            if accession in old and any(about[k] and not old[accession].get(k) for k in about):
+                events_changed = True
+                old[accession] = {**old[accession], **{k: v for k, v in about.items() if v}}
             if accession not in old:
                 events_changed = True
                 old[accession] = {
@@ -300,9 +307,11 @@ def refresh_filings(store, ticker, *, max_age_seconds=0):
                     "accession": accession,
                     "first_seen": now(),
                     "url": f"https://www.sec.gov/Archives/edgar/data/{int(company['cik'])}/{accession.replace('-', '')}/{recent['primaryDocument'][i]}",
+                    **about,
                 }
         if events_changed:
-            store.put_rows("filings/events.csv", sorted(old.values(), key=lambda r: r["date"]), ["ticker", "date", "form", "accession", "url", "first_seen"])
+            store.put_rows("filings/events.csv", [{**{"items": "", "report_date": ""}, **r} for r in sorted(old.values(), key=lambda r: r["date"])],
+                           ["ticker", "date", "form", "accession", "url", "first_seen", "items", "report_date"])
         mapping = store.rows("sic-sectors.csv")
         if not mapping:
             mapping = [{"sic_from": str(lo), "sic_through": str(hi), "sector": sector} for lo, hi, sector in SIC_SECTORS]

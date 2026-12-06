@@ -35,7 +35,7 @@ def _what_changed(store, p, owned, *, today, pos_cap):
     events = []
     seen_keys = set()
 
-    def push(ticker, kind, date_str, title, badge, url='', priority=0, is_new=False):
+    def push(ticker, kind, date_str, title, badge, url='', priority=0, is_new=False, extra=None):
         key = (ticker, kind)
         if key in seen_keys:
             return
@@ -45,6 +45,7 @@ def _what_changed(store, p, owned, *, today, pos_cap):
             'ticker': ticker, 'kind': kind, 'date': date_str,
             'title': title, 'badge': badge, 'url': url, '_score': score,
             **({'is_new': True} if is_new else {}),
+            **(extra or {}),
         })
 
     for change in (p.get('changes') or [])[:4]:
@@ -52,12 +53,20 @@ def _what_changed(store, p, owned, *, today, pos_cap):
         if sym in owned:
             push(sym, 'position', today_iso, change.get('detail', 'Position changed'), 'Position', priority=95)
 
-    for filing in store.rows('filings/events.csv'):
+    from .filing_facts import enrich
+    facts_cache = {}
+    recent_filings = [f for f in store.rows('filings/events.csv')
+                      if f.get('ticker') in owned and str(f.get('filed') or f.get('date') or '')[:10] >= filing_cutoff]
+    for filing in sorted(recent_filings, key=lambda f: str(f.get('date') or ''), reverse=True):
         sym = filing.get('ticker')
         fdate = str(filing.get('filed') or filing.get('date') or '')[:10]
-        if sym in owned and fdate >= filing_cutoff:
-            form = filing.get('form', 'SEC')
-            push(sym, 'filing', fdate, f"{form} filed", form, url=str(filing.get('url') or ''), priority=90)
+        form = filing.get('form', 'SEC')
+        facts = enrich(store, filing, facts_cache)
+        # Paperwork-only filings (vote results, bylaws, exhibits) rank below news; serious ones above everything.
+        priority = 97 if facts['serious'] else 70 if facts['routine'] else 90
+        push(sym, 'filing', fdate, facts['label'], form, url=str(filing.get('url') or ''), priority=priority,
+             extra={'accession': filing.get('accession', ''), 'label': facts['label'], 'numbers': facts['numbers'],
+                    'routine': facts['routine'], 'serious': facts['serious'], 'form': form})
 
     for sym in sorted(owned):
         rec = load_news_record(store, sym)

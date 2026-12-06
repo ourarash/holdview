@@ -8,7 +8,9 @@ import { setupPanelLayout } from "./panel-layout.js";
 import { setupWorkspaceChrome } from "./workspace-chrome.js";
 import { miniSignal, setupSignalUI } from "./signal-ui.js";
 import { setupFollowingUI } from "./following-ui.js";
-import { insiderTradesCard } from "./home-dashboard.js";
+import { insiderTradesCard, applyInsiderFilter } from "./insider-trades.js";
+import { openFilingReader, summarizeFiling } from "./filing-reader.js";
+import { fillWhoElse } from "./who-else.js";
 import { followingHome } from "./following-view.js";
 import { setupClaimsUI } from "./claims-ui.js";
 import { setupActionUI } from "./action-ui.js";
@@ -262,6 +264,7 @@ async function loadDeferredSections(seq, deferred) {
           if (state._refreshSeq !== seq || !state.data) return;
           state.data.following = res.following || { items: [], new: 0 };
           state.data.deferred = (state.data.deferred || []).filter((k) => k !== "following");
+          fillWhoElse(state, esc);
           if (state.view === "home") {
             const slot = document.querySelector(".following-home");
             if (slot) slot.outerHTML = followingHome(state, esc);
@@ -392,6 +395,9 @@ function renderView() {
 document.addEventListener("change", (event) => {
   const name = event.target.name;
   if(name==="researchArea")return navigate("research","",event.target.value);
+  const insiderKeys = { insiderTicker: "ticker", insiderDays: "days", insiderBig: "big", insiderUnplanned: "unplanned" };
+  if (insiderKeys[name])
+    return applyInsiderFilter(state, esc, insiderKeys[name], event.target.type === "checkbox" ? event.target.checked : event.target.value);
   if (name === "research-pdf") {
     state.selectedReports = [...document.querySelectorAll("input[name=research-pdf]:checked")].map(
       (x) => x.value,
@@ -1225,6 +1231,19 @@ document.addEventListener("click", async (e) => {
       } finally {
         t.disabled = false;
       }
+    } else if (a === "filing-read") {
+      await openFilingReader(t, { api, modal, esc });
+    } else if (a === "filing-summarize") {
+      await summarizeFiling(t, {
+        api,
+        agentUI,
+        toast,
+        attachFiling: (f) => {
+          if (!state.attachments.some((x) => x.path === f.path)) state.attachments.push(f);
+          document.querySelector("#appShell")?.classList.remove("dock-closed");
+          renderContexts();
+        },
+      });
     } else if (a === "ask-news-item") {
       const targetTicker = symbol || state.ticker;
       const title = t.dataset.title || "this article";
@@ -1362,6 +1381,7 @@ document.addEventListener("click", async (e) => {
       }
     } else if (a === "events") eventsDialog();
     else if (a === "home-tab") navigate("home", "", t.dataset.mode);
+    else if (a === "insider-filter") applyInsiderFilter(state, esc, t.dataset.key, t.dataset.value);
     else if (a === "scorecard" || a === "journal-mode") {
       navigate("journal", "", t.dataset.mode || "scorecard");
     } else if (a === "what-if") whatIfDialog();

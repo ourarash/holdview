@@ -727,6 +727,14 @@ def make_server(app, port=0, *, remote_only=False):
                         raise ValueError("This needs an article id")
                     force = q.get("force", ["0"])[0] in {"1", "true"}
                     return self.send(out(read_article_content(app.store, aid, force=force)))
+                if path.path == "/api/filing/reader":
+                    import os
+                    from .filing_facts import find_filing, read_filing
+                    row = find_filing(app.store, q.get("accession", [""])[0])
+                    if not row:
+                        raise ValueError("This filing is not in your saved SEC filings")
+                    agent = app.store.settings().get("sec_user_agent", "") or os.environ.get("SEC_USER_AGENT", "")
+                    return self.send(read_filing(app.store, row, user_agent=agent))
                 if path.path == "/api/fundamentals":
                     from .market import price_cache_base
                     from .fundamentals import load_fundamentals_record

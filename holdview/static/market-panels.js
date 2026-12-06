@@ -1,4 +1,5 @@
 /** Shared render helpers for Home Macro context, Brief summary line, Market tab panels, and skeletons. */
+import { filingButtons } from "./filing-reader.js";
 
 export function renderSkeletonCard({ title = "", rows = 4 } = {}) {
   const widths = ["med", "", "short", ""];
@@ -329,6 +330,7 @@ export function renderNewsCardRow(item, { esc, contextTicker = "", isMacro = fal
           )
           .join("");
   const askSym = contextTicker || item.ticker || "";
+  const isFiling = item.topic === "filing" && Boolean(item.accession);
   const saved = Boolean(item.is_saved);
   const readCls = item.is_unread === false ? " is-read" : "";
   return (
@@ -346,9 +348,11 @@ export function renderNewsCardRow(item, { esc, contextTicker = "", isMacro = fal
     `${renderNewsClusterSources(item, esc)}` +
     `</div>` +
     `<div class="news-feed-actions news-row-ask">` +
-    `${aid && href ? `<button type="button" class="pill-btn news-reader-btn" data-news-reader="${esc(aid)}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}">Reader</button>` : ""}` +
+    (isFiling
+      ? filingButtons({ accession: item.accession, ticker: item.ticker, label: item.filing_label, form: item.form }, esc)
+      : `${aid && href ? `<button type="button" class="pill-btn news-reader-btn" data-news-reader="${esc(aid)}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}">Reader</button>` : ""}` +
     `${aid ? `<button type="button" class="pill-btn news-save-btn${saved ? " is-saved" : ""}" data-news-save="${esc(aid)}" data-saved="${saved ? "1" : "0"}" data-title="${esc(item.title)}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}" data-symbol="${esc(askSym)}">${saved ? "Saved ✓" : "Save"}</button>` : ""}` +
-    `<button type="button" class="pill-btn" aria-label="${esc(ariaAsk)}" data-action="${isMacro ? "ask-macro-item" : "ask-news-item"}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button>` +
+    `<button type="button" class="pill-btn" aria-label="${esc(ariaAsk)}" data-action="${isMacro ? "ask-macro-item" : "ask-news-item"}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button>`) +
     `</div>` +
     `</li>`
   );
