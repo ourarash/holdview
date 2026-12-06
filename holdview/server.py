@@ -707,6 +707,15 @@ def make_server(app, port=0, *, remote_only=False):
                         metadata = {key: saved[key] for key in ('kind', 'ticker', 'created', 'evidence', 'job_id', 'source_figures', 'options', 'option_notes', 'depth', 'agents') if key in saved}
                         from .brief_overview import for_record
                         metadata['brief_overview'] = for_record(saved, brief_body)
+                        # The price the brief was written against, so the reader can label it beside today's quote.
+                        snap = str(saved.get('snapshot') or '')
+                        if snap and all(c.isalnum() or c in '-_' for c in snap):
+                            try:
+                                row = next((r for r in app.store.rows(f'snapshots/{snap}-positions.csv') if r.get('ticker') == saved.get('ticker') and r.get('price')), None)
+                            except (OSError, ValueError):
+                                row = None
+                            if row:
+                                metadata['brief_price'] = {'price': row['price'], 'as_of': row.get('as_of', '')}
                     return self.send({"path": relative, "content": text, "hash": digest(text), 'metadata': metadata, **file_capabilities(relative)})
                 if path.path in {'/api/research/original', '/api/research/original/page', '/api/research/original/part'}:
                     from .web_sources import saved_web_sources

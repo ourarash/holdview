@@ -1,3 +1,4 @@
+import { holdingViewsLine, latestCaptureFigures } from "./brief-stances.js";
 import { miniSignal } from "./signal-ui.js";
 import { rememberQuote, tickerPrice } from './ticker-quotes.js';
 import { actionPill, actionContext } from "./action-ui.js";
@@ -79,7 +80,7 @@ export function workspaceViews({
                 )
                 .join("") || '<span class="muted">First review · this session</span>'
             }` +
-            `</div></div></div><span class="triage-right num">` +
+            `</div>${holdingViewsLine({ signal: state.data.signals?.[q.ticker], capture: latestCaptureFigures(state.data.web_sources, q.ticker), esc })}</div></div><span class="triage-right num">` +
             `${holding?.value != null ? `${money(holding.value, 0)} · ` : ""}` +
             `${q.price != null ? `${money(q.price, 2)}/sh` : "Price unavailable"}` +
             ` →</span></button>`;

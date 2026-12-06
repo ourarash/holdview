@@ -197,3 +197,6 @@ button.risk-pill{cursor:pointer}
   .news-filters-drawer.is-open{display:block}
 }
 @media(max-width:800px){.portfolio-briefing-card .briefing-grid,.home-radar-grid,.news-filters-bar,.opening-skeleton-grid{grid-template-columns:1fr}}
+.triage-views{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:5px;font-size:11.5px;color:var(--text-muted)}
+.triage-views b{font-weight:600}
+.triage-views [data-stance="1"]{color:#6fbf8e}.triage-views [data-stance="-1"]{color:#e07a6f}

@@ -3,7 +3,8 @@ import { freshnessNotice } from "./file-freshness.js";
 import { briefChangeCard } from "./brief-change-ui.js";
 import { reviewView } from "./review-ui.js";
 import { evidencePanel } from "./evidence-ui.js";
-import { briefReader, bindBriefReader } from "./brief-reader.js";
+import { briefReader, bindBriefReader, refreshBriefLive } from "./brief-reader.js";
+import { latestCaptureFigures } from "./brief-stances.js";
 import { optionCards, bindOptionCards } from "./option-cards.js";
 import { renderBriefMarketSummary, renderMarketSkeleton, renderSkeletonCard, renderTickerMarketPanel } from "./market-panels.js";
 export function setupTickerView({
@@ -154,6 +155,9 @@ export function setupTickerView({
             evidence: data.metadata?.evidence,
             figures: data.metadata?.source_figures,
             overview: data.metadata?.brief_overview,
+            signal: state.data.signals?.[state.ticker],
+            capture: latestCaptureFigures(state.data.web_sources, state.ticker),
+            briefPrice: data.metadata?.brief_price,
             readingKey: state.data.workspace + "::" + f.path,
             version: data.hash,
             afterOverview: optionCards({ options, ticker: state.ticker, esc, money }),
@@ -162,6 +166,18 @@ export function setupTickerView({
           `${unifiedExtras}` +
           `</div>`;
         bindBriefReader(target);
+        if (!state.data.signals?.[state.ticker] && document.body.dataset.signalsLoading === "1") {
+          // Signals arrive after the page; fill in the price-signal row then, without redrawing the brief.
+          const ticker = state.ticker, html = markdown(cleanMarkdown);
+          const watch = new MutationObserver(() => {
+            if (document.body.dataset.signalsLoading === "1") return;
+            watch.disconnect();
+            const signal = state.data.signals?.[ticker];
+            if (signal && target.isConnected && state.ticker === ticker && state.tab === "brief")
+              refreshBriefLive(target, { html, saved: f.sort_date, signal, capture: latestCaptureFigures(state.data.web_sources, ticker), briefPrice: data.metadata?.brief_price, esc });
+          });
+          watch.observe(document.body, { attributes: true, attributeFilter: ["data-signals-loading"] });
+        }
         if (options.length) {
           bindOptionCards(target, {
             options,
