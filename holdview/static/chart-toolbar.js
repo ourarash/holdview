@@ -26,6 +26,8 @@ export function chartToolbar({source,interval,range,settings,catalog,esc}) {
   <div class="chart-ranges" aria-label="Chart range">${chartRanges(interval).map(v=>`<button class="filter-pill ${v===range?'active':''}" data-chart-range="${v}" aria-pressed="${v===range}">${v}</button>`).join('')}</div>
   ${studiesMenu({settings,catalog,esc})}
   <button class="chart-tool-button" id="chartSignals" aria-pressed="false">▲▼ Signals: off</button><button class="chart-tool-button" id="spyComparison" aria-pressed="false">+ SPY %</button>
+  <button type="button" class="chart-tool-button" id="pinChartAgents" data-action="pin-chart" aria-pressed="${settings.chartPinned ? 'true' : 'false'}">${settings.chartPinned ? 'Pinned to agents' : 'Pin to agents'}</button>
+  <button type="button" class="chart-tool-button" id="discussChart" data-action="discuss-chart">Discuss this chart →</button>
   <details class="chart-settings"><summary aria-label="Chart options">Options</summary><div class="chart-settings-panel">
   ${field('Source','priceSource','Price source',[['yahoo','Yahoo Finance'],['local','Imported CSV'],['tiingo','Tiingo'],['fmp','FMP']])}
   <button class="chart-tool-button" data-action="fetch-prices" aria-label="Refresh prices">Refresh prices</button><button class="chart-tool-button" data-action="import">Import CSV</button>

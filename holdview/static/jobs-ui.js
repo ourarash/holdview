@@ -15,12 +15,12 @@ export function setupJobsUI({
   function jobActivity() {
     const byId = new Map(state.data.jobs.map((job) => [job.id, job]));
     for (const run of state.data.research_runs || []) if (!byId.has(run.id)) byId.set(run.id, run);
-    for (const review of state.data.reviews.filter((record) => ["review", "claim_extract", "claim_evaluate"].includes(record.kind))) {
+    for (const review of state.data.reviews.filter((record) => ["review", "portfolio_briefing", "claim_extract", "claim_evaluate"].includes(record.kind))) {
       const id = review.path.match(/-(\d{8}T\d{12}Z-[a-f0-9]+)\.md$/)?.[1];
       if (id && !byId.has(id)) byId.set(id, { ...review, id, status: "completed" });
     }
     const jobs = [...byId.values()]
-      .filter((j) => ["review", "overview", "brief", "digest", "claim_extract", "claim_evaluate"].includes(j.kind))
+      .filter((j) => ["review", "overview", "portfolio_briefing", "brief", "digest", "claim_extract", "claim_evaluate"].includes(j.kind))
       .sort((a, b) => b.created.localeCompare(a.created))
       .slice(0, 4);
     if (!jobs.length) return "";
@@ -33,7 +33,7 @@ export function setupJobsUI({
               `<div class="triage-row"><div><strong>` +
               "".concat(esc(j.ticker || "Portfolio")) +
               ` · ` +
-              "".concat(esc(({claim_extract:"Read public call",claim_evaluate:"Evaluate claim"})[j.kind] || j.kind)) +
+              "".concat(esc(({portfolio_briefing:"Portfolio briefing",claim_extract:"Read public call",claim_evaluate:"Evaluate claim"})[j.kind] || j.kind)) +
               `</strong><small>` +
               "".concat(esc(j.status)) +
               ` · ` +
@@ -84,13 +84,13 @@ export function setupJobsUI({
     const perspectives = ["brief", "review"].includes(job.kind);
     $("#mainContent").innerHTML =
       `<div class="card"><div class="job-strip"><h2>` +
-      `${esc(({brief:"Investment brief",review:"Holding review"})[job.kind] || job.kind)}` +
+      `${esc(({brief:"Investment brief",review:"Holding review",portfolio_briefing:"Portfolio briefing"})[job.kind] || job.kind)}` +
       ` · ` +
       `${esc(job.ticker || job.agent)}` +
       `</h2><div class="button-row">` +
       `${button("Home", "home")}` +
       `${button("Stop", "stop-job", `data-id="${job.id}"`)}` +
-      `</div></div><div id="jobStatus" class="job-status progress-pulse">Starting…</div><p` +
+      `</div></div><div id="jobStatus" class="job-status progress-pulse shimmer-text">Starting…</div><p` +
       ` id="jobTiming" class="help"></p><div id="jobCompletion" ${perspectives ? "" : "hidden"}><progress aria-label="Completed agent responses" max="4" value="0"></progress><p class="help" id="jobSummary"></p></div><p` +
       ` id="reviewStages" class="job-stage-announcement" aria-live="polite"></p><div id="jobReviewers"` +
       ` class="job-reviewers"></div><details class="metadata job-activity-log" ${perspectives ? "hidden" : ""}><summary>Technical` +
@@ -116,7 +116,8 @@ export function setupJobsUI({
           $("#jobSummary").textContent = `${done} of ${roles.length} ${roles.includes('figures') ? 'research steps' : 'responses'} finished.` + (j.source_figures?.status === 'working' ? ` ${j.source_figures.message}` : active && roles.includes('bull') && roleStatus(j, j.kind === 'review' ? 'synthesis' : 'answer') === 'Waiting' ? " The final writer waits for all three perspectives." : '');
           $("#reviewStages").textContent = roles.map((role) => `${roleName(role, j)}: ${roleStatus(j, role)}`).join(" · ");
         }
-        target.classList.toggle("progress-pulse", ["running", "queued"].includes(j.status));
+        target.classList.toggle("progress-pulse", active);
+        target.classList.toggle("shimmer-text", active);
         $("#jobProgress").textContent = j.progress.join("\n");
         if (!perspectives)
           $("#jobDraft").innerHTML = markdown(
@@ -150,7 +151,7 @@ export function setupJobsUI({
       }
     }); } catch (error) {
       if (state.job === job.id && state.jobViewSeq === viewSeq && $("#jobStatus")) {
-        $("#jobStatus").classList.remove("progress-pulse");
+        $("#jobStatus").classList.remove("progress-pulse", "shimmer-text");
         $("#jobStatus").textContent = `Progress updates disconnected. The agent may still be running. ${error.message}`;
         $("#jobStatus").insertAdjacentHTML("afterend", button("Reconnect to progress", "show-job", `data-id="${esc(job.id)}"`));
       }

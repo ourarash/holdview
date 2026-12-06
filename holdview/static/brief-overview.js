@@ -55,7 +55,7 @@ export function briefOverview(root, overview, {ticker, saved, esc}) {
   }
   const date=saved ? new Date(saved).toLocaleDateString([],{year:'numeric',month:'short',day:'numeric'}) : 'Date not recorded';
   return `<section class="brief-overview" aria-label="Brief at a glance"><div class="brief-overview-top"><p class="brief-eyebrow">${esc(ticker)} · AT A GLANCE</p><button type="button" class="brief-overview-basis" data-brief-basis>Based on what? ↗</button></div>` +
-    `<div class="brief-overview-intro"><div><h2>${esc(overview.title)}</h2><p>${esc(overview.summary)}</p></div><p class="brief-overview-view"><span>Brief’s view</span>${esc(overview.view)}</p></div>` +
+    `<div class="brief-overview-intro"><div><h2>${esc(overview.title)}</h2><p>${esc(overview.summary)}</p></div><p class="brief-overview-view"><span>The bottom line</span>${esc(overview.view)}</p></div>` +
     `<div class="brief-overview-visuals"><section class="brief-overview-reasoning" aria-label="How the evidence connects"><h3>How the evidence connects</h3><div class="brief-overview-map"><div class="brief-overview-inputs">` +
     `<div class="brief-overview-node"><span class="brief-overview-label positive">Encouraging</span><p>${esc(overview.support.text)}${reference(support,'Show supporting evidence','1')}</p></div>` +
     `<div class="brief-overview-node"><span class="brief-overview-label negative">Main concern</span><p>${esc(overview.concern.text)}${reference(concern,'Show the main concern in the brief','2')}</p></div></div>` +

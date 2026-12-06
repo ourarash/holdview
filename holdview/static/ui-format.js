@@ -28,6 +28,7 @@ export function indicatorDetails(module,esc) {
   return '<section class="ui-explanation"><h3>'+esc(module.name || "Indicator")+'</h3><p>'+esc(indicatorReason(module))+'</p>'+factsTable(values,esc)+
     '<details><summary>How it is calculated</summary><p>'+esc(module.formula || "")+'</p><p>'+esc(module.score_formula || "")+'</p>'+
     '<p class="help">Needs '+esc(module.minimum_history ?? "the configured number of")+' completed price periods.</p>'+factsTable(module.parameters || {},esc)+
-    '<details><summary>Exact values for inspection</summary><dl class="ui-facts">'+Object.entries(values).map(([k,v])=>'<dt>'+esc(fieldLabel(k))+'</dt><dd>'+esc(v??"Not available")+'</dd>').join("")+'</dl></details></details></section>';
+    '<details><summary>Exact values for inspection</summary><dl class="ui-facts">'+Object.entries(values).map(([k,v])=>'<dt>'+esc(fieldLabel(k))+'</dt><dd>'+esc(v??"Not available")+'</dd>').join("")+'</dl></details></details>'+
+    '<p style="margin-top:10px"><button type="button" class="pill-btn" data-action="ask-indicator" data-indicator="'+esc(module.name || "indicator")+'">Ask about indicator →</button></p></section>';
 }
 export function readingLabel(score, thresholds={}) { return score==null?"Not enough history":Number(score)<=Number(thresholds.weak ?? -.5)?"Weak":Number(score)>=Number(thresholds.strong ?? .5)?"Strong":"Mixed"; }

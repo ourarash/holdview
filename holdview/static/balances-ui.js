@@ -118,7 +118,19 @@ export function balanceViews({ state, esc, money, percent, button }) {
   function snapshot(footer = "", {compact=false} = {}) {
     const p = state.data.portfolio,
       s = scope(),
-      largest = s.largest_stock;
+      largest = s.largest_stock,
+      radar = state.data.home_radar;
+    const riskBar = compact && radar?.risk_checks?.length
+      ? `<div class="home-risk-strip" aria-label="Plan and risk checks">${radar.risk_checks
+          .map((c) => {
+            const cls = `risk-pill risk-${esc(c.status || "neutral")}`;
+            const inner = `<span>${esc(c.label)}</span><strong>${esc(c.detail)}</strong>`;
+            return c.ticker
+              ? `<button class="${cls}" data-ticker="${esc(c.ticker)}">${inner}</button>`
+              : `<span class="${cls}">${inner}</span>`;
+          })
+          .join("")}</div>`
+      : "";
     return (
       `<div class="card snapshot-card"><div class="card-header"><div><h2>Portfolio snapshot</h2><p` +
       ` class="card-subtitle">` +
@@ -131,10 +143,10 @@ export function balanceViews({ state, esc, money, percent, button }) {
       `${s.accounts.length === 1 ? "" : "s"}` +
       `</p></div><div class="button-row">` +
       `${selector()}` +
-      `${compact ? '<button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
+      `${compact ? '<button class="pill-btn" data-action="ask-portfolio">Ask Analyst about Portfolio →</button><button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
       `</div></div><div class="hero-value">` +
       `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}` +
-      `</div>${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +
+      `</div>${riskBar}${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +
       `${compact ? homeOverview({scope:s,esc,money,percent,colors}) : allocation(s)+categories(s)}` +
       `<div class="stat-grid" ${compact?'hidden':''}><div><div class="stat-label">Largest single stock</div><div` +
       ` class="stat-val">` +
@@ -246,6 +258,18 @@ export function balanceViews({ state, esc, money, percent, button }) {
   }
   function matches(h) {
     const f = state.portfolioFilter || "all";
+    if (f === "flagged") {
+      return (state.data.portfolio.queue || []).some(
+        (q) => q.ticker === h.ticker && q.needs_attention && q.status !== "decided",
+      );
+    }
+    if (f === "tail") {
+      return !["cash", "money_market"].includes(h.asset_type) && h.weight_total != null && Number(h.weight_total) < 1.5;
+    }
+    if (f === "tax_loss") {
+      const lots = h.lots || state.data.portfolio.holdings.find((x) => x.ticker === h.ticker)?.lots || [];
+      return lots.some((l) => l.reconciled && l.term === "long" && l.gain != null && Number(l.gain) < 0);
+    }
     return f === "stock"
       ? h.asset_type === "stock"
       : f === "other"

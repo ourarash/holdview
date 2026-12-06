@@ -195,6 +195,9 @@ export function workspaceViews({
       "".concat(
         [
           ["all", "All"],
+          ["flagged", "Flagged"],
+          ["tail", "Long-tail (<1.5%)"],
+          ["tax_loss", "Tax-loss lots"],
           ["stock", "Single stocks"],
           ["other", "ETFs & Cash"],
           ["etf", "ETFs"],
@@ -303,12 +306,12 @@ export function workspaceViews({
       `${esc(journal?.invalidation || "Add thesis invalidation criteria when you log a decision.")}` +
       `</span></div>` : ""}<nav class="ws-subtabs" aria-label="Holding views">` +
       `${[
-        ["review", "Review"],
         ["brief", "Brief"],
         ["chart", "Chart & indicators"],
         ["lots", "Lots & tax"],
         ["journal", "Journal"],
         ["files", "Files"],
+        ["review", "Past reviews"],
       ]
         .map(([k, v]) => `<button class="${state.tab === k ? "active" : ""}" data-tab="${k}">${v}</button>`)
         .join("")}` +

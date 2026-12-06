@@ -137,7 +137,7 @@ def test_home_leads_with_account_diagrams_and_ticker_requests_are_secondary(brow
     expect(page.get_by_role('region',name='Largest holdings',exact=True)).to_be_visible()
     assert 'Before you decide' not in page.locator('#mainContent').inner_text()
     page.get_by_role('button',name='NVDA',exact=True).first.click()
-    expect(page.locator('.review-view > .card-header')).to_be_visible()
+    expect(page.locator('#tickerContent > .card').first).to_be_visible()
     expect(page.locator('.review-document-coverage')).not_to_have_attribute('open','')
     page.get_by_role('button',name='Chart & indicators',exact=True).click()
     expect(page.locator('#chartMount canvas').first).to_be_visible()

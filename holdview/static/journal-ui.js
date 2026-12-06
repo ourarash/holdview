@@ -37,7 +37,7 @@ export function setupJournalUI({
     if (state.journalMode === "scorecard")
       return (
         nav +
-        '<div class="card"><h2>Decision scorecard</h2><div id="scorecardPanel" role="status">Loading outcomes…</div></div>'
+        '<div class="card"><h2>Decision scorecard</h2><div id="scorecardPanel" role="status"><span class="shimmer-text">Loading outcomes…</span></div></div>'
       );
 
     const f = state.journalFilter || {},
@@ -141,7 +141,10 @@ export function setupJournalUI({
                   ? " · Lots " + j.proposal.lots.map((l) => esc(l.lot_id) + ": " + esc(l.shares)).join(", ")
                   : "",
               ) +
-              `</div>`
+              `</div>` +
+              (!j.void && !j.events?.length
+                ? `<div class="order-checklist"><span><strong>Broker checklist:</strong> <code>${esc(String(j.proposal.action || "").toUpperCase())} ${esc(j.proposal.shares)} ${esc(j.proposal.ticker)} · ${esc(j.proposal.broker)} / ${esc(j.proposal.account)}</code> <small class="muted">(Place at broker, then record fill)</small></span><button type="button" class="pill-btn" data-copy-order="${esc(`${String(j.proposal.action || "").toUpperCase()} ${j.proposal.shares} ${j.proposal.ticker} in ${j.proposal.broker} / ${j.proposal.account}`)}">Copy order details</button></div>`
+                : "")
           : "",
       ) +
       `${j.events
@@ -182,6 +185,8 @@ export function setupJournalUI({
         tickers: options,
         recheck: suggestions.recheck || dateInput(state.data.portfolio.settings.max_review_days),
         proposal,
+        defaultAction: suggestions.action || "",
+        defaultReason: suggestions.reason || "",
         esc,
         money,
       }),
@@ -205,9 +210,8 @@ export function setupJournalUI({
       const symbol = form.elements.ticker.value.trim().toUpperCase();
       const version = ++baselineVersion;
       const preview = form.querySelector("#decisionBaselines");
-      preview.textContent = symbol
-        ? "Checking available prices…"
-        : "Choose a ticker to record available prices.";
+      if (symbol) preview.innerHTML = '<span class="shimmer-text">Checking available prices…</span>';
+      else preview.textContent = "Choose a ticker to record available prices.";
       if (!symbol) return;
       try {
         const result = await api("/api/quotes?ticker=" + symbol);

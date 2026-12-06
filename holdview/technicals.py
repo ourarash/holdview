@@ -34,6 +34,65 @@ def indicators(rows, settings=None):
              for key, value in row.items()} for row in computed]
 
 
+def _plain_num(value):
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, dict):
+        return {k: _plain_num(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain_num(v) for v in value]
+    if isinstance(value, (int, float)):
+        return round(float(value), 4)
+    try:
+        from decimal import Decimal
+        if isinstance(value, Decimal):
+            return round(float(value), 4)
+    except Exception:
+        pass
+    return value
+
+
+def _indicator_snapshot(store, spec, ticker):
+    try:
+        from .signals import reading
+        sig = reading(
+            store,
+            ticker,
+            interval=spec.get("interval") or None,
+            source=spec.get("source") or None,
+            include_rows=True,
+            log=False,
+        )
+    except Exception:
+        return {}
+    modules = {}
+    for name, mod in (sig.get("modules") or {}).items():
+        vals = {k: _plain_num(v) for k, v in (mod.get("values") or {}).items() if v is not None}
+        modules[name] = {
+            "name": mod.get("name", name),
+            "group": mod.get("group", ""),
+            "available": bool(mod.get("available")),
+            "score": _plain_num(mod.get("score")),
+            "values": vals,
+        }
+    distances_rows = sig.get("distances") or []
+    latest_distances = _plain_num(distances_rows[-1]) if distances_rows else {}
+    return {
+        "trend_dial": {
+            "score": _plain_num(sig.get("score")),
+            "label": sig.get("label"),
+            "stretch_label": sig.get("stretch_label"),
+            "inputs": [
+                {"name": inp.get("name"), "key": inp.get("key"), "score": _plain_num(inp.get("score")), "directional": bool(inp.get("directional"))}
+                for inp in (sig.get("inputs") or [])
+            ],
+        },
+        "active_indicators": modules,
+        "cost_lines": _plain_num(sig.get("cost_lines") or {}),
+        "distances": {k: v for k, v in latest_distances.items() if v is not None},
+    }
+
+
 def chart_context(store, spec):
     from .market import prices_for_chart
     from .quotes import latest_quote
@@ -59,9 +118,15 @@ def chart_context(store, spec):
         if comparison:
             alternative = next((row for row in other["rows"] if key(row) == baseline_time), None)
             performance["comparison_return_pct"] = (float(matching[-1]["close"])/float(alternative["close"])-1)*100 if alternative and matching else None
-    return {"ticker": ticker, "interval": data["interval"], "source": data["source"], "quote": latest_quote(store, ticker), "comparison": comparison,
-            "performance": performance,
-            "adjustments": data["chart_note"], "periods": settings, "display": spec.get("display", {}),
-            "visible_from": start, "visible_to": end, "visible_count": len(visible), "bars": visible[-500:],
-            "coverage_note": "Last 500 visible candles supplied" if len(visible) > 500 else "All visible candles supplied",
-            "latest_technicals": computed[-1] if computed else None}
+    enriched = _indicator_snapshot(store, spec, ticker)
+    focus_indicator = (spec.get("display") or {}).get("focus_indicator") or spec.get("focus_indicator")
+    result = {"ticker": ticker, "interval": data["interval"], "source": data["source"], "quote": latest_quote(store, ticker), "comparison": comparison,
+              "performance": performance,
+              "adjustments": data["chart_note"], "periods": settings, "display": spec.get("display", {}),
+              "visible_from": start, "visible_to": end, "visible_count": len(visible), "bars": visible[-500:],
+              "coverage_note": "Last 500 visible candles supplied" if len(visible) > 500 else "All visible candles supplied",
+              "latest_technicals": computed[-1] if computed else None,
+              **enriched}
+    if focus_indicator:
+        result["focus_indicator"] = str(focus_indicator)
+    return result

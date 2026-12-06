@@ -82,7 +82,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     const final = item.phase === "final_answer";
     const response = '<header class="chat-message-header"><strong>' + esc(names[thread.agent] || thread.agent) +
       (reply && active === "group" ? ' · ' + esc(["answer","synthesis"].includes(thread.role) ? "Summary" : roleName(thread.role,job)) : "") +
-      '</strong><span class="message-state">' + esc(final ? reply ? "Reply" : "Final response" : item.status === "streaming" ? "Writing…" : "Agent message") + '</span></header>' + body(item.text);
+      '</strong><span class="message-state' + (item.status === "streaming" ? " shimmer-text" : "") + '">' + esc(final ? reply ? "Reply" : "Final response" : item.status === "streaming" ? "Writing…" : "Agent message") + '</span></header>' + body(item.text);
     return !reply && active === "group" && final && job.brief_overview?.summary
       ? '<details class="chat-message-card research-author-response"><summary>Read the complete author response</summary>' + response + '</details>'
       : '<article class="chat-message-card">' + response + '</article>';
@@ -91,9 +91,11 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     const reviewers = jobRoles(job).filter(r => ["bull","bear","risk"].includes(r));
     const cards = reviewers.map(role => {
       const identity = reviewerIdentity(job, role);
+      const st = roleStatus(job, role);
+      const shimmer = ["Working", "Connecting"].includes(st) ? ' class="shimmer-text"' : "";
       return '<button type="button" class="research-review-card" data-run-role="' + role + '"><strong>' +
         esc(roleName(role, job)) + '</strong><span>' + esc(names[identity.agent] || identity.agent) +
-        '</span><small>' + esc(roleStatus(job, role)) + ' ↗</small></button>';
+        '</span><small' + shimmer + '>' + esc(st) + ' ↗</small></button>';
     }).join("");
     const overview = job.brief_overview;
     return '<section class="research-group-intro"><h3>Final summary' +
@@ -133,8 +135,18 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     const choices = available(), thread = chosen();
     header.querySelector('[data-run-action="details"]').disabled = !thread;
     const identity = pane.querySelector(".research-thread-identity");
-    const options = choices.map(t => '<option value="' + esc(t.id) + '">' + esc(roleName(t.role, job)) +
-      (choices.filter(c => c.role === t.role).length > 1 ? " · call " + (choices.filter(c => c.role === t.role).indexOf(t) + 1) : "") + '</option>').join("");
+    const optionLabel = t => {
+      const peers = choices.filter(c => c.role === t.role);
+      if (t.role === "answer" && job.kind === "brief" && active === "group" && peers.length === 1) return "Final brief & chat";
+      if (t.role === "figures") {
+        const idx = peers.indexOf(t);
+        if (idx === 0) return "PDF excerpts · 1. Pick charts";
+        if (idx === 1) return "PDF excerpts · 2. Verify crops";
+        return "PDF excerpts · check " + (idx + 1);
+      }
+      return roleName(t.role, job) + (peers.length > 1 ? " · call " + (peers.indexOf(t) + 1) : "");
+    };
+    const options = choices.map(t => '<option value="' + esc(t.id) + '">' + esc(optionLabel(t)) + '</option>').join("");
     const selectorSignature = active + ":" + options;
     if (identity.dataset.options !== selectorSignature) {
       identity.innerHTML = choices.length > 1 ? '<select aria-label="Run conversation">' + options + '</select>' : '<strong></strong>';
@@ -151,6 +163,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
       identity.title = "No reviewer assigned to this agent";
     }
     $("#agentStatus").textContent = running(job) ? "Research running" : "Saved research";
+    $("#agentStatus").classList.toggle("shimmer-text", running(job));
     document.querySelectorAll("[role=tab][data-agent]").forEach(tab => {
       const tabThreads = threads().filter(t => tab.dataset.agent === "group" ? authorRole(t.role) : !authorRole(t.role) && t.agent === tab.dataset.agent);
       const replying = (tab.dataset.agent === "group" ? [cache.get("group")] : tabThreads.map(t => cache.get(t.id)))
@@ -169,20 +182,26 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
       const displayed = batched ? (coverage.status === "completed" && finalMemo ? [finalMemo] : items.filter(i => ["error","warning"].includes(i.kind))) : items;
       const messages = displayed.map(item => message(item, thread)).join("");
       if (thread.role === "figures") {
-        html += '<p class="research-notice">' + esc(job.source_figures?.message || "Preparing source excerpts.") + '</p>' +
+        const figWorking = job.source_figures?.status === "working";
+        html += '<p class="research-notice' + (figWorking ? " shimmer-text" : "") + '">' + esc(job.source_figures?.message || "Preparing source excerpts.") + '</p>' +
           '<details class="research-tool"><summary>Selection and crop checks</summary><ul>' + (job.source_figures?.notes || []).map(note => '<li>' + esc(note) + '</li>').join("") +
           '</ul></details><details class="research-tool"><summary>Provider messages and tools</summary>' + messages + '</details>';
       } else html += messages;
       if (batched && coverage.status !== "completed") {
         const failed = ["Failed","Stopped","Not completed","Needs attention"].includes(status(thread.role,thread));
-        html += '<p class="help research-waiting">' + esc(failed ?
+        html += '<p class="help research-waiting' + (failed ? "" : " shimmer-text") + '">' + esc(failed ?
           "Review incomplete · " + (coverage.completed || 0) + "/" + coverage.total + " batches verified" : coverage.status === "synthesizing" ?
           "All input batches verified. Preparing the review…" :
           "Reading complete source text · " + (coverage.completed || 0) + "/" + coverage.total + " batches verified") + '</p>';
       } else if (!displayed.some(item => item.kind === "message")) {
         const stage = status(thread.role, thread);
-        html += '<p class="help research-waiting">' + esc(stage === "Waiting" ? "Waiting for this conversation to start." :
-          ["Working","Connecting"].includes(stage) ? (names[thread.agent] || "The agent") + " is working…" : "No agent messages were recorded.") + '</p>';
+        const working = ["Working", "Connecting"].includes(stage) || (stage === "Waiting" && running(job));
+        const waitText = stage === "Waiting"
+          ? (running(job) && ["answer", "synthesis"].includes(thread.role) && threads().some(t => ["bull", "bear", "risk"].includes(t.role) && ["Working", "Connecting", "Waiting"].includes(status(t.role, t)))
+            ? "Waiting for Bull, Bear, and Risk passes to finish…"
+            : "Waiting for this conversation to start.")
+          : ["Working", "Connecting"].includes(stage) ? (names[thread.agent] || "The agent") + " is working…" : "No agent messages were recorded.";
+        html += '<p class="help research-waiting' + (working ? " shimmer-text" : "") + '">' + esc(waitText) + '</p>';
       }
       for (const reply of conversation?.replies || []) {
         const targetNames = (reply.targets || []).map(role => participants().find(p => p.role === role)).filter(Boolean).map(participantLabel);
@@ -190,7 +209,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
           esc(active === "group" ? "To " + targetNames.join(", ") : "") + '</span></header><div class="message-text">' + esc(reply.question) + '</div></article>';
         for (const turn of reply.turns || []) {
           html += (turn.items || []).map(item => message(item, turn, true)).join("");
-          if (["waiting","running"].includes(turn.status)) html += '<p class="research-notice">' + esc(participantLabel(turn)) + ' · ' + (turn.status === "waiting" ? "Waiting…" : "Replying…") + '</p>';
+          if (["waiting","running"].includes(turn.status)) html += '<p class="research-notice shimmer-text">' + esc(participantLabel(turn)) + ' · ' + (turn.status === "waiting" ? "Waiting…" : "Replying…") + '</p>';
           if (turn.error && !(turn.items || []).some(i => i.kind === "error" && i.text === turn.error)) html += '<p class="research-notice is-error">' + esc(participantLabel(turn) + ": " + turn.error) + '</p>';
         }
         if (reply.error && !(reply.turns || []).some(t => t.error)) html += '<p class="research-notice is-error">' + esc(reply.error) + '</p>';
@@ -238,12 +257,16 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
         const update = await api("/api/job?id=" + encodeURIComponent(job.id));
         if (!job || token !== generation) return;
         const wasRunning = running(job);
+        if (wasRunning && !running(update)) {
+          await refresh(false);
+          if (!job || token !== generation) return;
+        }
         job = update; error = "";
         const version = JSON.stringify(threads().filter(t => authorRole(t.role)).map(t => [t.id,t.last_event_at]));
         if (groupVersion && version !== groupVersion && active !== "group") unread = true;
         groupVersion = version;
+        if (wasRunning && !running(job)) onComplete?.(job);
         render();
-        if (wasRunning && !running(job)) {await refresh(false); onComplete?.(job);}
       }
     } catch (err) {
       if (job && token === generation) {error = err.message; render();}
@@ -296,12 +319,16 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     inputBox.placeholder = active === "group" ? "Message the group · @agent, @Summary, or @all" : "Reply to " + (names[thread?.agent] || "this reviewer") + "…";
     form.querySelector('[type="submit"]').disabled = !available || busy || !inputBox.value.trim();
     form.querySelector('[data-run-action="stop-reply"]').hidden = !busy || submitting.has(key);
-    form.querySelector(".research-reply-status").textContent = busy ? "Replying…" : "";
+    const replyStatus = form.querySelector(".research-reply-status");
+    replyStatus.textContent = busy ? "Replying…" : "";
+    replyStatus.classList.toggle("shimmer-text", busy);
     form.querySelector(".research-reply-toolbar").hidden = active !== "group" && !busy;
-    form.querySelector(".research-reply-controls small").textContent = available
+    const composerHint = form.querySelector(".research-reply-controls small");
+    composerHint.textContent = available
       ? active === "group" ? "@ to tag · Enter to send" : "Saved evidence + conversation"
       : job.agent_calls?.[thread?.role]?.status === "incomplete" ? "Incomplete review · retry from Details."
       : thread?.role === "figures" ? "Select the final brief to chat." : "Chat opens when this agent finishes.";
+    composerHint.classList.toggle("shimmer-text", !available && running(job) && thread?.role !== "figures");
   }
   async function watchReplies(parentId,key,token) {
     const watchKey = parentId + ":" + key;
@@ -377,7 +404,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     finally {submitting.delete(draft);if(job?.id === owner)renderComposer();}
   };
   async function history() {
-    modal("Research runs", '<p class="help">Loading saved runs…</p>');
+    modal("Research runs", '<p class="help shimmer-text">Loading saved runs…</p>');
     try {
       const {runs} = await api("/api/job/runs");
       $("#modalBody").innerHTML = '<div class="agent-history-list">' + (runs.map(r =>
@@ -442,7 +469,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
   }
   async function input() {
     const thread = chosen(); if (!thread) return;
-    modal("Exact agent input", '<p class="help">Loading saved input…</p>');
+    modal("Exact agent input", '<p class="help shimmer-text">Loading saved input…</p>');
     try {
       const text = thread.prompt_path ? (await api("/api/file?path=" + encodeURIComponent(thread.prompt_path))).content : job.agent_calls?.[thread.role]?.task;
       const meta = cache.get(chatKey(thread));

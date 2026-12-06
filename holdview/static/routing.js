@@ -38,7 +38,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
         navigate(
           "ticker",
           route.ticker,
-          ["review", "brief", "chart", "lots", "journal", "files"].includes(route.tab) ? route.tab : "review",
+          ["review", "brief", "chart", "lots", "journal", "files"].includes(route.tab) ? route.tab : "brief",
           route.review || "",
         );
       else

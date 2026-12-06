@@ -5,7 +5,7 @@ export function claimProgress(root, { api, agent = "codex", model = "", kind = "
   let latest, stopping = false;
   root.hidden = false;
   root.innerHTML = `<section class="claim-running" aria-label="Claim research progress">
-    <div class="claim-running-heading"><strong role="status" aria-live="polite">Preparing the evidence…</strong><span data-elapsed>0:00 elapsed</span></div>
+    <div class="claim-running-heading"><strong class="shimmer-text" role="status" aria-live="polite">Preparing the evidence…</strong><span data-elapsed>0:00 elapsed</span></div>
     <progress aria-label="Research in progress"></progress>
     <p data-agent></p><p class="help" data-activity>Collecting the saved claim and available evidence.</p>
     <button type="button" class="pill-btn" data-stop disabled>Stop</button>
@@ -42,6 +42,7 @@ export function claimProgress(root, { api, agent = "codex", model = "", kind = "
   };
   function finish(state, message = "") {
     clearInterval(timer);
+    status.classList.remove("shimmer-text");
     stop.disabled = true;
     stop.hidden = true;
     root.querySelector("progress").hidden = true;

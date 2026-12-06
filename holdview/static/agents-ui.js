@@ -65,7 +65,7 @@ export function setupAgentUI(host) {
       `${groupMessage ? "group-turn-head" : ""}` +
       `"><span class="chat-message-name">` +
       `${esc(name)}` +
-      `</span><span class="message-state">` +
+      `</span><span class="message-state${["queued", "running", "responding", "waiting", "streaming"].includes(message.status) ? " shimmer-text" : ""}">` +
       `${esc(message.status || "")}` +
       `</span>${user ? Object.entries(message.context_paths || {}).map(([role,path])=>`<button class="text-button message-context" data-turn-context="${esc(path)}">Context${role === "answer" ? "" : " · "+esc(role)}</button>`).join("") : ""}</header>` +
       `${body}` +
@@ -128,8 +128,10 @@ export function setupAgentUI(host) {
     $("#sendChat").disabled = conversation.busy;
     $("#chatLog").setAttribute("aria-busy", String(conversation.busy));
     $("#agentStatus").textContent = conversation.busy ? "Working" : "Ready";
+    $("#agentStatus").classList.toggle("shimmer-text", conversation.busy);
     $("#discussTurnStatus").hidden = !conversation.busy;
     $("#discussTurnState").textContent = conversation.progress || "Reading the supplied evidence";
+    $("#discussTurnState").classList.toggle("shimmer-text", conversation.busy);
     updateModelChip();
     updateContextLabel();
     restoreScroll($("#chatLog"),scroll,$("#chatNewActivity"));
@@ -253,7 +255,7 @@ export function setupAgentUI(host) {
     const prefix = isGroup ? "groupModel" + target : "discussModel";
     if (isGroup) element.innerHTML = modelPanelHtml(prefix);
     else {
-      $("#discussModelList").innerHTML = '<p class="help">Loading models from ' + names[agent] + "…</p>";
+      $("#discussModelList").innerHTML = '<p class="help shimmer-text">Loading models from ' + names[agent] + "…</p>";
     }
     let note = "";
     try {
@@ -383,11 +385,13 @@ export function setupAgentUI(host) {
       .map((p) => p.name + " · " + names[p.agent])
       .join(" / ");
     $("#agentStatus").textContent = group.busy ? "Working" : "Ready";
+    $("#agentStatus").classList.toggle("shimmer-text", group.busy);
     $("#groupStop").hidden = !group.busy;
     $("#groupSendBtn").disabled = group.busy;
     $("#groupConnectionStatus").textContent = group.busy
       ? group.progress || "Participants are reading the same evidence"
       : "One turn per invited participant, then a recap.";
+    $("#groupConnectionStatus").classList.toggle("shimmer-text", group.busy);
     const source = group.source
       ? `<details class="group-turn-card chat-message-card is-context"><summary>From ` +
         `${esc(group.source.agent)}` +
@@ -463,7 +467,12 @@ export function setupAgentUI(host) {
         discussion_origin: conversation.origin,
         discussion_previous:conversation.origin?conversation.lastPath:undefined,
         prompt_card:conversation.promptCard || "",
-        chart: state.view === "ticker" && state.tab === "chart" ? state.chartContext : null,
+        chart:
+          state.chartContext &&
+          ((state.view === "ticker" && state.tab === "chart") ||
+            (state.chartPinned && state.chartContext.ticker === (conversation.ticker || state.ticker)))
+            ? state.chartContext
+            : null,
         question,
         attachments: state.attachments.map((a) => ({ ...a })),
         history,
@@ -568,7 +577,12 @@ export function setupAgentUI(host) {
         title: session.title,
         web: true,
         ticker: state.view === "ticker" ? state.ticker : "",
-        chart: state.view === "ticker" && state.tab === "chart" ? state.chartContext : null,
+        chart:
+          state.chartContext &&
+          ((state.view === "ticker" && state.tab === "chart") ||
+            (state.chartPinned && state.chartContext.ticker === state.ticker))
+            ? state.chartContext
+            : null,
         question,
         participants: session.participants.map((p) => ({ ...p })),
         recipients,
@@ -673,7 +687,7 @@ export function setupAgentUI(host) {
     if (researchThreads?.isOpen) return researchThreads.history();
     const kind = active === "group" ? "group" : "chat",
       agent = active;
-    modal("Conversation history", '<p class="help">Loading saved conversations…</p>');
+    modal("Conversation history", '<p class="help shimmer-text">Loading saved conversations…</p>');
     try {
       const result = await api("/api/conversations?kind=" + kind);
       const rows = result.conversations.filter((r) => kind === "group" || r.agent === agent);
@@ -769,7 +783,7 @@ export function setupAgentUI(host) {
   }
   function promptContext() {
     const c=current();
-    return inspectContext({discussion_origin:c.origin,discussion_previous:c.origin?c.lastPath:undefined,ticker:c.ticker || (state.view==="ticker"?state.ticker:""),agent:active,model:c.model,chart:state.view==="ticker" && state.tab==="chart"?state.chartContext:undefined,attachments:state.attachments});
+    return inspectContext({discussion_origin:c.origin,discussion_previous:c.origin?c.lastPath:undefined,ticker:c.ticker || (state.view==="ticker"?state.ticker:""),agent:active,model:c.model,chart:state.chartContext && ((state.view==="ticker" && state.tab==="chart") || (state.chartPinned && state.chartContext.ticker===(c.ticker || state.ticker)))?state.chartContext:undefined,attachments:state.attachments});
   }
   document.addEventListener('selectionchange',()=>{
     if(!getSelection()?.isCollapsed)return;

@@ -4,6 +4,7 @@ import { briefChangeCard } from "./brief-change-ui.js";
 import { reviewView } from "./review-ui.js";
 import { evidencePanel } from "./evidence-ui.js";
 import { briefReader, bindBriefReader } from "./brief-reader.js";
+import { optionCards, bindOptionCards } from "./option-cards.js";
 export function setupTickerView({
   state,
   $,
@@ -17,10 +18,51 @@ export function setupTickerView({
   focusLabel,
   renderChart,
   loadPublicClaims,
+  onApplyOption,
+  onDiscussOptions,
+  onJobDone,
 }) {
+  function watchActiveJob(activeJob) {
+    clearTimeout(state._tickerJobTimer);
+    if (!activeJob) return;
+    const { id, kind, ticker } = activeJob;
+    state._tickerJobTimer = setTimeout(async () => {
+      if (state.view !== "ticker" || state.ticker !== ticker || state.tab !== kind) return;
+      try {
+        const latest = await api("/api/job?id=" + encodeURIComponent(id));
+        if (state.view !== "ticker" || state.ticker !== ticker || state.tab !== kind) return;
+        const idx = (state.data.jobs || []).findIndex((j) => j.id === id);
+        const wasActive = idx >= 0 && ["queued", "running"].includes(state.data.jobs[idx].status);
+        if (idx >= 0) state.data.jobs[idx] = latest;
+        if (!["queued", "running"].includes(latest.status)) {
+          if (wasActive) await onJobDone?.(latest);
+          return;
+        }
+      } catch {}
+      watchActiveJob(activeJob);
+    }, 1500);
+  }
+  function runningBanner(job, label, summary) {
+    if (!job) return "";
+    const isPanel = job.depth === "panel";
+    const modeNote = isPanel
+      ? `Multi-agent pass (${["bull", "bear", "risk"].map((r) => job.agent_calls?.[r]?.agent || "").filter(Boolean).join(", ") || "panel"})`
+      : `Single agent (${job.agent || "agent"})`;
+    return (
+      `<div class="callout running-research-banner" role="status" aria-live="polite">` +
+      `<div class="running-research-copy"><strong class="progress-pulse"><span class="shimmer-text">${esc(label)}</span></strong>` +
+      `<p class="help">${esc(summary || `${modeNote} · Live progress is streaming in the agent panel. This view updates automatically when finished.`)}</p></div>` +
+      `<div class="button-row">${button("View progress", "show-job", `data-id="${esc(job.id)}"`)}${button("Stop run", "stop-job", `data-id="${esc(job.id)}"`)}</div>` +
+      `</div>`
+    );
+  }
   async function loadTickerTab() {
     const target = $("#tickerContent");
     if (!target) return;
+    const activeJob = (state.data.jobs || []).find(
+      (j) => j.kind === state.tab && j.ticker === state.ticker && ["queued", "running"].includes(j.status),
+    );
+    watchActiveJob(activeJob);
     if (state.tab === "review") {
       const review = state.data.reviews.find(
         (r) =>
@@ -29,12 +71,14 @@ export function setupTickerView({
           (!state.reviewPath || r.path === state.reviewPath),
       );
       target.innerHTML =
+        runningBanner(activeJob, `Running ${state.ticker} review…`) +
         freshnessNotice(
           state.data.files.find((f) => f.path === review?.path),
           { esc, button },
         ) +
         reviewView({
           review,
+          activeJob,
           sources: state.data.web_sources,
           evidence: evidencePanel({ data: state.data, esc, button, money, ticker: state.ticker }),
           decisionSaved: state.lastDecisionTicker === state.ticker,
@@ -42,44 +86,94 @@ export function setupTickerView({
           markdown,
           esc,
           button,
+          money,
         });
+      if (review?.options?.length) {
+        bindOptionCards(target, {
+          options: review.options,
+          esc,
+          onApplyOption: (opt) => onApplyOption?.(state.ticker, opt, review.path),
+          onDiscussOptions: (opts) => onDiscussOptions?.(state.ticker, opts, { path: review.path, evidence: review.evidence, jobId: review.job_id }),
+        });
+      }
       const past = state.data.journal.filter((j) => j.ticker === state.ticker);
       if (past.length)
         target.innerHTML += `<div class="card"><h2>Past decisions and what happened</h2>${past.map(journalCard).join("")}</div>`;
     } else if (state.tab === "brief") {
       const f = state.data.files.find((f) => f.path === `briefs/${state.ticker}.md`);
+      const latestReview = state.data.reviews.find((r) => r.kind === "review" && r.ticker === state.ticker);
+      const docCoverage = evidencePanel({ data: state.data, esc, button, money, ticker: state.ticker });
+      const pastDecisions = state.data.journal.filter((j) => j.ticker === state.ticker);
+      const unifiedExtras =
+        (latestReview
+          ? `<div class="triage-row" style="margin-top:16px"><div><strong>Dated review snapshot</strong><small>${esc(latestReview.created?.slice(0, 10) || "")} · Multi-agent review saved separately</small></div><button type="button" class="pill-btn" data-tab="review">Open past review →</button></div>`
+          : "") +
+        (docCoverage
+          ? `<details class="review-document-coverage"><summary>Missing evidence &amp; source coverage for ${esc(state.ticker)}</summary>${docCoverage}</details>`
+          : "") +
+        (pastDecisions.length
+          ? `<details class="card" style="margin-top:14px"><summary>Past decisions &amp; what happened (${pastDecisions.length})</summary>${pastDecisions.map(journalCard).join("")}</details>`
+          : "");
       if (f) {
         const data = await api("/api/file?path=" + encodeURIComponent(f.path));
         const pending = state.data.brief_changes?.find((c) => c.path === f.path);
         const change = pending ? await api("/api/brief/change?id=" + encodeURIComponent(pending.id)) : null;
         if (!target.isConnected || state.view !== 'ticker' || state.tab !== "brief" || f.path !== `briefs/${state.ticker}.md`) return;
+        const options = data.metadata?.options || [];
+        const cleanMarkdown = String(data.content || "").replace(/```holdview-signal-claims[\s\S]*?(?:```|$)/g, "").trim();
         target.innerHTML =
           `<div class="card">` +
+          `${runningBanner(activeJob, `Updating ${state.ticker} brief…`)}` +
           `${freshnessNotice(f, { esc, button })}` +
           `${briefChangeCard(change, { esc, button })}` +
           `<div class="button-row">` +
           `${button(focusLabel(), "focus")}` +
           `${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}` +
           `${button("Continue in chat →","chat-artifact",`data-path="${esc(f.path)}"`)}` +
-          `${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}` +
+          `${activeJob ? `<button type="button" class="pill-btn" disabled><span class="shimmer-text">Updating brief…</span></button>` : button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}` +
           (data.metadata?.job_id ? button("View agent threads", "show-job", `data-id="${esc(data.metadata.job_id)}"`) : "") +
           `</div>` +
-          briefReader({html:markdown(data.content), ticker:state.ticker, saved:f.sort_date, evidence:data.metadata?.evidence, figures:data.metadata?.source_figures, overview:data.metadata?.brief_overview, readingKey:state.data.workspace+'::'+f.path, version:data.hash, esc}) +
+          briefReader({
+            html: markdown(cleanMarkdown),
+            ticker: state.ticker,
+            saved: f.sort_date,
+            evidence: data.metadata?.evidence,
+            figures: data.metadata?.source_figures,
+            overview: data.metadata?.brief_overview,
+            readingKey: state.data.workspace + "::" + f.path,
+            version: data.hash,
+            afterOverview: optionCards({ options, ticker: state.ticker, esc, money }),
+            esc,
+          }) +
+          `${unifiedExtras}` +
           `</div>`;
         bindBriefReader(target);
+        if (options.length) {
+          bindOptionCards(target, {
+            options,
+            esc,
+            onApplyOption: (opt) => onApplyOption?.(state.ticker, opt, f.path),
+            onDiscussOptions: (opts) => onDiscussOptions?.(state.ticker, opts, { path: f.path, evidence: data.metadata?.evidence, jobId: data.metadata?.job_id }),
+          });
+        }
+      } else if (activeJob) {
+        target.innerHTML =
+          `<div class="card">` +
+          `${runningBanner(activeJob, `Building your ${state.ticker} brief…`)}` +
+          `<h2>Your ${esc(state.ticker)} research note</h2>` +
+          `<p>Your selected agent${activeJob.depth === "panel" ? "s are" : " is"} currently reading the frozen sources and drafting this brief in the right panel. There is no need to start another run — this tab will display the finished brief automatically.</p>` +
+          `<div class="button-row"><button type="button" class="pill-btn" disabled><span class="shimmer-text">Brief already running…</span></button>${button("View live progress", "show-job", `data-id="${esc(activeJob.id)}"`)}</div>` +
+          `${unifiedExtras}` +
+          `</div>`;
       } else
         target.innerHTML =
           `<div class="card"><h2>Your ` +
           `${esc(state.ticker)}` +
-          ` research note</h2><p>A brief is a saved explanation of the business: what it does, recent` +
-          ` results, reasons you might own it, the main risks, and what would make you` +
-          ` reconsider.</p><p><strong>What happens next:</strong> choose sources and an AI agent in the` +
-          ` next window. Click <b>Start brief</b> there to have the agent research ` +
+          ` research note</h2><p>A brief is a saved explanation of the business — combining Bull, Bear, and Risk agent perspectives, an at-a-glance bottom-line summary, checkable decision options, and full source-linked notes in one place.</p><p><strong>What happens next:</strong> choose sources and an AI agent in the next window. Click <b>Start brief</b> to research ` +
           `${esc(state.ticker)}` +
-          ` and save a source-linked note in this tab. You can edit the note and update it as new` +
-          ` information arrives.</p><p class="help">A holding review uses Bull, Bear and Risk agents to` +
-          ` help with a decision today. A brief uses one agent to keep the research in one place.</p>` +
-          `${button("Choose sources & create brief", "brief", `data-symbol="${state.ticker}"`, true)}` +
+          ` and save everything here.</p>` +
+          `<div class="button-row">${button("Choose sources & create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>` +
+          `${unifiedExtras}` +
           `</div>`;
     } else if (state.tab === "files") {
       target.innerHTML = holdingFiles({ files: state.data.files, ticker: state.ticker, esc, button });

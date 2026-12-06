@@ -22,7 +22,8 @@ from .remote import LOGIN_HEADER
 from .files import create_note, rename_file, reveal_file, capabilities as file_capabilities
 from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
-from .onboarding import setup_state, save_setup, session_state, save_sec_contact
+from .onboarding import setup_state, save_setup, save_goals, session_state, save_sec_contact
+from .portfolio_briefing import home_radar
 from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults, workflow_defaults
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
 from .inbox import Inbox
@@ -31,6 +32,8 @@ from .brief_changes import changes_view, change_detail, resolve_change, delete_b
 from .file_catalog import catalog as file_catalog
 from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
 from .daily_refresh import DailyRefresh
+from .merrill_batch import MerrillBatch
+from .news import refresh_news
 
 STATIC = Path(__file__).parent / "static"
 
@@ -44,6 +47,7 @@ class App:
         self.search_cache = {}
         self.weekly = WeeklyReviews(store, self.jobs)
         self.market_refresh = DailyRefresh(store)
+        self.merrill_batch = MerrillBatch(store)
         self.inbox = Inbox(store)
         seed_playbooks(store)
 
@@ -111,6 +115,8 @@ class App:
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "research_runs": self.jobs.research_runs(), "remote": self.remote_info(is_phone=is_phone),
+                'home_radar': home_radar(self.store, raw),
+                'merrill_batch': self.merrill_batch.status(),
                 'market_refresh': self.market_refresh.status()}
 
     def post(self, route, data):
@@ -213,12 +219,28 @@ class App:
             if 'force' in data and type(data['force']) is not bool:
                 raise ValueError('Refresh force must be true or false')
             return self.market_refresh.start(force=data.get('force', False))
+        if route == '/api/collect/news':
+            return refresh_news(s, data.get('tickers'))
+        if route == '/api/collect/merrill':
+            return self.merrill_batch.start(data.get('tickers'), capture_story=data.get('capture_story', True))
+        if route == '/api/collect/merrill/stop':
+            return self.merrill_batch.stop()
+        if route == '/api/collect/merrill/browser':
+            from .merrill_research import open_research_browser
+            ticker = str(data.get('ticker') or '').strip().upper()
+            if not ticker:
+                from .news import default_tickers
+                tickers = default_tickers(s, max_count=1)
+                ticker = tickers[0] if tickers else 'NVDA'
+            return open_research_browser(s, ticker)
         if route == '/api/reviews/batch':
             return self.weekly.start(data)
         if route == '/api/reviews/batch/stop':
             return self.weekly.stop(data['id'])
         if route == '/api/setup':
             return save_setup(s, data)
+        if route == '/api/goals':
+            return save_goals(s, data)
         if route == '/api/assets/classify':
             from .classifications import refresh_asset_types
             return refresh_asset_types(s)
@@ -436,6 +458,8 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send(app.state(is_phone=remote_only))
                 if path.path == '/api/refresh/status':
                     return self.send(app.market_refresh.status())
+                if path.path == '/api/collect/merrill/status':
+                    return self.send(app.merrill_batch.status())
                 if path.path == "/api/remote":
                     info = app.remote_info(is_phone=remote_only)
                     if not info or not info.get("url"):
@@ -552,7 +576,7 @@ def make_server(app, port=0, *, remote_only=False):
                     metadata = {}
                     if relative.startswith('briefs/') and target.suffix == '.md':
                         saved, brief_body = read_record(target)
-                        metadata = {key: saved[key] for key in ('kind', 'ticker', 'created', 'evidence', 'job_id', 'source_figures') if key in saved}
+                        metadata = {key: saved[key] for key in ('kind', 'ticker', 'created', 'evidence', 'job_id', 'source_figures', 'options', 'option_notes', 'depth', 'agents') if key in saved}
                         from .brief_overview import for_record
                         metadata['brief_overview'] = for_record(saved, brief_body)
                     return self.send({"path": relative, "content": text, "hash": digest(text), 'metadata': metadata, **file_capabilities(relative)})

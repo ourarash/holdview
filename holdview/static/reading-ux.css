@@ -63,3 +63,29 @@ pre.diagram-pending{font-size:0;min-height:45px}pre.diagram-pending:before{conte
 .pdf-crop-controls { display:flex; gap:.7rem; flex-wrap:wrap; align-items:center; padding:1rem; background:var(--surface-card); border:1px solid var(--border); border-radius:8px; position:sticky; top:0; z-index:11; }
 .pdf-crop-controls span { flex:1 1 240px; }
 .pdf-region-mark { position:absolute; border:3px solid #e5a13a; background:#efbd4e22; box-shadow:0 0 0 2px white; pointer-events:none; }
+
+/* Phase 1: Checkable Option Cards & Order Checklist */
+.option-cards-section { margin:22px 0; padding:18px; border:1px solid var(--border); border-radius:14px; background:var(--surface-card); }
+.option-cards-head h3 { margin:4px 0 4px; font-size:17px; }
+.option-cards-head .help { margin:0 0 14px; }
+.option-cards-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+.option-card { display:flex; flex-direction:column; justify-content:space-between; gap:10px; padding:14px; border:1px solid var(--border); border-radius:12px; background:var(--surface-note); transition:border-color .15s; }
+.option-card.is-checked { border-color:var(--primary); box-shadow:0 0 0 1px color-mix(in srgb,var(--primary) 35%,transparent); }
+.option-card-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.option-card-check { display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:600; cursor:pointer; }
+.option-card h4 { margin:0; font-size:14px; line-height:1.4; }
+.option-card-why { margin:0; font-size:12px; line-height:1.55; color:var(--text-muted); }
+.option-proof-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.option-proof-btn { font-size:11px; padding:4px 9px; }
+.option-proof-box { padding:10px 12px; border-left:2px solid var(--primary); border-radius:0 8px 8px 0; background:var(--surface-card); font-size:12px; }
+.option-proof-box.is-source { border-left-color:#82ac9b; }
+.option-proof-box strong { display:block; margin-bottom:4px; font-size:11px; color:var(--text-muted); }
+.option-proof-box blockquote { margin:4px 0 0; font-style:italic; color:var(--text-main); }
+.option-math-line { margin:0; font-family:ui-monospace,monospace; font-size:11px; line-height:1.5; }
+.option-math-warnings { margin:6px 0 0 16px; padding:0; font-size:11px; color:var(--text-muted); }
+.option-card-actions { display:flex; gap:8px; padding-top:8px; border-top:1px solid var(--border); }
+.option-card-actions button { flex:1; }
+.option-selection-bar { margin-top:14px; padding:10px 14px; border:1px solid color-mix(in srgb,var(--primary) 55%,var(--border)); border-radius:10px; background:var(--surface-note); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; font-size:12px; }
+.option-selection-info,.option-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.order-checklist { margin-top:10px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--surface-note); font-size:12px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.order-checklist code { font-size:11px; }

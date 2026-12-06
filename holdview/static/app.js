@@ -64,7 +64,7 @@ const state = {
   data: null,
   view: "home",
   ticker: "",
-  tab: "review",
+  tab: "brief",
   agent: "codex",
   attachments: [],
   history: [],
@@ -254,7 +254,7 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
       : state.researchMode || "sources";
   else if (view === "journal")
     tab = state.journalMode = ["entries", "scorecard"].includes(tab) ? tab : state.journalMode || "entries";
-  else tab = view === "ticker" ? tab || "review" : "";
+  else tab = view === "ticker" ? tab || "brief" : "";
   if (state.view === "pdf" && view !== "pdf") state.selection = null;
   state.view = view;
   state.ticker = view === "ticker" ? ticker : "";
@@ -596,11 +596,15 @@ function attach(a) {
 }
 function renderContexts() {
   if (!state.data) return;
+  const chartActive =
+    state.chartContext &&
+    ((state.view === "ticker" && state.tab === "chart") ||
+      (state.chartPinned && state.chartContext.ticker === state.ticker));
   $("#agentContexts").innerHTML =
     (state.discussionOrigin ? `<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(state.discussionOrigin.label || "Saved research")} · inspect ⓘ</button>` :
     `<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Policy ⓘ</button><button type="button" class="ctx-chip on" data-agent-action="inspect-context">Portfolio ⓘ</button>`+
     (state.ticker?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(state.ticker)} ⓘ</button>`:"")+
-    (state.view==="ticker" && state.tab==="chart" && state.chartContext?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Chart · ${esc(state.chartContext.interval)} ⓘ</button>`:"")) +
+    (chartActive?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Chart · ${esc(state.chartContext.interval)} ⓘ</button>${state.chartPinned ? `<button type="button" class="ctx-chip" data-action="unpin-chart" title="Unpin chart">Unpin chart ×</button>` : ""}`:"")) +
     "".concat(
       state.attachments
         .map(
@@ -681,6 +685,11 @@ document.addEventListener("click", async (e) => {
   const t = e.target.closest("button,a");
   if (!t) return;
   try {
+    if (t.dataset.copyOrder) {
+      await navigator.clipboard?.writeText(t.dataset.copyOrder).catch(() => {});
+      toast("Order details copied: " + t.dataset.copyOrder);
+      return;
+    }
     if (t.dataset.reviewPath)
       return navigate("ticker", t.dataset.reviewTicker, "review", t.dataset.reviewPath);
     if (t.dataset.chartTicker) return openTickerChart(t.dataset.chartTicker);
@@ -883,8 +892,15 @@ document.addEventListener("click", async (e) => {
     else if (a === "start") startDialog();
     else if (a === "show-job") await openJob(t.dataset.id);
     else if (a === "open-review") {
+      const path = t.dataset.path;
+      if (state.view === "ticker" && state.ticker === symbol && state.tab === "review" &&
+          $("#tickerContent .review-view")?.dataset.reviewPath === path) {
+        state.reviewPath = path;
+        router.write({ view: "ticker", ticker: symbol, tab: "review", review: path });
+        return;
+      }
       await refresh(false);
-      navigate("ticker", symbol, "review", t.dataset.path);
+      navigate("ticker", symbol, "review", path);
     } else if (a === "close-modal") $("#modal").close();
     else if (a === "classify-assets") {
       t.disabled = true;
@@ -950,7 +966,113 @@ document.addEventListener("click", async (e) => {
       else toast("No open reviews. Choose any holding from Portfolio.");
     } else if (a === "ticker") navigate("ticker", symbol);
     else if (a === "home") navigate("home");
-    else if (a === "delete-brief") {
+    else if (a === "portfolio-filter") {
+      state.portfolioFilter = t.dataset.filter || "all";
+      navigate("portfolio");
+    } else if (a === "set-tax-pref") {
+      const policy = state.data.setup?.policy || {};
+      await api("/api/goals", {
+        tax_preference: t.dataset.pref,
+        cash_target: policy.cash_target ?? "",
+        position_cap: policy.position_cap_pct ?? "",
+      });
+      await refresh(false);
+      renderView();
+      toast("Rebalancing tax preference updated");
+    } else if (a === "portfolio-briefing") {
+      const agent = $("#agentSelect")?.value || state.data.agents.default || "codex";
+      const job = await api("/api/jobs", { kind: "portfolio_briefing", agent });
+      await showJob(job);
+    } else if (a === "ask-portfolio") {
+      const latest = [...(state.data.reviews || [])]
+        .filter((r) => r.kind === "portfolio_briefing")
+        .sort((a, b) => (b.created || "").localeCompare(a.created || ""))[0];
+      if (latest?.evidence) attach({ path: latest.evidence });
+      agentUI.compose(
+        "Review my overall portfolio risks, long-tail holdings (<1.5%), cash reserve, and tax-aware rebalancing order.",
+      );
+    } else if (a === "pin-chart") {
+      state.chartPinned = !state.chartPinned;
+      t.textContent = state.chartPinned ? "Pinned to agents" : "Pin to agents";
+      t.setAttribute("aria-pressed", String(state.chartPinned));
+      renderContexts();
+    } else if (a === "unpin-chart") {
+      state.chartPinned = false;
+      if (!(state.view === "ticker" && state.tab === "chart")) state.chartContext = null;
+      const pinBtn = $("#pinChartAgents");
+      if (pinBtn) {
+        pinBtn.textContent = "Pin to agents";
+        pinBtn.setAttribute("aria-pressed", "false");
+      }
+      renderContexts();
+    } else if (a === "discuss-chart") {
+      state.chartPinned = true;
+      const pinBtn = $("#pinChartAgents");
+      if (pinBtn) {
+        pinBtn.textContent = "Pinned to agents";
+        pinBtn.setAttribute("aria-pressed", "true");
+      }
+      renderContexts();
+      agentUI.compose(
+        `Analyze the pinned ${symbol || state.ticker} chart, Trend Dial, active technical indicators, and my cost basis lines against policy.`,
+      );
+    } else if (a === "ask-indicator") {
+      const targetTicker = symbol || state.ticker;
+      const ind = t.dataset.indicator || "indicator";
+      state.chartPinned = true;
+      if (state.chartContext && state.chartContext.ticker === targetTicker) {
+        state.chartContext = {
+          ...state.chartContext,
+          display: { ...(state.chartContext.display || {}), focus_indicator: ind },
+        };
+      } else {
+        state.chartContext = {
+          ticker: targetTicker,
+          interval: state.chartInterval || "1d",
+          source: state.chartSource || "",
+          periods: state.chartPeriods,
+          display: { focus_indicator: ind },
+        };
+      }
+      renderContexts();
+      agentUI.compose(
+        `Explain the ${ind} reading for ${targetTicker} on the attached chart relative to the trend dial and my holding.`,
+      );
+    } else if (a === "fast-collect-news") {
+      t.disabled = true;
+      toast("Fetching dated news headlines for top holdings…");
+      try {
+        const res = await api("/api/collect/news", {});
+        await refresh(false);
+        renderView();
+        toast(`News updated for ${res.updated} tickers (${res.items} articles)`);
+      } finally {
+        t.disabled = false;
+      }
+    } else if (a === "fast-collect-merrill") {
+      await api("/api/collect/merrill", { capture_story: true });
+      await refresh(false);
+      renderView();
+      toast("Merrill PDF + Stock Story batch started");
+      (async function pollBatch() {
+        const b = await api("/api/collect/merrill/status");
+        if (state.data) state.data.merrill_batch = b;
+        if (state.view === "research") renderView();
+        if (b.status === "running") setTimeout(pollBatch, 1500);
+        else {
+          await refresh(false);
+          if (state.view === "research") renderView();
+        }
+      })();
+    } else if (a === "fast-collect-merrill-stop") {
+      await api("/api/collect/merrill/stop", {});
+      await refresh(false);
+      renderView();
+      toast("Stopping Merrill batch after current ticker");
+    } else if (a === "merrill-browser") {
+      await api("/api/collect/merrill/browser", { ticker: symbol || "" });
+      toast("Opened Merrill Chrome window; complete login there before running batch");
+    } else if (a === "delete-brief") {
       const current = await api(`/api/files/info?path=${encodeURIComponent(`briefs/${symbol}.md`)}`);
       modal(`Delete ${symbol} brief?`,
         `<form id="deleteBriefForm"><p>Remove the current ${esc(symbol)} brief without starting a new run?</p>` +
@@ -992,7 +1114,7 @@ document.addEventListener("click", async (e) => {
       const back = state.pdfBack || {
         view: "research",
         ticker: "",
-        tab: "review",
+        tab: "brief",
       };
       navigate(back.view, back.ticker, back.tab, back.reviewPath || "");
     } else if (a === "pdf-clear-citation") {
@@ -1129,10 +1251,15 @@ const setupJobsUIInstance = setupJobsUI({
   stopChart: () => charts.stop(),
   writeRoute: (...args) => router.write(...args),
   openResearchRun: async job => {
+    if (state.data?.jobs && !state.data.jobs.some(j => j.id === job.id)) state.data.jobs.unshift(job);
     agentUI.openResearch(job);
-    // Opening the dock leaves a PDF or an existing document exactly where it is.
-    if (["pdf", "file"].includes(state.view) ||
-        (state.view === "ticker" && state.ticker === job.ticker && ["brief", "review"].includes(state.tab))) return;
+    // Opening the dock leaves a PDF or an existing document exactly where it is,
+    // while refreshing the ticker brief/review tab so the running indicator appears immediately.
+    if (state.view === "ticker" && state.ticker === job.ticker && ["brief", "review"].includes(state.tab)) {
+      renderView();
+      return;
+    }
+    if (["pdf", "file"].includes(state.view)) return;
     if (job.path) await openFile(job.path);
     else navigate("ticker", job.ticker, job.kind === "brief" ? "brief" : "review");
   },
@@ -1150,6 +1277,32 @@ const setupTickerViewInstance = setupTickerView({
   focusLabel: () => reading.focusLabel(),
   renderChart: (target) => charts.render(target),
   loadPublicClaims: (target, ticker) => claimUI.strip(target, ticker),
+  onJobDone: async job => {
+    await refresh(false);
+    if (state.view === "ticker" && state.ticker === job.ticker && state.tab === job.kind &&
+        $("#tickerContent .running-research-banner")) renderView();
+  },
+  onApplyOption: (ticker, opt, sourcePath) => {
+    const days = Number(opt.recheck_days) || state.data.portfolio.settings.max_review_days;
+    journalDialog(ticker, opt.pretrade || opt.trade || null, {
+      action: opt.action,
+      reason: opt.why,
+      invalidation: opt.invalidation,
+      recheck: dateInput(days),
+      review: sourcePath && sourcePath.startsWith("reviews/") ? sourcePath : "",
+    });
+  },
+  onDiscussOptions: async (ticker, opts, info = {}) => {
+    const summary = opts
+      .map((o) => `Option ${o.id} (${o.title}): ${o.why}${o.pretrade ? ` [Pre-trade: ${Number(o.pretrade.before_weight).toFixed(1)}% -> ${Number(o.pretrade.after_weight).toFixed(1)}%, ${o.pretrade.shares} sh @ $${Number(o.pretrade.price).toFixed(2)} in ${o.pretrade.broker} / ${o.pretrade.account}]` : ""}`)
+      .join("\n");
+    const prompt = opts.length > 1
+      ? `Compare these ${ticker} options against my portfolio and saved sources:\n${summary}`
+      : `Discuss this ${ticker} option and test edge cases or share count adjustments:\n${summary}`;
+    if (info.evidence) attach({ path: info.evidence });
+    else if (info.path) attach({ path: info.path });
+    agentUI.debate(prompt);
+  },
 });
 const tickerQuotes=setupTickerQuotes({state,api,esc,money});
 const signalUI = setupSignalUI({
@@ -1297,7 +1450,14 @@ const agentUI = setupAgentUI({
   pollJob,
   renderContexts, openFile,
   onResearchComplete: job => {
-    if (state.view === "ticker" && state.ticker === job.ticker && state.tab === "brief") renderView();
+    if (
+      state.view === "ticker" &&
+      state.ticker === job.ticker &&
+      ((job.kind === "brief" && state.tab === "brief") ||
+        (job.kind === "review" && state.tab === "review" && state.reviewPath !== job.path)) &&
+      $("#tickerContent .running-research-banner")
+    )
+      renderView();
   },
 });
 const workflows = setupWorkflowUI({

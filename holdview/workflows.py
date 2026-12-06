@@ -12,6 +12,7 @@ from .portfolio import portfolio, pretrade
 from .research import attach_context
 from .store import digest, markdown_record, now, uid, read_record
 from .onboarding import setup_state, overview_pack, verify_overview, overview_markdown
+from .portfolio_briefing import PROMPT as PORTFOLIO_BRIEFING_PROMPT, compact_portfolio_pack, unpack as unpack_portfolio_briefing, verify as verify_portfolio_briefing
 from .evidence_requests import PROMPT as EVIDENCE_PROMPT, ingest_requests, mark_used, save_requests
 from .review_updates import retained_passes
 from .decision_context import decision_contexts
@@ -74,7 +75,7 @@ class Jobs:
         agent_evidence = [{**item, **({'figures': figure_facts(item['figures'])} if item.get('figures') else {})} for item in evidence]
         digests = self.store.records("digests")[:5]
         payload = {"as_of": now(), "ticker": ticker, "policy": policy, "portfolio": p, "brief": brief,
-                   'policy_status': {k: v for k, v in setup_state(self.store).items() if k in {'ready', 'policy_known', 'policy_missing', 'caps_confirmed', 'sec_ready'}},
+                   'policy_status': {k: v for k, v in setup_state(self.store).items() if k in {'ready', 'policy_known', 'policy_missing', 'caps_confirmed', 'sec_ready', 'tax_preference'}},
                    "journal": self.store.journal(ticker or None), "digests": digests, "attachments": agent_evidence,
                    "transactions": self.store.rows("transactions.csv"),
                    'realized_history': self.store.rows('realized.csv'),
@@ -86,6 +87,10 @@ class Jobs:
         payload['public_claims'] = public_claims(self.store, ticker or None)
         if ticker:
             payload["market_quote"] = latest_quote(self.store, ticker)
+            from .news import load_news
+            news = load_news(self.store, ticker, limit=5)
+            if news:
+                payload['recent_news'] = news
             from .signal_evidence import pack as signal_pack
             payload['signals'] = signal_pack(self.store, p, ticker, chart, attachments)
         if chart:
@@ -157,7 +162,7 @@ class Jobs:
         if saved_answer is not None:
             data['_saved_answer']=saved_answer
             data['_chat_request']={key:saved_answer['record'].get(key) for key in ('question','history','title','conversation_id','model','effort')}
-        if kind not in {"overview", "chat", "review", "brief", "digest", "group", "investigation", "signal", "transcript", "event_discovery", "congress", 'claim_extract', 'claim_evaluate'}:
+        if kind not in {"overview", "portfolio_briefing", "chat", "review", "brief", "digest", "group", "investigation", "signal", "transcript", "event_discovery", "congress", 'claim_extract', 'claim_evaluate'}:
             raise ValueError("Unknown agent workflow")
         ticker = str(data.get("ticker", "")).upper().strip()
         if ticker and any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^" for c in ticker):
@@ -204,7 +209,7 @@ class Jobs:
                 unique[(source['path'],source.get('page'),source.get('selection'))]=source
             data['attachments']=list(unique.values())
         setup = setup_state(self.store)
-        if kind in {'overview', 'review'} and not setup['ready']:
+        if kind in {'overview', 'review', 'portfolio_briefing'} and not setup['ready']:
             raise ValueError('this needs first-session setup: ' + ', '.join(setup['missing']))
         if kind == "digest":
             processed = {r["hash"] for r in self.store.rows("digests/processed.csv")}
@@ -281,7 +286,11 @@ class Jobs:
             if len(context) > 350_000:
                 raise ValueError('This needs a smaller selected official transaction PDF')
         else:
-            context, provenance = overview_pack(self.store) if kind == 'overview' else self.context(ticker, data.get("attachments"), data.get("chart"),compact_reports=bool(data.get('_chat_request')),focus=data.get('question',''),full_sources=kind == 'brief',fresh_brief=fresh_brief)
+            context, provenance = (
+                overview_pack(self.store) if kind == 'overview'
+                else compact_portfolio_pack(self.store) if kind == 'portfolio_briefing'
+                else self.context(ticker, data.get("attachments"), data.get("chart"),compact_reports=bool(data.get('_chat_request')),focus=data.get('question',''),full_sources=kind == 'brief',fresh_brief=fresh_brief)
+            )
         if fresh_brief:
             provenance['fresh_brief'] = True
         ident = uid()
@@ -351,17 +360,19 @@ class Jobs:
             return annotate(result)
         # Completed reviews can be reopened after restarting the local server.
         for record in self.store.records('reviews'):
-            if record.get('kind') in {'review', 'congress', 'claim_extract', 'claim_evaluate'} and record['path'].endswith('-' + ident + '.md'):
+            if record.get('kind') in {'review', 'portfolio_briefing', 'congress', 'claim_extract', 'claim_evaluate'} and record['path'].endswith('-' + ident + '.md'):
                 return {'id': ident, 'kind': record['kind'], 'ticker': record['ticker'],
                     'congress_candidates': record.get('congress_candidates', []),
                     'claim_candidates': record.get('claim_candidates', []), 'claim_evaluations':record.get('claim_evaluations', []),
                     'claim_research': record.get('claim_research'),
+                    'portfolio_briefing': record.get('portfolio_briefing'),
                     'created': record['created'], 'status': 'completed', 'path': record['path'],
                     'agent': '', 'text': record['body'], 'drafts': {}, 'progress': [], 'error': '',
                     'models': record.get('agents', []), 'agent_calls': record.get('agent_calls', {}), 'threads': record.get('threads', []),
                     'agent_instructions': record.get('agent_instructions', ''), 'focus': record.get('focus', ''),
                     'web_research': record.get('web_research'),
                     'signal_checks': record.get('signal_checks', {}),
+                    'options': record.get('options', []), 'option_notes': record.get('option_notes', []),
                     'retained_contexts': record.get('retained_contexts', {}), 'reused_from': record.get('reused_from'),
                     'provenance': {key: record.get(key) for key in ('snapshot', 'attachments', 'evidence', 'capture_id', 'capture_hash')}}
         raise ValueError("Job is no longer active. Saved results remain in the workspace.")
@@ -611,6 +622,10 @@ class Jobs:
         if job.get('imported_sources'):
             prefix+='\nThe app already imported the PDFs explicitly named in the current user message. Their text is supplied in attachments or added_for_discussion. Use those sources; do not try to open the original local path through Preview or ask the user to attach it again. Original filenames map to saved sources:\n'+json.dumps([{'supplied_name':r['supplied_name'],'path':r['path'],'hash':r['hash']} for r in job['imported_sources']])+'\n'
         prefix += 'Configured position and sector thresholds are review flags. Only describe them as the user\'s personal limits when policy_status.caps_confirmed is true.\n'
+        tax_pref = (data.get('_fact_pack') or {}).get('policy_status', {}).get('tax_preference') or ''
+        if tax_pref:
+            from .onboarding import TAX_PREFERENCES
+            prefix += f"User tax preference for rebalancing ({tax_pref}): {TAX_PREFERENCES.get(tax_pref, tax_pref)}. Rank options accordingly.\n"
         if job['policy_unknown'] and kind not in {'claim_extract','claim_evaluate'} and not (kind=='chat' and data.get('discussion_origin')):
             prefix += 'Investment policy is unknown or incomplete. State this explicitly. Report sourced facts and conditional questions; do not judge suitability, claim a holding is off-policy, or invent horizon, cash needs, allocation or loss tolerance. Do not use the policy_fit overview tag. Review thresholds may be workspace defaults rather than personal limits; respect policy_status.caps_confirmed.\n'
         try:
@@ -627,15 +642,32 @@ class Jobs:
                 path = f'reviews/overview-{self.store.today().isoformat()}.md'
                 if self.store.path(path).exists():
                     path = f'reviews/overview-{self.store.today().isoformat()}-{ident}.md'
+            elif kind == 'portfolio_briefing':
+                question = str(data.get('question') or '').strip()
+                extra = f"\nUser focus: {question}\n" if question else "\n"
+                raw_text = self._call(job, data, prefix + PORTFOLIO_BRIEFING_PROMPT + extra)
+                body, parsed, briefing_note = unpack_portfolio_briefing(raw_text)
+                briefing = verify_portfolio_briefing(parsed, set(job['provenance'].get('tickers') or []))
+                job['portfolio_briefing'] = briefing or {
+                    'title': 'Portfolio Analyst Briefing',
+                    'summary': '',
+                    'healthy': '',
+                    'risk': '',
+                    'sequencing': '',
+                    'priorities': [],
+                    'note': briefing_note or 'Structured summary could not be parsed; see full Markdown below.',
+                }
+                path = f'reviews/portfolio-briefing-{ident}.md'
             elif kind == "review":
                 from .review_actions import PROMPT as ACTION_PROMPT, assess, agreement
+                from .option_cards import PROMPT as OPTIONS_PROMPT, unpack as unpack_options, verify as verify_options
                 prefix += ACTION_PROMPT
                 prefix += 'User focus: ' + str(data.get('question') or 'Evaluate the current holding using the supplied sources.') + '\n'
                 prefix += 'Distinguish missing sector data from missing stock/fund categories. Respect history_scope: ticker-filtered history is not the whole account tax schedule. Date every source; do not present older research as a current analyst opinion.\n'
                 depth = data.get("depth", "panel")
                 if depth == "single":
                     single_task = REVIEW_SYNTHESIS_TASK.replace("Synthesize these independent reviews for someone deciding what to do with this holding.", "Evaluate this holding in one balanced pass for someone deciding what to do with it.").replace("Independent reviews:", "Produce one balanced evaluation covering bull case, bear case, and portfolio risk cleanly without inventing consensus.")
-                    synthesis = self._call(job, data, prefix + single_task + EVIDENCE_PROMPT, "synthesis")
+                    synthesis = self._call(job, data, prefix + single_task + EVIDENCE_PROMPT + OPTIONS_PROMPT, "synthesis")
                     pass_verdicts = {}
                     agreement_label = "Single-agent review (quick mode)"
                 else:
@@ -649,11 +681,18 @@ class Jobs:
                         prefix += "This is a targeted update. Retained passes were written against their earlier saved facts, not the newly imported evidence: " + ", ".join(retained) + ". Treat them as dated prior analysis and resolve conflicts using current sources.\n"
                     passes = self._run_role_panel(job, data, prefix, ticker, prompts, retained=retained)
                     checked = '\nCode checks of declared signal figures (use the frozen facts to resolve mismatches):\n' + json.dumps(job.get('signal_checks', {}))
-                    synthesis = self._call(job, data, prefix + checked + REVIEW_SYNTHESIS_TASK + EVIDENCE_PROMPT + json.dumps(passes), "synthesis")
+                    synthesis = self._call(job, data, prefix + checked + REVIEW_SYNTHESIS_TASK + EVIDENCE_PROMPT + OPTIONS_PROMPT + json.dumps(passes), "synthesis")
                     # Retained passes are dated evidence too; count only explicit verdicts.
                     pass_verdicts = {role: assess(text, ticker, data['_fact_pack'], self.store.today())[0]
                                      for role, text in passes.items()}
                     agreement_label = agreement(pass_verdicts)
+                synthesis, raw_options, options_note = unpack_options(synthesis)
+                if job.get('drafts', {}).get('synthesis'):
+                    job['drafts']['synthesis'] = synthesis
+                options, option_notes = verify_options(self.store, raw_options, synthesis, data['_fact_pack'], job['provenance']['snapshot'], ticker)
+                job['options'] = options
+                if options_note or option_notes:
+                    job['option_notes'] = ([options_note] if options_note else []) + option_notes
                 action = job['action_assessments'].get('synthesis')
                 if action:
                     job['action_assessment'] = {**action, 'agreement': agreement_label, 'passes': pass_verdicts}
@@ -670,6 +709,7 @@ class Jobs:
                 path = f"reviews/review-{ticker}-{ident}.md"
             elif kind == "brief":
                 from .brief_overview import PROMPT as OVERVIEW_PROMPT, unpack as unpack_overview
+                from .option_cards import PROMPT as OPTIONS_PROMPT, unpack as unpack_options, verify as verify_options
                 brief_start = (f"Create a fresh Markdown investment brief for {ticker} from the supplied sources. The previous brief is deliberately excluded; build the analysis from scratch. "
                                if data.get('fresh_brief') else f"Create or update the Markdown investment brief for {ticker}. Preserve useful existing material. ")
                 brief_prompt = brief_start + f"Begin with # {ticker} and ## What's new ({self.store.today().isoformat()}). Cover business/fund structure, latest quarter, guidance, valuation assumptions, thesis, risks and invalidation criteria. Use attached broker digests and source filings; web search only when enabled. Never invent current facts to fill gaps. Return the complete brief. User focus: " + str(data.get("question", ""))
@@ -685,6 +725,7 @@ class Jobs:
                     }
                     memos = self._run_role_panel(job, data, prefix, ticker, role_prompts)
                     brief_prompt += "\nIncorporate these independent perspective memos cleanly:\n" + json.dumps(memos)
+                raw_options, options_note = [], None
                 if data.get('_saved_answer'):
                     from .brief_overview import validate
                     body=data['_saved_answer']['body']
@@ -694,10 +735,14 @@ class Jobs:
                         raise ValueError('The visual summary could not be checked against the brief. Your answer and earlier brief are preserved. Try saving again.')
                     overview=validate(overview,body)
                 else:
-                    body = self._call(job, data, prefix + brief_prompt + EVIDENCE_PROMPT + OVERVIEW_PROMPT)
-                    body, overview, overview_note = unpack_overview(body)
+                    raw_text = self._call(job, data, prefix + brief_prompt + EVIDENCE_PROMPT + OVERVIEW_PROMPT + OPTIONS_PROMPT)
+                    raw_text, raw_options, options_note = unpack_options(raw_text)
+                    body, overview, overview_note = unpack_overview(raw_text)
+                options, option_notes = verify_options(self.store, raw_options, body, data.get('_fact_pack'), job['provenance'].get('snapshot'), ticker)
                 with self.lock:
-                    job.update(brief_overview=overview, overview_note=overview_note)
+                    job.update(brief_overview=overview, overview_note=overview_note, options=options)
+                    if options_note or option_notes:
+                        job['option_notes'] = ([options_note] if options_note else []) + option_notes
                     job['drafts']['answer'] = body
                 body, suggestions, notes = ingest_requests(self.store, body, ticker=ticker, requested_by=f"briefs/{ticker}.md", allowed_tickers={ticker}, persist=False)
                 job.update(evidence_suggestions=suggestions, evidence_notes=notes)
@@ -867,10 +912,16 @@ class Jobs:
                 meta['decision_contexts'] = job.get('decision_contexts', [])
             if kind in {'review', 'brief'}:
                 meta['focus'] = str(data.get('question') or '')
+                if job.get('options'):
+                    meta['options'] = job['options']
+                if job.get('option_notes'):
+                    meta['option_notes'] = job['option_notes']
                 meta.update(agent_calls=job['agent_calls'], agent_instructions=job['agent_instructions'], web_research=job['web_research'],
                             job_id=ident, depth=job['depth'], activity_log=job.get('activity_log'), threads=job.get('threads', []))
             if kind == 'overview':
                 meta['ranked'] = job['ranked']
+            if kind == 'portfolio_briefing':
+                meta['portfolio_briefing'] = job.get('portfolio_briefing')
             if job['policy_unknown'] and not data.get('_saved_answer') and not (kind=='chat' and data.get('discussion_origin')):
                 body = '> Investment policy is unknown or incomplete; portfolio fit cannot be assessed against your preferences.\n\n' + body
             if kind in {"chat", "group"}:

@@ -879,7 +879,7 @@ export function setupWorkflowUI(host) {
         const originalLabel = submit.textContent;
         feedback.hidden = false;
         feedback.setAttribute("role", "status");
-        feedback.classList.add("progress-pulse");
+        feedback.classList.add("progress-pulse", "shimmer-text");
         feedback.textContent = "Preparing your selected sources. The agent has not started yet…";
         submit.textContent = `Preparing ${kind}…`;
         syncUploadControls();
@@ -914,7 +914,7 @@ export function setupWorkflowUI(host) {
           feedback.textContent = `${kind[0].toUpperCase() + kind.slice(1)} didn’t start. ${reason}`;
         } finally {
           workflowStarting = false;
-          feedback.classList.remove("progress-pulse");
+          feedback.classList.remove("progress-pulse", "shimmer-text");
           submit.textContent = originalLabel;
           syncUploadControls();
         }

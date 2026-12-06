@@ -3,14 +3,17 @@ import { reviewerInfo, reviewerIdentity } from "./reviewer-info.js";
 import { reviewBasis } from "./review-basis.js";
 import { decorateEvidence } from "./evidence-labels.js";
 import { reviewVisuals } from "./review-visuals.js";
+import { optionCards } from "./option-cards.js";
 
 // Present saved review text without changing the agent's conclusions or citations.
 export function reviewView({
   review,
+  activeJob = null,
   ticker,
   markdown,
   esc,
   button,
+  money = (v) => "$" + Number(v || 0).toFixed(2),
   sources = [],
   decisionSaved = false,
   evidence = "",
@@ -26,7 +29,7 @@ export function reviewView({
     }` +
     `</p></div>` +
     `${review ? button("Continue in chat →","chat-artifact",`data-path="${esc(review.path)}"`) : ""}` +
-    `${button(review ? "Run new review" : "Run review", "review", `data-symbol="${esc(ticker)}"`)}` +
+    `${activeJob ? `<button type="button" class="pill-btn" disabled><span class="shimmer-text">Review running…</span></button>` : button(review ? "Run new review" : "Run review", "review", `data-symbol="${esc(ticker)}"`)}` +
     `</header>`;
   if (!review)
     return (
@@ -192,7 +195,7 @@ export function reviewView({
     esc,
   });
   return (
-    `<section class="card review-view">` +
+    `<section class="card review-view" data-review-path="${esc(review.path)}">` +
     `${heading}` +
     `
     ` +
@@ -240,6 +243,9 @@ export function reviewView({
           `</details>`
         : ""
     }` +
+    `
+    ` +
+    `${optionCards({ options: review.options || [], ticker, esc, money })}` +
     `
     ` +
     `${decisionStrip}` +

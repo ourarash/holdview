@@ -6,8 +6,8 @@ const actions = [
   ["watch", "Watch", "Keep researching before deciding."],
 ];
 
-export function decisionForm({ ticker, tickers, recheck, proposal, esc, money }) {
-  const selected = proposal ? (proposal.action === "buy" ? "add" : "trim") : "";
+export function decisionForm({ ticker, tickers, recheck, proposal, defaultAction = "", defaultReason = "", esc, money }) {
+  const selected = defaultAction || (proposal ? (proposal.action === "buy" ? "add" : "trim") : "");
   return (
     `<form id="journalForm" class="decision-form">
     ` +
@@ -64,8 +64,8 @@ export function decisionForm({ ticker, tickers, recheck, proposal, esc, money })
     `</div><p class="help decision-action-help" id="decisionActionHelp">` +
     `${actions.find(([value]) => value === selected)?.[2] || "Choose the decision you want to record."}` +
     `</p></fieldset>
-    <label class="form-field">Why this decision?<textarea name="reason"` +
-    ` rows="3" required placeholder="The main reason, in your own words"></textarea></label>
+    <label class="form-field">Why this decision?<textarea name="reason"
+    rows="3" required placeholder="The main reason, in your own words">${esc(defaultReason)}</textarea></label>
    ` +
     ` <label class="form-field"><span>What would change your mind? <small` +
     ` class="decision-optional">Optional</small></span><textarea name="invalidation" rows="2"` +

@@ -107,8 +107,29 @@ export function researchLibrary({ state, esc, button }) {
       `</div>`
     );
   };
+  const mb = state.data.merrill_batch || {};
+  const mbRunning = mb.status === "running";
+  const mbStatus = mb.status && mb.status !== "idle"
+    ? `<p class="help" style="margin-top:8px">${
+        mbRunning
+          ? `<span class="shimmer-text">Collecting Merrill research: ${esc(mb.current_ticker || "")} (${mb.completed || 0}/${mb.total || 0})…</span>`
+          : mb.status === "login_required"
+            ? `<strong>Merrill login needed:</strong> ${esc(mb.error || "Sign in inside the separate Chrome window, then click Collect Merrill PDFs again.")}`
+            : `Last Merrill batch: ${esc(mb.status)} (${mb.completed || 0}/${mb.total || 0} tickers${mb.error ? " · " + esc(mb.error) : ""})`
+      }</p>`
+    : "";
+  const fastCollectCard =
+    `<section class="card" aria-label="Fast Collect"><div class="card-header"><div><h2>Fast Collect</h2>` +
+    `<p class="card-subtitle">Pull dated Yahoo Finance news, refresh prices &amp; SEC filings, or batch-collect Merrill PDFs &amp; Stock Story captures in Chrome.</p></div>` +
+    `<div class="button-row">` +
+    `${button("Refresh prices & SEC", "refresh-all")}` +
+    `${button("Fetch dated news", "fast-collect-news")}` +
+    `${mbRunning ? button("Stop Merrill batch", "fast-collect-merrill-stop") : button("Collect Merrill PDFs + Story", "fast-collect-merrill", "", true)}` +
+    `${button("Open Merrill browser", "merrill-browser")}` +
+    `</div></div>${mbStatus}</section>`;
   return (
     nav +
+    fastCollectCard +
     sourceLibrary({ sources: state.data.web_sources, files: state.data.files, esc }) +
     (`<section class="card"><div class="card-header"><div><h2>Research library</h2><p` +
       ` class="card-subtitle">Original reports and saved reading summaries.</p></div><div` +

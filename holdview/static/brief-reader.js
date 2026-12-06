@@ -3,7 +3,7 @@ import { briefOverview, bindBriefOverview } from './brief-overview.js';
 import { restoreBriefPosition } from './brief-position.js';
 
 // Present the author's actual text and citations; do not generate a new investment view.
-export function briefReader({html, ticker, saved, evidence, figures, overview, readingKey, version, esc}) {
+export function briefReader({html, ticker, saved, evidence, figures, overview, readingKey, version, afterOverview = "", esc}) {
   const root = document.createElement("div");
   root.innerHTML = html;
   decorateEvidence(root);
@@ -37,6 +37,7 @@ export function briefReader({html, ticker, saved, evidence, figures, overview, r
     (lead ? `<section class="brief-takeaway" aria-label="Brief takeaway"><h3>Takeaway</h3><div class="markdown reading-sheet">${lead.outerHTML}</div></section>` : "")) +
     (notes.length ? `<details class="brief-context-note"><summary>Portfolio context</summary><div class="markdown">${body(notes)}</div></details>` : "") +
     (figures && ['failed', 'skipped'].includes(figures.status) ? `<details class="brief-context-note"><summary>${esc(figures.message)}</summary><ul>${(figures.notes || []).map((note) => `<li>${esc(note)}</li>`).join('')}</ul></details>` : '') +
+    `${afterOverview}` +
     `<div class="brief-section-heading"><div><h3>Full report</h3><p class="help">${sections.filter((section)=>section.nodes.length).length} sections · About ${Math.max(1,Math.ceil(words/220))} min read</p></div><div class="brief-section-controls" role="group" aria-label="Report sections"><button type="button" class="text-button" data-brief-open>Open all</button><span aria-hidden="true">·</span><button type="button" class="text-button" data-brief-collapse>Collapse all</button></div></div><div class="brief-sections">${details || `<div class="markdown reading-sheet"><p class="help">${lead ? 'This brief contains only the takeaway above.' : 'This brief has no readable research text. Edit it to add research or a saved source figure.'}</p></div>`}</div></article>`;
 }
 

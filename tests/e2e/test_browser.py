@@ -50,6 +50,7 @@ def test_workflow_defaults_are_compact_and_scorecard_is_a_journal_tab(browser_pa
     page = browser_page
     page.get_by_role('button', name='Portfolio', exact=True).click()
     page.get_by_role('button', name='NVDA', exact=True).click()
+    page.get_by_role('button', name='Past reviews', exact=True).click()
     page.get_by_role('button', name='Run review', exact=True).click()
     expect(page.locator('#workflowForm [name=question]')).not_to_be_visible()
     expect(page.locator('#workflowForm [name=web]')).to_be_visible()
@@ -117,6 +118,7 @@ def test_saved_stock_story_is_readable_and_selected_before_the_review(browser_pa
     popup.value.close()
     page.get_by_role('button', name='Portfolio', exact=True).click()
     page.get_by_role('button', name='NVDA', exact=True).click()
+    page.get_by_role('button', name='Past reviews', exact=True).click()
     page.get_by_role('button', name='Run review', exact=True).click()
     selected = page.locator('.source-preparation input[type=checkbox]')
     expect(selected).to_have_count(1)
@@ -387,6 +389,7 @@ def test_pdf_quoted_passage_spanning_lines_reports_multiple_exact_matches(browse
 def test_review_from_fake_cli_group_chat_and_policy_edit(browser_page,app):
     page=browser_page
     page.get_by_role('button',name=re.compile('^NVDA ')).first.click()
+    page.get_by_role('button',name='Past reviews',exact=True).click()
     page.get_by_role('button',name='Run review',exact=True).click()
     page.get_by_role('button',name='Start review',exact=True).click()
     expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
@@ -881,6 +884,7 @@ def test_event_discovery_confirmation_and_per_role_model_picker(browser_page,app
     page.get_by_role('button',name='Close dialog',exact=True).click()
     page.get_by_role('button',name='Portfolio',exact=True).click()
     page.get_by_role('button',name='NVDA',exact=True).click()
+    page.get_by_role('button',name='Past reviews',exact=True).click()
     page.get_by_role('button',name='Run review',exact=True).click()
     page.get_by_text('Customize',exact=True).click()
     page.get_by_role('button',name='Choose bull model',exact=True).click()

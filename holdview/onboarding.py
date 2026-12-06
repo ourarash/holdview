@@ -11,6 +11,11 @@ POLICY_FIELDS = {
     'horizon': 'Investment horizon', 'cash_needs': 'Cash needs',
     'target_allocation': 'Target allocation', 'loss_tolerance': 'Loss tolerance',
 }
+TAX_PREFERENCES = {
+    'avoid_short_term': 'Avoid short-term capital gains; prefer long-term lots or IRA trims',
+    'ira_first': 'Trim inside IRA first (zero immediate tax)',
+    'weights_first': 'Prioritize position and sector caps fastest regardless of tax',
+}
 TAGS = {
     'concentration': 'Concentration', 'unrealized_loss': 'Unrealized loss',
     'unrealized_gain': 'Unrealized gain', 'tax_loss': 'Long-term loss lots',
@@ -36,9 +41,14 @@ def setup_state(store):
     confirmed = bool(accounts) and confirmation.get('accounts_hash') == account_key(accounts)
     # Preferences and SEC access are optional capabilities, not first-session gates.
     missing = [] if confirmed else ['confirmed imported accounts']
+    tax_pref = str(policy.get('tax_preference') or '').strip()
+    if tax_pref not in TAX_PREFERENCES:
+        tax_pref = ''
     return {'ready': confirmed, 'policy_known': not policy_missing,
             'missing': missing, 'policy_missing': policy_missing,
             'policy': {k: policy.get(k, '') for k in POLICY_FIELDS},
+            'tax_preference': tax_pref,
+            'tax_preferences': TAX_PREFERENCES,
             'caps': {k: str(store.settings()[k]) for k in ('position_cap_pct', 'stock_sector_cap_pct')},
             'caps_confirmed': bool(confirmation.get('caps_confirmed')),
             'sec_ready': sec_contact_ready(store),
@@ -66,6 +76,11 @@ def save_setup(store, data):
         if key in data:
             value = str(data[key] or '').strip()
             policy[key] = 'unknown' if value.lower() in {'', 'unknown', 'not specified', "i'm not sure yet"} else value
+    if 'tax_preference' in data:
+        tax_pref = str(data.get('tax_preference') or '').strip()
+        if tax_pref and tax_pref not in TAX_PREFERENCES:
+            raise ValueError('Choose a supported tax preference')
+        policy['tax_preference'] = tax_pref or 'unknown'
     for key in ('position_cap_pct', 'stock_sector_cap_pct'):
         try:
             value = number(data.get(key, store.settings()[key]))
@@ -99,6 +114,42 @@ def save_setup(store, data):
         store.write('settings.md', markdown_record(settings, settings_body))
         store.put_rows('accounts.csv', accounts, list(dict.fromkeys(k for a in accounts for k in a)))
         store.write('setup.md', markdown_record({'accounts_hash': account_key(accounts), 'created': now(), 'caps_confirmed': bool(caps_confirmed)}, '# Confirmed account setup'))
+    return setup_state(store)
+
+
+def save_goals(store, data):
+    """Update investing preferences and optional review caps in AGENTS.md without re-confirming accounts."""
+    from .portfolio import number
+    from .store import DEFAULT_POLICY
+    policy, body = read_record(store.path('AGENTS.md'))
+    for key in POLICY_FIELDS:
+        if key in data:
+            value = str(data[key] or '').strip()
+            policy[key] = 'unknown' if value.lower() in {'', 'unknown', 'not specified', "i'm not sure yet"} else value
+    if 'tax_preference' in data:
+        tax_pref = str(data.get('tax_preference') or '').strip()
+        if tax_pref and tax_pref not in TAX_PREFERENCES:
+            raise ValueError('Choose a supported tax preference')
+        policy['tax_preference'] = tax_pref or 'unknown'
+    confirmation = read_record(store.path('setup.md'))[0] if store.path('setup.md').exists() else {}
+    caps_changed = False
+    for key in ('position_cap_pct', 'stock_sector_cap_pct'):
+        if key in data and str(data[key]).strip() != '':
+            try:
+                value = number(data[key])
+                if not 0 < value <= 100:
+                    raise ValueError()
+            except ValueError:
+                raise ValueError('this needs a review threshold between 0 and 100 percent') from None
+            policy[key] = str(value)
+            caps_changed = True
+    if body == DEFAULT_POLICY.split('---\n', 2)[2].lstrip():
+        body = '# Investment policy\n\nPreferences are recorded in the fields above. Unknown preferences remain unavailable; do not infer suitability. Position and sector thresholds are workspace defaults unless explicitly customized. All agent turns are read-only.'
+    with store.lock:
+        store.write('AGENTS.md', markdown_record(policy, body))
+        if caps_changed and store.path('setup.md').exists():
+            confirmation['caps_confirmed'] = True
+            store.write('setup.md', markdown_record(confirmation, '# Confirmed account setup'))
     return setup_state(store)
 
 

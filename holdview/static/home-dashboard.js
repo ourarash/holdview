@@ -134,8 +134,52 @@ export function homeDashboard({
         .join("") || "<p>None</p>"
     }` +
     `</details></section>`;
+  const radar = state.data.home_radar || {};
+  const jobsBriefing = [...(state.data.jobs || [])]
+    .filter((j) => j.kind === "portfolio_briefing")
+    .sort((a, b) => (b.created || "").localeCompare(a.created || ""))[0];
+  const savedBriefing = [...(state.data.reviews || [])]
+    .filter((r) => r.kind === "portfolio_briefing")
+    .sort((a, b) => (b.created || "").localeCompare(a.created || ""))[0];
+  const latestBriefingJob = jobsBriefing || (savedBriefing ? { ...savedBriefing, status: "completed" } : null);
+  const pb = latestBriefingJob?.portfolio_briefing;
+  const taxPrefs = Object.entries(state.data.setup?.tax_preferences || {});
+  const curTaxPref = state.data.setup?.tax_preference || "";
+  const taxBar = taxPrefs.length
+    ? `<div class="briefing-tax-bar"><span>Rebalancing preference:</span>${taxPrefs
+        .map(
+          ([k, label]) =>
+            `<button class="filter-pill ${curTaxPref === k ? "active" : ""}" data-action="set-tax-pref" data-pref="${esc(k)}">${esc(label)}</button>`,
+        )
+        .join("")}</div>`
+    : "";
+  const activeBriefing = latestBriefingJob && ["queued", "running"].includes(latestBriefingJob.status);
+  const briefingCard =
+    `<section class="card portfolio-briefing-card" aria-label="Portfolio Analyst Briefing"><div class="card-header"><div>` +
+    `<h2>${esc(pb?.title || "Portfolio Analyst Briefing")}</h2>` +
+    `<p class="card-subtitle${activeBriefing ? " shimmer-text" : ""}">${esc(pb?.summary || (activeBriefing ? "Analyzing all holdings, caps, sectors, and tax lots…" : "Get one plain-English view across all accounts, risks, and tax sequencing."))}</p>` +
+    `</div><div class="button-row">` +
+    `${latestBriefingJob?.path ? button("Open full brief", "file", `data-path="${esc(latestBriefingJob.path)}"`) : ""}` +
+    `${activeBriefing ? button("View progress", "show-job", `data-id="${esc(latestBriefingJob.id)}"`, true) : button(pb ? "Update briefing" : "Run briefing", "portfolio-briefing", "", !pb)}` +
+    `</div></div>` +
+    `${pb && (pb.healthy || pb.risk || pb.sequencing) ? `<div class="briefing-grid"><div class="briefing-box"><h3>What's working</h3><p>${esc(pb.healthy || "—")}</p></div><div class="briefing-box"><h3>Main risks</h3><p>${esc(pb.risk || "—")}</p></div><div class="briefing-box"><h3>Smartest sequencing</h3><p>${esc(pb.sequencing || "—")}</p></div></div>` : ""}` +
+    `${pb?.priorities?.length ? `<div class="briefing-priorities">${pb.priorities.map((pr) => `<button class="briefing-priority-chip" data-ticker="${esc(pr.ticker)}" title="${esc(pr.reason || "")}"><strong>${esc(pr.ticker)}</strong> <span>${esc(pr.hint || pr.reason || "")}</span></button>`).join("")}</div>` : ""}` +
+    `${taxBar}</section>`;
+
+  const tail = radar.tail;
+  const radarStrip = radar.risk_checks
+    ? `<div class="home-radar-grid"><section class="card"><h3>Since your last visit · Movers &amp; news</h3>` +
+      `${radar.feed?.length ? `<ul class="home-radar-list">${radar.feed.map((item) => `<li><span><button class="ticker-link" data-ticker="${esc(item.ticker)}">${esc(item.ticker)}</button> <span class="badge badge-neutral">${esc(item.kind)}</span> ${item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.title)}</a>` : esc(item.title)}</span><small>${esc(item.date)}</small></li>`).join("")}</ul>` : `<p class="help">No new position changes, filings, or dated news captured yet.</p>`}` +
+      `</section><section class="card"><h3>Next 30 days · Tax &amp; calendar radar</h3>` +
+      `${radar.upcoming_30d?.length ? `<ul class="home-radar-list">${radar.upcoming_30d.map((u) => `<li><span><button class="ticker-link" data-ticker="${esc(u.ticker)}">${esc(u.ticker)}</button> ${esc(u.title)}</span><span class="badge badge-neutral">${esc(u.badge)}</span></li>`).join("")}</ul>` : `<p class="help">No lot flips, confirmed earnings, or journal re-checks in the next 30 days.</p>`}` +
+      `${tail && tail.count ? `<p class="help" style="margin-top:10px">Long tail: <strong>${tail.count} positions</strong> under 1.5% weight (${tail.weight_pct}% total; top 5 = ${tail.top5_weight_pct}%). <button class="link-btn" data-action="portfolio-filter" data-filter="tail">View long-tail →</button></p>` : ""}` +
+      `</section></div>`
+    : "";
+
   return (
     snapshot(`${coverage}${changes}`, {compact:true}) +
+    briefingCard +
+    radarStrip +
     `<details class="card home-session" open><summary>Daily review · ${queue.filter(q=>q.status!=="decided").length} flagged</summary>${session}</details>` +
     (evidence ? `<details class="card home-documents"><summary>Missing evidence &amp; source coverage</summary>${evidence}</details>` : "") +
     (inbox ? `<details class="card"><summary>New files to import</summary>${inbox}</details>` : "") +

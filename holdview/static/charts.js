@@ -72,9 +72,14 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     state.chartMenuCleanup = null;
     clearInterval(state.chartTimer);
     state.chartTimer = null;
-    state.chartContext = null;
+    if (!state.chartPinned) state.chartContext = null;
   };
-  const context = () => (state.view === "ticker" && state.tab === "chart" ? state.chartContext : null);
+  const context = () =>
+    state.chartContext &&
+    ((state.view === "ticker" && state.tab === "chart") ||
+      (state.chartPinned && state.chartContext.ticker === state.ticker))
+      ? state.chartContext
+      : null;
   async function render(target, prepared = null) {
     const expanded=prepared?[...target.querySelectorAll('details[open]')].map(el=>el.id?'#'+el.id:el.dataset.tune?'[data-tune="'+el.dataset.tune+'"]':el.classList.length?'details.'+[...el.classList].join('.'):null).filter(Boolean):[];
     const drafts=prepared?[...target.querySelectorAll('input[name]:not([type=checkbox]):not([type=radio])')].map(el=>[el.name,el.value]):[];
@@ -105,7 +110,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       sequence === state.chartSeq;
     const key=JSON.stringify([ticker,source,interval,p,state.chartCompare || ""]);
     const saved=prepared || cache.get(key);
-    if(!saved) target.innerHTML = `<div class="card chart-loading" role="status">Opening saved ${esc(ticker)} prices…</div>`;
+    if(!saved) target.innerHTML = `<div class="card chart-loading" role="status"><span class="shimmer-text">Opening saved ${esc(ticker)} prices…</span></div>`;
     let warning=saved?.warning || "", fetched=false;
     const cachedHistory=(symbol)=>api(`/api/prices?ticker=${encodeURIComponent(symbol)}&source=${source}&interval=${interval}`);
     let r=saved?.r, signal=saved?.signal, comparison=saved?.comparison;
@@ -113,7 +118,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       try { r=await cachedHistory(ticker); } catch(e) { warning=e.message;r={rows:[],source:[]}; }
       if(!current()) return;
       if(!r.rows.length && source === "yahoo") {
-        target.innerHTML=`<div class="card chart-loading" role="status">Fetching ${esc(ticker)} ${esc(candleLabel(interval).toLowerCase())} prices…</div>`;
+        target.innerHTML=`<div class="card chart-loading" role="status"><span class="shimmer-text">Fetching ${esc(ticker)} ${esc(candleLabel(interval).toLowerCase())} prices…</span></div>`;
         try {await api("/api/prices/refresh",{ticker,source,interval,use_cache:true});fetched=true;r=await cachedHistory(ticker);}catch(e){warning=e.message;}
       }
     }

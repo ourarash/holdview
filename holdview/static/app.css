@@ -3050,6 +3050,29 @@ summary {
     opacity: 0.35;
   }
 }
+@keyframes holdviewShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -150% 0;
+  }
+}
+.shimmer-text {
+  background: linear-gradient(110deg, var(--text-muted) 28%, var(--text-main) 50%, var(--text-muted) 72%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: holdviewShimmer 2.1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text {
+    animation: none;
+    background: none;
+    color: var(--text-main) !important;
+  }
+}
 .pdf-toolbar {
   display: flex;
   flex-wrap: wrap;

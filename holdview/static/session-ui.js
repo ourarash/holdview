@@ -180,6 +180,13 @@ export function setupSessionUI({
             )
             .join(""),
         ) +
+        `<div class="setup-question">` +
+        `<label class="form-field">Tax preference for rebalancing<select name="tax_preference">` +
+        `<option value="">Not specified</option>` +
+        Object.entries(s.tax_preferences || {})
+          .map(([k, label]) => `<option value="${esc(k)}" ${s.tax_preference === k ? "selected" : ""}>${esc(label)}</option>`)
+          .join("") +
+        `</select></label></div>` +
         `</details><details class="setup-section"><summary>Rename accounts <span` +
         ` class="muted">optional</span></summary>` +
         `${s.accounts.map((a, i) => field(`${a.label} · ${a.masked}`, `account_${i}`, "text", a.label)).join("")}` +
@@ -272,8 +279,45 @@ export function setupSessionUI({
       });
     };
   }
+  function goalsDialog() {
+    const s = state.data.setup;
+    if (!s.ready) return setup();
+    const known = (value) =>
+      value && !["unknown", "not specified", "i'm not sure yet"].includes(String(value).trim().toLowerCase())
+        ? value
+        : "";
+    modal(
+      "Investment policy & goals",
+      `<form id="goalsForm"><p class="help">Saved to <code>AGENTS.md</code> so briefs, reviews, and Option Cards reflect your real constraints instead of hedging.</p>` +
+        `<label class="form-field">Tax preference for rebalancing<select name="tax_preference">` +
+        `<option value="">Not specified</option>` +
+        Object.entries(s.tax_preferences || {})
+          .map(([k, label]) => `<option value="${esc(k)}" ${s.tax_preference === k ? "selected" : ""}>${esc(label)}</option>`)
+          .join("") +
+        `</select></label>` +
+        `${field("Investment horizon", "horizon", "text", known(s.policy.horizon), 'placeholder="For example: 10+ years"')}` +
+        `${field("Cash needs (next 12 months)", "cash_needs", "text", known(s.policy.cash_needs), 'placeholder="For example: no planned withdrawals"')}` +
+        `${field("Target allocation", "target_allocation", "text", known(s.policy.target_allocation), 'placeholder="For example: 60% ETFs, 40% single stocks"')}` +
+        `${field("Loss tolerance", "loss_tolerance", "text", known(s.policy.loss_tolerance), 'placeholder="For example: review a 20% drawdown"')}` +
+        `<div class="form-grid">` +
+        `${field("Flag a single stock above (% total)", "position_cap_pct", "number", s.caps.position_cap_pct, 'min="0.01" max="100" step="any" required')}` +
+        `${field("Flag a sector above (% single stocks)", "stock_sector_cap_pct", "number", s.caps.stock_sector_cap_pct, 'min="0.01" max="100" step="any" required')}` +
+        `</div><div class="setup-footer"><button class="primary-pill" type="submit">Save goals</button><button type="button" class="pill-btn" data-action="close-modal">Cancel</button></div></form>`,
+    );
+    const form = $("#goalsForm");
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      formTask(form, async () => {
+        await api("/api/goals", Object.fromEntries(new FormData(form)));
+        $("#modal").close();
+        await refresh();
+        toast("Investment goals saved to AGENTS.md");
+      });
+    };
+  }
   async function action(name, symbol) {
-    if (name === "setup" || (name === "review" && !state.data.setup.ready)) setup();
+    if (name === "goals") goalsDialog();
+    else if (name === "setup" || (name === "review" && !state.data.setup.ready)) setup();
     else if (name === "filings") await refreshFilings(symbol);
     else if (name === "new-session") {
       await api("/api/session", { restart: true });
