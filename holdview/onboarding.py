@@ -57,6 +57,16 @@ def setup_state(store):
                           'masked': '••••' + a['account'][-4:]} for a in accounts]}
 
 
+def market_capabilities(store):
+    """Return non-secret boolean flags indicating configured market & filing data providers."""
+    return {
+        'sec_ready': sec_contact_ready(store),
+        'finnhub': bool(str(os.environ.get('FINNHUB_API_KEY', '') or '').strip()),
+        'fmp': bool(str(os.environ.get('FMP_API_KEY', '') or '').strip()),
+        'tiingo': bool(str(os.environ.get('TIINGO_API_KEY', '') or '').strip()),
+    }
+
+
 def save_sec_contact(store, data):
     contact = str(data.get('sec_user_agent') or '').strip()
     if '@' not in contact or len(contact.split()) < 2 or '\n' in contact or '\r' in contact:

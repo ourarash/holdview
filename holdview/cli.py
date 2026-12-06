@@ -7,11 +7,13 @@ import time
 import webbrowser
 from pathlib import Path
 
+from .env import load_dotenv
 from .store import Store
 from .workspace import default_workspace, resolve_workspace
 
 
 def main(argv=None):
+    load_dotenv()
     parser = argparse.ArgumentParser(prog="holdview", description="Personal investment research and decisions, locally")
     parser.add_argument("--data", type=Path, help="Private workspace folder outside the code tree (default: ~/holdview-workspace)")
     sub = parser.add_subparsers(dest="command")
@@ -53,6 +55,9 @@ def main(argv=None):
     journal.add_argument("--reason", required=True)
     journal.add_argument("--invalidation", default="")
     journal.add_argument("--recheck", required=True)
+    ref_cmd = sub.add_parser("refresh", help="Run headless refresh for prices, filings, news, fundamentals, and calendar")
+    ref_cmd.add_argument("--tickers", default="", help="Comma-separated tickers (defaults to portfolio holdings)")
+    ref_cmd.add_argument("--force", action="store_true", help="Force refresh of cached SEC/fundamentals records")
     args = parser.parse_args(argv)
     try:
         from .test_workspace import guard_test_workspace
@@ -66,6 +71,21 @@ def main(argv=None):
         elif args.command == "status":
             from .portfolio import portfolio
             result = portfolio(store)
+        elif args.command == "refresh":
+            from .weekly import refresh_all
+            from .fundamentals import refresh_fundamentals, sync_earnings_calendar, refresh_macro_fundamentals
+            from .news import refresh_news, refresh_macro_news
+            if args.tickers or args.force:
+                chosen = [t.strip().upper() for t in args.tickers.split(",") if t.strip()] if args.tickers else None
+                result = {
+                    "news": refresh_news(store, chosen),
+                    "macro_news": refresh_macro_news(store),
+                    "fundamentals": refresh_fundamentals(store, chosen, force=args.force),
+                    "calendar": sync_earnings_calendar(store, chosen),
+                    "macro_fundamentals": refresh_macro_fundamentals(store),
+                }
+            else:
+                result = refresh_all(store)
         elif args.command == 'import-merrill':
             import base64
             from .merrill import parse

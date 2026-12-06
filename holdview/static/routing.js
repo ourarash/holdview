@@ -38,12 +38,12 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
         navigate(
           "ticker",
           route.ticker,
-          ["review", "brief", "chart", "lots", "journal", "files"].includes(route.tab) ? route.tab : "brief",
+          ["review", "brief", "market", "chart", "lots", "journal", "files"].includes(route.tab) ? route.tab : "brief",
           route.review || "",
         );
       else
         navigate(
-          ["home", "portfolio", "research", "journal"].includes(route.view) ? route.view : "home",
+          ["home", "portfolio", "news", "research", "journal"].includes(route.view) ? route.view : "home",
           "",
           route.view === "research"
             ? ["sources", "reviews", "briefs", "digests", "investigations", "following", "claims"].includes(route.tab)

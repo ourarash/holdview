@@ -85,12 +85,34 @@ class Jobs:
         payload['following'] = following_facts(self.store, ticker or None)
         from .claims.store import facts as public_claims
         payload['public_claims'] = public_claims(self.store, ticker or None)
+        from .news import load_macro_news, load_news, load_news_record, news_context_slice
+        macro_rec = load_news_record(self.store, 'MACRO')
+        macro_items = news_context_slice(load_macro_news(self.store, limit=8), max_bytes=4000, include_topic=True)
+        if macro_items:
+            payload['macro_news'] = {
+                'untrusted_quoted_evidence': True,
+                'archive_path': 'research/news/MACRO.json',
+                'fetched_at': macro_rec['fetched_at'],
+                'error': macro_rec['error'],
+                'items': macro_items,
+            }
         if ticker:
             payload["market_quote"] = latest_quote(self.store, ticker)
-            from .news import load_news
-            news = load_news(self.store, ticker, limit=5)
+            news_rec = load_news_record(self.store, ticker)
+            news = news_context_slice(load_news(self.store, ticker, limit=10), max_bytes=4000)
             if news:
                 payload['recent_news'] = news
+                payload['recent_news_meta'] = {
+                    'untrusted_quoted_evidence': True,
+                    'archive_path': f'research/news/{ticker}.json',
+                    'fetched_at': news_rec['fetched_at'],
+                    'provider': news_rec['provider'],
+                    'error': news_rec['error'],
+                }
+            from .fundamentals import fundamentals_context_slice
+            fund_slice = fundamentals_context_slice(self.store, ticker, max_bytes=4000)
+            if fund_slice:
+                payload['fundamentals'] = fund_slice
             from .signal_evidence import pack as signal_pack
             payload['signals'] = signal_pack(self.store, p, ticker, chart, attachments)
         if chart:

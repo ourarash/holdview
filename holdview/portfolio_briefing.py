@@ -23,19 +23,98 @@ Include at most 5 priorities using exact tickers from the portfolio. Never inven
 '''
 
 
+def _what_changed(store, p, owned, *, today, pos_cap):
+    from .news import load_news_record
+    today_iso = today.isoformat()
+    news_cutoff = (today - timedelta(days=3)).isoformat()
+    filing_cutoff = (today - timedelta(days=7)).isoformat()
+    earn_horizon = (today + timedelta(days=14)).isoformat()
+    weight_by_ticker = {h['ticker']: float(h.get('weight_total') or 0) for h in (p.get('holdings') or []) if h.get('ticker')}
+    events = []
+    seen_keys = set()
+
+    def push(ticker, kind, date_str, title, badge, url='', priority=0):
+        key = (ticker, kind)
+        if key in seen_keys:
+            return
+        seen_keys.add(key)
+        score = priority + (weight_by_ticker.get(ticker, 0.0) * 0.5)
+        events.append({
+            'ticker': ticker, 'kind': kind, 'date': date_str,
+            'title': title, 'badge': badge, 'url': url, '_score': score,
+        })
+
+    for change in (p.get('changes') or [])[:4]:
+        sym = str(change.get('ticker') or '')
+        if sym in owned:
+            push(sym, 'position', today_iso, change.get('detail', 'Position changed'), 'Position', priority=95)
+
+    for filing in store.rows('filings/events.csv'):
+        sym = filing.get('ticker')
+        fdate = str(filing.get('filed') or filing.get('date') or '')[:10]
+        if sym in owned and fdate >= filing_cutoff:
+            form = filing.get('form', 'SEC')
+            push(sym, 'filing', fdate, f"{form} filed", form, url=str(filing.get('url') or ''), priority=90)
+
+    for sym in sorted(owned):
+        rec = load_news_record(store, sym)
+        recent = [it for it in rec['items'] if str(it.get('published') or '')[:10] >= news_cutoff]
+        if recent:
+            top = recent[0]
+            extra = len(recent) - 1
+            count_badge = f"+{extra} more" if extra > 0 else 'News'
+            push(sym, 'news', str(top.get('published') or today_iso)[:10], str(top.get('title') or '')[:140], count_badge, url=str(top.get('url') or ''), priority=80)
+
+    for h in p.get('holdings') or []:
+        sym = h.get('ticker')
+        wt = h.get('weight_total')
+        if sym in owned and h.get('asset_type') == 'stock' and wt is not None and float(wt) > pos_cap:
+            push(sym, 'cap', today_iso, f"{float(wt):.1f}% vs {pos_cap:g}% cap", 'Over cap', priority=70)
+        days_list = [int(l['days_to_long_term']) for l in (h.get('lots') or []) if l.get('reconciled') and l.get('term') == 'short' and l.get('days_to_long_term') is not None and 0 < int(l['days_to_long_term']) <= 30]
+        if sym in owned and days_list:
+            d = min(days_list)
+            push(sym, 'tax_lot', today_iso, f"Short-term lot flips long-term in {d}d", f"{d}d LTCG", priority=75)
+
+    events.sort(key=lambda e: (e['_score'], e['date']), reverse=True)
+    return [{k: v for k, v in e.items() if k != '_score'} for e in events[:5]]
+
+
+def _macro_radar(store):
+    from .news import load_news_record
+    from .fundamentals import load_macro_fundamentals
+    rec = load_news_record(store, 'MACRO')
+    items = []
+    for row in (rec.get('items') or [])[:8]:
+        if isinstance(row, dict) and row.get('title'):
+            items.append({
+                'title': str(row['title'])[:160],
+                'published': str(row.get('published') or '')[:10],
+                'topic': str(row.get('topic') or 'macro'),
+                'source': str(row.get('source') or ''),
+                'url': str(row.get('url') or ''),
+                'summary': str(row.get('summary') or '')[:200],
+            })
+    macro_fund = load_macro_fundamentals(store)
+    return {
+        'fetched_at': rec.get('fetched_at') or '',
+        'provider': rec.get('provider') or '',
+        'error': rec.get('error'),
+        'stale': bool(rec.get('stale', True)),
+        'items': items,
+        'treasury_rates': macro_fund.get('treasury_rates') or {},
+    }
+
+
 def _load_news_items(store, owned_tickers):
+    from .news import load_news
     items = []
     news_dir = store.root / 'research' / 'news'
     if news_dir.is_dir():
         for path in sorted(news_dir.glob('*.json')):
             ticker = path.stem.upper()
-            if owned_tickers and ticker not in owned_tickers:
+            if ticker == 'MACRO' or (owned_tickers and ticker not in owned_tickers):
                 continue
-            try:
-                rows = json.loads(path.read_text())
-            except (OSError, ValueError):
-                continue
-            for row in (rows if isinstance(rows, list) else [])[:2]:
+            for row in load_news(store, ticker, limit=2):
                 if isinstance(row, dict) and row.get('title'):
                     items.append({
                         'ticker': ticker,
@@ -106,7 +185,8 @@ def home_radar(store, position_state=None):
     feed.extend(_load_news_items(store, owned))
     for filing in store.rows('filings/events.csv'):
         if filing.get('ticker') in owned:
-            feed.append({'ticker': filing['ticker'], 'kind': filing.get('form', 'SEC'), 'date': str(filing.get('filed', ''))[:10], 'title': f"{filing.get('form', 'Filing')} filed", 'url': ''})
+            fdate = str(filing.get('filed') or filing.get('date') or '')[:10]
+            feed.append({'ticker': filing['ticker'], 'kind': filing.get('form', 'SEC'), 'date': fdate, 'title': f"{filing.get('form', 'Filing')} filed", 'url': ''})
     feed = sorted(feed, key=lambda r: r.get('date', ''), reverse=True)[:5]
 
     # 4. Next 30 Days Radar (LTCG lots + confirmed earnings + Journal re-checks)
@@ -117,8 +197,10 @@ def home_radar(store, position_state=None):
             if lot.get('reconciled') and lot.get('term') == 'short' and days is not None and 0 < int(days) <= 30 and lot.get('long_term_on'):
                 upcoming.append({'kind': 'tax_lot', 'ticker': h['ticker'], 'date': lot['long_term_on'], 'title': f"{h['ticker']} lot turns long-term", 'badge': f"{days}d"})
     for cal in store.rows('calendar.csv'):
-        if cal.get('status') == 'confirmed' and today_iso <= str(cal.get('date', '')) <= horizon_end:
-            upcoming.append({'kind': 'earnings', 'ticker': cal['ticker'], 'date': cal['date'], 'title': f"{cal['ticker']} earnings", 'badge': cal['date'][5:]})
+        st = cal.get('status')
+        if st in {'confirmed', 'estimated'} and today_iso <= str(cal.get('date', '')) <= horizon_end:
+            label = 'Confirmed' if st == 'confirmed' else 'Estimated'
+            upcoming.append({'kind': 'earnings', 'status': st, 'ticker': cal['ticker'], 'date': cal['date'], 'title': f"{cal['ticker']} earnings", 'badge': f"{cal['date'][5:]} · {label}"})
     for entry in store.journal():
         recheck = str(entry.get('recheck') or '')
         if recheck and recheck <= horizon_end:
@@ -129,6 +211,8 @@ def home_radar(store, position_state=None):
         'risk_checks': risk_checks,
         'tail': {'count': len(tail), 'weight_pct': round(tail_weight, 1), 'top5_weight_pct': round(top5_weight, 1), 'total_holdings': len(holdings)},
         'feed': feed,
+        'what_changed': _what_changed(store, p, owned, today=today, pos_cap=pos_cap),
+        'macro_news': _macro_radar(store),
         'upcoming_30d': upcoming,
     })
 
@@ -161,6 +245,10 @@ def compact_portfolio_pack(store, position_state=None):
         if near:
             near_ltcg_tickers.append({'ticker': h['ticker'], 'days': min(near)})
 
+    from .news import load_macro_news, load_news_record, news_context_slice
+    macro_rec = load_news_record(store, 'MACRO')
+    macro_items = news_context_slice(load_macro_news(store, limit=8), max_bytes=4000, include_topic=True)
+
     pack = {
         'as_of': now(),
         'policy': store.path('AGENTS.md').read_text(),
@@ -171,6 +259,8 @@ def compact_portfolio_pack(store, position_state=None):
         'tax_loss_candidates': tax_loss_tickers[:8],
         'near_long_term_lots': near_ltcg_tickers[:8],
         'open_journal': [{'ticker': j['ticker'], 'action': j['action'], 'recheck': j.get('recheck', '')} for j in store.journal()[:10]],
+        **({'macro_news': {'untrusted_quoted_evidence': True, 'archive_path': 'research/news/MACRO.json',
+                           'fetched_at': macro_rec['fetched_at'], 'error': macro_rec['error'], 'items': macro_items}} if macro_items else {}),
     }
     return json.dumps(pack, default=str, ensure_ascii=False, separators=(',', ':')), {
         'snapshot': p['snapshot']['id'],

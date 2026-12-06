@@ -15,7 +15,9 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
     button.setAttribute('aria-busy', String(running()));
     button.querySelector('span').textContent = running() ? 'Refreshing…' : 'Refresh data';
     button.setAttribute('aria-label', running() ? 'View refresh progress' : 'Refresh prices and filings');
-    const message = running() ? current.stage : current.status === 'disabled' ? current.stage : current.status === 'failed' ? 'Refresh could not finish · ' + current.stage : current.finished_at ? (issue?'':'Refresh complete · ') + (current.summary?.sec_contact_needed?'Prices checked ':'Prices and filings checked ') + time(current.finished_at) + (issue ? ' · '+(reasons.join(' · ') || 'Some sources need attention') : '') + (current.summary?.sec_contact_needed?' · SEC filings skipped (optional)':'') : current.status === 'interrupted' ? 'The last refresh was interrupted. Retry when you’re ready.' : 'Prices and filings check automatically when you open Holdview each day.';
+    const optionalIssues = Number(Boolean(current?.summary?.news_unavailable)) + Number(Boolean(current?.summary?.fundamentals_unavailable));
+    const optSuffix = optionalIssues ? ' · ' + optionalIssues + ' source' + (optionalIssues === 1 ? ' needs' : 's need') + ' attention' : '';
+    const message = running() ? current.stage : current.status === 'disabled' ? current.stage : current.status === 'failed' ? 'Refresh could not finish · ' + current.stage : current.finished_at ? (!issue && optionalIssues ? 'Refreshed ' + time(current.finished_at) + optSuffix + (current.summary?.sec_contact_needed ? ' · SEC filings skipped (optional)' : '') : (issue ? '' : 'Refresh complete · ') + (current.summary?.sec_contact_needed ? 'Prices checked ' : 'Prices and filings checked ') + time(current.finished_at) + (issue ? ' · ' + (reasons.join(' · ') || 'Some sources need attention') : '') + (current.summary?.sec_contact_needed ? ' · SEC filings skipped (optional)' : '') + optSuffix) : current.status === 'interrupted' ? 'The last refresh was interrupted. Retry when you’re ready.' : 'Prices and filings check automatically when you open Holdview each day.';
     const progress = running() ? '<progress class="data-refresh-bar" '+(current.total>0?'max="'+Number(current.total)+'" value="'+Number(current.completed || 0)+'" aria-label="SEC filing checks completed"':'aria-label="Data refresh in progress"')+'></progress>' : '';
     strip.innerHTML = '<span class="data-refresh-summary"><span class="data-refresh-message"><i class="refresh-dot '+(running()?'running':issue?'attention':current.finished_at?'complete':'')+'" aria-hidden="true"></i><span class="'+(running()?'shimmer-text':'')+'">'+esc(message)+'</span></span>'+progress+'</span><span class="refresh-strip-actions"><button class="pill-btn refresh-strip-button" data-action="daily-refresh" aria-label="'+(running()?'View refresh progress':'Refresh prices and filings')+'">'+(running()?'<span class="shimmer-text">Refreshing…</span>':'Refresh data')+'</button><button class="text-button" data-action="refresh-details">Details</button></span>';
     const detail = document.querySelector('#marketRefreshDetail');
@@ -38,7 +40,7 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
     };
     return progress+
       (active?'<p class="help">Saved data stays visible during updates. You can close this window while the refresh continues.</p>':'')+
-      (current?.summary?'<dl class="refresh-outcomes"><div><dt>Market prices</dt><dd>'+Number(current.summary.prices_updated || 0)+' updated'+(current.summary.prices_skipped?' · '+Number(current.summary.prices_skipped)+' skipped':'')+'</dd></div><div><dt>SEC filing checks</dt><dd>'+(current.summary.sec_contact_needed?'Skipped — optional setup is off':Number(current.summary.filings_updated || 0)+' checked')+'</dd></div></dl>':'')+
+      (current?.summary?'<dl class="refresh-outcomes"><div><dt>Market prices</dt><dd>'+Number(current.summary.prices_updated || 0)+' updated'+(current.summary.prices_skipped?' · '+Number(current.summary.prices_skipped)+' skipped':'')+'</dd></div><div><dt>SEC filing checks</dt><dd>'+(current.summary.sec_contact_needed?'Skipped — optional setup is off':Number(current.summary.filings_updated || 0)+' checked')+'</dd></div>'+(current.summary.news_unavailable || current.summary.news_updated || (current.summary.macro_news_status && current.summary.macro_news_status !== 'skipped') ? '<div><dt>News &amp; macro</dt><dd>'+(current.summary.news_unavailable?'News unavailable (cached items preserved)':Number(current.summary.news_updated || 0)+' updated')+'</dd></div>' : '')+(current.summary.fundamentals_unavailable || current.summary.fundamentals_updated || current.summary.calendar_updated ? '<div><dt>Fundamentals &amp; calendar</dt><dd>'+(current.summary.fundamentals_unavailable?'Fundamentals unavailable (cached data preserved)':Number(current.summary.fundamentals_updated || 0)+' fundamentals · '+Number(current.summary.calendar_updated || 0)+' calendar')+'</dd></div>' : '')+'</dl>':'')+
       (current?.status === 'failed'?'<p class="form-error">'+esc(current.stage)+'. Saved data was preserved.</p>':'')+
       (current?.summary?.sec_contact_needed?'<aside class="refresh-setup-note"><strong>Optional filing checks were skipped.</strong> Your price refresh can finish without them.<details><summary>Why does enabling this ask for contact details?</summary><p>The SEC asks automated tools to identify the requester and provide a contact email. Holdview includes the contact you enter with its requests. You do not need an SEC account, and you can leave this feature off.</p><a href="https://www.sec.gov/about/webmaster-frequently-asked-questions" target="_blank" rel="noopener">SEC automated-access guidance ↗</a></details></aside>':'')+
       (skipped.length?'<ul class="refresh-skip-list">'+skipped.map(([ticker,row])=>'<li><strong>'+esc(label(ticker,row))+'</strong> — live quote skipped. '+esc(row.price_note || 'No active ticker was supplied in your import; the imported value is kept.')+'</li>').join('')+'</ul>':'')+
@@ -69,8 +71,10 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
   }
   async function start(force = false) {
     if (checking) { if(force){inspect();if(!requestIsManual)queuedManual=true;} return; }
+    if (!force && (running() || checkedDay === localDay())) return;
     if (force && running()) { inspect(); return; }
     checking = true;
+    checkedDay = localDay();
     requestIsManual = force;
     current = {timezone:current?.timezone, status:'running', phase:'starting', stage:'Starting price and filing checks…', completed:null, total:null};
     paint();
@@ -84,8 +88,7 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
     current = state.data?.market_refresh || {status:'idle'};
     finished = current.finished_at ? current.id : '';
     paint();
-    // Let the saved dashboard paint before asking the server to check the day.
-    requestAnimationFrame(() => requestAnimationFrame(() => start()));
+    start();
   }
   const returned = () => { if (ready && !document.hidden && state.data && checkedDay !== localDay()) start(); };
   document.addEventListener('visibilitychange', returned);

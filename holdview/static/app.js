@@ -6,11 +6,14 @@ import { organizeFiles } from "./file-organization-ui.js";
 import { factsTable } from "./ui-format.js";
 import { setupPanelLayout } from "./panel-layout.js";
 import { setupWorkspaceChrome } from "./workspace-chrome.js";
-import { setupSignalUI } from "./signal-ui.js";
+import { miniSignal, setupSignalUI } from "./signal-ui.js";
 import { setupFollowingUI } from "./following-ui.js";
+import { followingHome } from "./following-view.js";
 import { setupClaimsUI } from "./claims-ui.js";
 import { setupActionUI } from "./action-ui.js";
 import { setupTickerView } from "./ticker-view.js";
+import { mountNewsPage } from "./news-page.js";
+import { metricInfoHtml } from "./market-panels.js";
 import { setupTickerQuotes } from './ticker-quotes.js';
 import { setupJobsUI } from "./jobs-ui.js";
 import { setupPdfViewer } from "./pdf-viewer.js";
@@ -97,17 +100,16 @@ function toast(text, undo=null) {
   if(undo){const button=document.createElement("button");button.className="text-button";button.textContent="Undo";button.onclick=async()=>{button.disabled=true;try{await undo();target.hidden=true;}catch(e){showError(e);}};target.append(button);}
   target.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>target.hidden=true,undo?15000:4500);
 }
-async function api(path, data) {
-  const r = await fetch(
-    path,
-    data === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-        },
-  );
+async function api(path, data, extraHeaders = null) {
+  const headers = {
+    ...(data === undefined ? {} : { "Content-Type": "application/json" }),
+    ...(extraHeaders || {}),
+  };
+  const opts = {
+    ...(data === undefined ? {} : { method: "POST", body: JSON.stringify(data) }),
+    ...(Object.keys(headers).length ? { headers } : {}),
+  };
+  const r = await fetch(path, opts);
   const value = await r.json();
   if (!r.ok) throw new Error(value.error || "Request failed");
   return value;
@@ -222,8 +224,86 @@ function select(label, name, options, value = "") {
 function agentOptions() {
   return (state.data?.agents || []).map((a) => [a.id, a.id + (a.ready ? "" : " — not installed")]);
 }
-async function refresh(render = true) {
-  state.data = await api("/api/state");
+async function loadDeferredSections(seq, deferred) {
+  const list = Array.isArray(deferred) ? deferred : [];
+  if (!list.length) return;
+  const tasks = [];
+  if (list.includes("signals")) {
+    tasks.push(
+      api("/api/state/section?name=signals")
+        .then((res) => {
+          if (state._refreshSeq !== seq || !state.data) return;
+          state.data.signals = res.signals || {};
+          if (res.actions) state.data.actions = { ...(state.data.actions || {}), ...res.actions };
+          state.data.deferred = (state.data.deferred || []).filter((k) => k !== "signals");
+          document.body.dataset.signalsLoading = "0";
+          signalUI.noticeChanges();
+          $("#queueCount").textContent = state.data.portfolio.queue.filter(
+            (q) => q.needs_attention && q.status !== "decided",
+          ).length;
+          if (state.view === "portfolio" || (state.view === "research" && state.researchMode === "signals")) {
+            renderView();
+          } else if (state.view === "ticker") {
+            const trendEl = document.querySelector(".ticker-workspace-header .header-trend");
+            if (trendEl) trendEl.outerHTML = `<span class="header-trend">${miniSignal(state.data.signals?.[state.ticker], state.ticker, esc)}</span>`;
+            if (state.tab === "chart") renderView();
+          }
+        })
+        .catch(() => {
+          if (state._refreshSeq === seq) document.body.dataset.signalsLoading = "0";
+        }),
+    );
+  }
+  if (list.includes("following")) {
+    tasks.push(
+      api("/api/state/section?name=following")
+        .then((res) => {
+          if (state._refreshSeq !== seq || !state.data) return;
+          state.data.following = res.following || { items: [], new: 0 };
+          state.data.deferred = (state.data.deferred || []).filter((k) => k !== "following");
+          if (state.view === "home") {
+            const slot = document.querySelector(".following-home");
+            if (slot) slot.outerHTML = followingHome(state, esc);
+          } else if (state.view === "research" && state.researchMode === "following") {
+            renderView();
+          }
+        })
+        .catch(() => {}),
+    );
+  }
+  if (list.includes("filings")) {
+    tasks.push(
+      api("/api/state/section?name=filings")
+        .then((res) => {
+          if (state._refreshSeq !== seq || !state.data) return;
+          state.data.filings = res.filings || [];
+          state.data.deferred = (state.data.deferred || []).filter((k) => k !== "filings");
+          if (state.view === "ticker" && state.tab === "chart") renderView();
+        })
+        .catch(() => {}),
+    );
+  }
+  await Promise.allSettled(tasks);
+}
+
+async function refresh(render = true, { reloadDeferred = false } = {}) {
+  const seq = (state._refreshSeq = (state._refreshSeq || 0) + 1);
+  const prev = state.data;
+  state.data = await api("/api/state", undefined, { "X-Holdview-Lite": "1" });
+  // Keep cached sections visible while their deferred replacements load.
+  if (!reloadDeferred && prev) {
+    if (state.data.following === null && prev.following) {
+      state.data.following = prev.following;
+    }
+    if (!state.data.filings?.length && prev.filings?.length) {
+      state.data.filings = prev.filings;
+    }
+    if (!Object.keys(state.data.signals || {}).length && Object.keys(prev.signals || {}).length) {
+      state.data.signals = prev.signals;
+    }
+  }
+  const deferred = state.data.deferred || [];
+  document.body.dataset.signalsLoading = deferred.includes("signals") ? "1" : "0";
   signalUI.noticeChanges();
   $("#demoBadge").hidden = !state.data.demo;
   $("#workspaceLabel").textContent = state.data.workspace;
@@ -234,6 +314,7 @@ async function refresh(render = true) {
   renderContexts();
   remoteUI.sync();
   if (render) renderView();
+  if (deferred.length) loadDeferredSections(seq, deferred);
 }
 function renderFiles() {
   filesUI.render();
@@ -288,6 +369,8 @@ function renderView() {
     sessionUI.mount();
   } else if (state.view === "portfolio")
     content.innerHTML = portfolioView();
+  else if (state.view === "news")
+    mountNewsPage(content, { state, api, esc, button }).catch(showError);
   else if (state.view === "research") {
     content.innerHTML = researchView();
     if (state.researchMode === "claims") claimUI.mount().catch(showError);
@@ -604,10 +687,11 @@ function renderContexts() {
     state.chartContext &&
     ((state.view === "ticker" && state.tab === "chart") ||
       (state.chartPinned && state.chartContext.ticker === state.ticker));
-  $("#agentContexts").innerHTML =
+    const activeTicker = state.view === "ticker" ? state.ticker : (state.ticker || agentUI?.currentTicker?.() || "");
+    $("#agentContexts").innerHTML =
     (state.discussionOrigin ? `<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(state.discussionOrigin.label || "Saved research")} · inspect ⓘ</button>` :
     `<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Policy ⓘ</button><button type="button" class="ctx-chip on" data-agent-action="inspect-context">Portfolio ⓘ</button>`+
-    (state.ticker?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(state.ticker)} ⓘ</button>`:"")+
+    (activeTicker?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(activeTicker)} ⓘ</button>`:"")+
     (chartActive?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Chart · ${esc(state.chartContext.interval)} ⓘ</button>${state.chartPinned ? `<button type="button" class="ctx-chip" data-action="unpin-chart" title="Unpin chart">Unpin chart ×</button>` : ""}`:"")) +
     "".concat(
       state.attachments
@@ -732,7 +816,7 @@ document.addEventListener("click", async (e) => {
       return await openFile(t.dataset.file);
     }
     if (t.dataset.ticker) {
-      return navigate("ticker", t.dataset.ticker);
+      return navigate("ticker", t.dataset.ticker, t.dataset.tab || undefined);
     }
     if (t.dataset.view) {
       return navigate(t.dataset.view);
@@ -1052,13 +1136,113 @@ document.addEventListener("click", async (e) => {
       t.disabled = true;
       toast("Fetching dated news headlines for top holdings…");
       try {
-        const res = await api("/api/collect/news", {});
+        const res = await api("/api/collect/news", { include_macro: true });
         await refresh(false);
         renderView();
-        toast(`News updated for ${res.updated} tickers (${res.items} articles)`);
+        const errs = res.errors?.length || 0;
+        const macroErr = res.macro?.status === "error";
+        if (!res.updated && (errs || macroErr)) {
+          showError(new Error("Could not refresh headlines; saved news was preserved."));
+        } else if (errs || macroErr) {
+          toast(`Updated news for ${res.updated} holdings (${res.items} articles) · some sources had errors`);
+        } else {
+          toast(`News updated for ${res.updated} tickers (${res.items} articles)`);
+        }
       } finally {
         t.disabled = false;
       }
+    } else if (a === "refresh-macro-news") {
+      t.disabled = true;
+      toast("Fetching macro & geopolitical headlines…");
+      try {
+        const res = await api("/api/collect/news", { tickers: ["MACRO"], include_macro: true });
+        await refresh(false);
+        renderView();
+        if (res.macro?.status === "error") {
+          showError(new Error("Could not refresh macro headlines; saved news was preserved."));
+        } else if (res.macro?.status === "partial") {
+          toast(`Macro news updated (${res.macro?.items || 0} headlines) · one source didn’t respond`);
+        } else {
+          toast(`Macro news updated (${res.macro?.items || 0} headlines)`);
+        }
+      } finally {
+        t.disabled = false;
+      }
+    } else if (a === "ask-macro-news") {
+      document.querySelector("#appShell")?.classList.remove("dock-closed");
+      agentUI.compose(
+        "Review the latest cached Macro & Geopolitical headlines and Treasury rates in my workspace relative to my current portfolio allocation and sector weights.",
+      );
+    } else if (a === "ask-macro-item") {
+      const title = t.dataset.title || "this macro headline";
+      const src = t.dataset.source || "";
+      const dt = t.dataset.date || "";
+      const url = t.dataset.url || "";
+      const topic = t.dataset.topic || "macro";
+      document.querySelector("#appShell")?.classList.remove("dock-closed");
+      agentUI.compose(
+        `Assess how this ${topic} development ("${title}"${src ? `, ${src}` : ""}${dt ? ` on ${dt}` : ""}${url ? ` · ${url}` : ""}) affects my current holdings and risks.`,
+      );
+    } else if (a === "refresh-ticker-news") {
+      const targetTicker = symbol || state.ticker;
+      t.disabled = true;
+      toast(`Fetching latest headlines for ${targetTicker}…`);
+      try {
+        const res = await api("/api/collect/news", { tickers: [targetTicker] });
+        await refresh(false);
+        if (state.view === "ticker" && state.ticker === targetTicker) await loadTickerTab();
+        if (res.errors?.length && !res.updated) {
+          showError(new Error(`Could not refresh ${targetTicker} news; saved headlines were preserved.`));
+        } else {
+          toast(`${targetTicker} news updated (${res.items} articles)`);
+        }
+      } finally {
+        t.disabled = false;
+      }
+    } else if (a === "refresh-ticker-fundamentals") {
+      const targetTicker = symbol || state.ticker;
+      t.disabled = true;
+      toast(`Refreshing SEC XBRL & fundamentals for ${targetTicker}…`);
+      try {
+        const res = await api("/api/collect/fundamentals", { tickers: [targetTicker], force: true });
+        await refresh(false);
+        if (state.view === "ticker" && state.ticker === targetTicker) await loadTickerTab();
+        const errs = (res.errors?.length || 0) + (res.calendar?.errors?.length || 0);
+        if (!res.updated && errs) {
+          showError(new Error(`Could not refresh ${targetTicker} fundamentals; saved figures were preserved.`));
+        } else if (errs) {
+          toast(`${targetTicker} fundamentals updated · some sources didn’t respond`);
+        } else {
+          toast(`${targetTicker} fundamentals updated`);
+        }
+      } finally {
+        t.disabled = false;
+      }
+    } else if (a === "ask-news-item") {
+      const targetTicker = symbol || state.ticker;
+      const title = t.dataset.title || "this article";
+      const src = t.dataset.source || "";
+      const dt = t.dataset.date || "";
+      const url = t.dataset.url || "";
+      document.querySelector("#appShell")?.classList.remove("dock-closed");
+      agentUI.compose(
+        `Analyze this recent headline for ${targetTicker} against my current holding and thesis: "${title}"${src ? ` (${src}` : ""}${dt ? `, ${dt}` : ""}${src ? ")" : ""}${url ? ` · ${url}` : ""}.`,
+        targetTicker && targetTicker !== "MACRO" ? { ticker: targetTicker } : undefined,
+      );
+    } else if (a === "metric-info") {
+      const d = t.dataset;
+      const info = metricInfoHtml(
+        { key: d.metric, ticker: symbol, value: d.value || "", detail: d.detail || "", yoy: d.yoy || "", reading: d.reading || "" },
+        esc,
+      );
+      modal(info.title, info.body);
+    } else if (a === "ask-fundamentals") {
+      const targetTicker = symbol || state.ticker;
+      document.querySelector("#appShell")?.classList.remove("dock-closed");
+      agentUI.compose(
+        `Review the latest SEC XBRL fundamentals, margin profile, cash/debt position, and valuation multiples cached for ${targetTicker} relative to my position size and tax lots.`,
+        targetTicker && targetTicker !== "MACRO" ? { ticker: targetTicker } : undefined,
+      );
     } else if (a === "fast-collect-merrill") {
       await api("/api/collect/merrill", { capture_story: true });
       await refresh(false);

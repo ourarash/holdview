@@ -307,6 +307,7 @@ export function workspaceViews({
       `</span></div>` : ""}<nav class="ws-subtabs" aria-label="Holding views">` +
       `${[
         ["brief", "Brief"],
+        ["market", "Market"],
         ["chart", "Chart & indicators"],
         ["lots", "Lots & tax"],
         ["journal", "Journal"],

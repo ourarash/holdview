@@ -70,6 +70,9 @@ function summary(signal) {
   );
 }
 export function miniSignal(signal, ticker, esc) {
+  if (!signal && document.body?.dataset?.signalsLoading === "1") {
+    return `<span class="skeleton-pill" role="status" aria-label="Loading trend for ${esc(ticker)}"></span>`;
+  }
   return `<span class="action-control mini-signal">
     <button class="mini-dial-button" data-signal-open="${esc(ticker)}" aria-label="Open trend chart for ${esc(ticker)}">
       ${dial(signal, true)}<span>${esc(signal?.label || "Unavailable")}</span></button>

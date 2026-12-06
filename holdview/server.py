@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import gzip
 import json
 import mimetypes
 import threading
@@ -22,7 +23,7 @@ from .remote import LOGIN_HEADER
 from .files import create_note, rename_file, reveal_file, capabilities as file_capabilities
 from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
-from .onboarding import setup_state, save_setup, save_goals, session_state, save_sec_contact
+from .onboarding import market_capabilities, setup_state, save_setup, save_goals, session_state, save_sec_contact
 from .portfolio_briefing import home_radar
 from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults, workflow_defaults
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
@@ -33,7 +34,7 @@ from .file_catalog import catalog as file_catalog
 from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
 from .daily_refresh import DailyRefresh
 from .merrill_batch import MerrillBatch
-from .news import refresh_news
+from .news import refresh_macro_news, refresh_news
 
 STATIC = Path(__file__).parent / "static"
 
@@ -45,6 +46,8 @@ class App:
         self.remote = remote
         self.model_catalogs = {}
         self.search_cache = {}
+        self.signals_cache = None
+        self.signals_cache_lock = threading.Lock()
         self.weekly = WeeklyReviews(store, self.jobs)
         self.market_refresh = DailyRefresh(store)
         self.merrill_batch = MerrillBatch(store)
@@ -90,34 +93,102 @@ class App:
         url = status.get("url") or (ident.url if ident else "")
         return {**status, "enabled": True, "phone": is_phone, **({"url": url} if url else {})}
 
-    def state(self, *, is_phone: bool = False):
+    def _signals_stamp(self, raw):
+        price_dir = self.store.root / "prices"
+        max_price_mtime = max((f.stat().st_mtime_ns for f in price_dir.glob("*.csv")), default=0) if price_dir.is_dir() else 0
+        settings_path = self.store.path("settings.md")
+        settings_mtime = settings_path.stat().st_mtime_ns if settings_path.is_file() else 0
+        return (
+            self.store.today().isoformat(),
+            (raw.get("snapshot") or {}).get("id", ""),
+            tuple(row.get("ticker") for row in raw.get("queue") or []),
+            max_price_mtime,
+            settings_mtime,
+            len(self.store.journal()),
+        )
+
+    def cached_signals(self, raw=None, *, peek_only=False):
+        from .signals import summaries, exact_json
+        if raw is None:
+            raw = portfolio(self.store, raw=True)
+        stamp = self._signals_stamp(raw)
+        with self.signals_cache_lock:
+            if self.signals_cache and self.signals_cache[0] == stamp:
+                return self.signals_cache[1], self.signals_cache[2]
+        if peek_only:
+            return None, None
+        computed = json.loads(exact_json(summaries(self.store, raw)))
+        actions_patch = {ticker: out(sig["action"]) for ticker, sig in computed.items() if sig.get("action")}
+        with self.signals_cache_lock:
+            self.signals_cache = (stamp, computed, actions_patch)
+        return computed, actions_patch
+
+    def state_section(self, name, *, path=""):
+        if name == "signals":
+            raw = portfolio(self.store, raw=True)
+            from .actions import action_for
+            actions = {row["ticker"]: out(action_for(self.store, row["ticker"], raw)) for row in raw["queue"]}
+            signals, sig_actions = self.cached_signals(raw)
+            actions.update(sig_actions)
+            return {"signals": signals, "actions": actions}
+        if name == "following":
+            from .following.service import view as following_view
+            raw = portfolio(self.store, raw=True)
+            return {"following": following_view(self.store, raw)}
+        if name == "filings":
+            return {"filings": self.store.rows("filings/events.csv")}
+        if name == "review_body":
+            target_path = str(path or "").strip()
+            for rec in self.store.records("reviews"):
+                if rec.get("path") == target_path or rec.get("location") == target_path:
+                    return {"path": target_path, "body": rec.get("body", "")}
+            raise ValueError("Review not found")
+        raise ValueError("Unknown state section")
+
+    def state(self, *, is_phone: bool = False, lite: bool = False):
         from .web_sources import saved_web_sources
         raw = portfolio(self.store, raw=True)
-        from .following.service import view as following_view
         p = out(raw)
         evidence = requests_view(self.store, raw)
         from .actions import action_for
         actions = {row['ticker']: out(action_for(self.store, row['ticker'], raw)) for row in raw['queue']}
-        from .signals import summaries, exact_json
-        signals = summaries(self.store, raw)
-        for ticker, signal in signals.items():
-            if signal.get('action'):
-                actions[ticker] = out(signal['action'])
+        signals, sig_actions = self.cached_signals(raw, peek_only=lite)
+        deferred = []
+        if signals is None:
+            signals = {}
+            deferred.append('signals')
+        else:
+            actions.update(sig_actions)
+
         research_rows = []
         for row in self.store.rows("research/index.csv"):
             target = self.store.root / row["path"]
             research_rows.append({**row, "size_bytes": target.stat().st_size if target.is_file() else None})
+
+        reviews = self.store.records("reviews")
+        if lite:
+            reviews = [{k: v for k, v in r.items() if k != "body"} for r in reviews]
+            following_val = None
+            filings_val = []
+            deferred.extend(['following', 'filings'])
+        else:
+            from .following.service import view as following_view
+            following_val = following_view(self.store, raw)
+            filings_val = self.store.rows("filings/events.csv")
+
         return {'setup': setup_state(self.store), "portfolio": p, "files": file_catalog(self.store), "brief_changes": changes_view(self.store), "research": research_rows,
-                'following': following_view(self.store, raw),
+                'following': following_val,
                 'actions': actions,
-                'signals': json.loads(exact_json(signals)),
-                "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
-                "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
+                'signals': signals,
+                "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": reviews, "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
+                "calendar": self.store.rows("calendar.csv"), "filings": filings_val, "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "research_runs": self.jobs.research_runs(), "remote": self.remote_info(is_phone=is_phone),
                 'home_radar': home_radar(self.store, raw),
+                'capabilities': market_capabilities(self.store),
                 'merrill_batch': self.merrill_batch.status(),
-                'market_refresh': self.market_refresh.status()}
+                'market_refresh': self.market_refresh.status(),
+                **({'deferred': deferred, 'reviews_bodies_deferred': True} if lite else {})}
 
     def post(self, route, data):
         s = self.store
@@ -220,7 +291,23 @@ class App:
                 raise ValueError('Refresh force must be true or false')
             return self.market_refresh.start(force=data.get('force', False))
         if route == '/api/collect/news':
-            return refresh_news(s, data.get('tickers'))
+            tickers = data.get('tickers') or []
+            include_macro = bool(data.get('include_macro')) or any(str(t).upper() == 'MACRO' for t in tickers)
+            non_macro = [t for t in tickers if str(t).upper() != 'MACRO']
+            res = refresh_news(s, non_macro) if (non_macro or not include_macro) else {'updated': 0, 'items': 0, 'tickers': [], 'errors': []}
+            if include_macro:
+                res['macro'] = refresh_macro_news(s)
+            return res
+        if route == '/api/collect/fundamentals':
+            from .fundamentals import refresh_fundamentals, refresh_macro_fundamentals, sync_earnings_calendar
+            tickers = data.get('tickers')
+            force = bool(data.get('force', True))
+            res = refresh_fundamentals(s, tickers, force=force)
+            cal = sync_earnings_calendar(s, tickers)
+            res['calendar'] = cal
+            if not tickers:
+                res['macro'] = refresh_macro_fundamentals(s)
+            return res
         if route == '/api/collect/merrill':
             return self.merrill_batch.start(data.get('tickers'), capture_story=data.get('capture_story', True))
         if route == '/api/collect/merrill/stop':
@@ -351,10 +438,22 @@ class App:
             status = str(data.get("status", "confirmed"))
             if status not in {"confirmed", "estimated", "reported"}:
                 raise ValueError("Choose confirmed, estimated or reported")
+            from .fundamentals import CALENDAR_FIELDS
             with s.lock:
-                rows = [r for r in s.rows("calendar.csv") if not (r["ticker"] == ticker and r["date"] == event_date)]
-                rows.append({"ticker": ticker, "date": event_date, "status": status, "source": source, "confirmed_at": now()})
-                s.put_rows("calendar.csv", sorted(rows, key=lambda r: r["date"]))
+                rows = [
+                    {
+                        "ticker": str(r.get("ticker") or "").upper(),
+                        "date": str(r.get("date") or ""),
+                        "status": str(r.get("status") or ""),
+                        "source": str(r.get("source") or ""),
+                        "confirmed_at": str(r.get("confirmed_at") or ""),
+                        "fetched_at": str(r.get("fetched_at") or ""),
+                    }
+                    for r in s.rows("calendar.csv")
+                    if not (r.get("ticker") == ticker and r.get("date") == event_date)
+                ]
+                rows.append({"ticker": ticker, "date": event_date, "status": status, "source": source, "confirmed_at": now(), "fetched_at": ""})
+                s.put_rows("calendar.csv", sorted(rows, key=lambda r: r["date"]), CALENDAR_FIELDS)
             return {"message": "Sourced earnings date saved"}
         if route == "/api/watchlist":
             ticker = str(data.get("ticker", "")).strip().upper()
@@ -434,9 +533,19 @@ def make_server(app, port=0, *, remote_only=False):
                 data = json.dumps(data, ensure_ascii=False).encode()
             elif isinstance(data, str):
                 data = data.encode()
+            use_gzip = (
+                len(data) >= 4096
+                and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+                and not (headers and "Content-Encoding" in headers)
+            )
+            if use_gzip:
+                data = gzip.compress(data, compresslevel=5)
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             for name, value in (headers or {}).items():
@@ -455,7 +564,10 @@ def make_server(app, port=0, *, remote_only=False):
             q = parse_qs(path.query)
             try:
                 if path.path == "/api/state":
-                    return self.send(app.state(is_phone=remote_only))
+                    lite = q.get("lite", [""])[0] in {"1", "true"} or self.headers.get("X-Holdview-Lite") == "1"
+                    return self.send(app.state(is_phone=remote_only, lite=lite))
+                if path.path == "/api/state/section":
+                    return self.send(app.state_section(q.get("name", [""])[0], path=q.get("path", [""])[0]))
                 if path.path == '/api/refresh/status':
                     return self.send(app.market_refresh.status())
                 if path.path == '/api/collect/merrill/status':
@@ -532,6 +644,22 @@ def make_server(app, port=0, *, remote_only=False):
                     from .market import price_cache_base
                     price_cache_base(ticker)
                     return self.send({"quote": latest_quote(app.store, ticker), "spy": latest_quote(app.store, "SPY")})
+                if path.path == "/api/news":
+                    from .market import price_cache_base
+                    from .news import load_news_record
+                    ticker = (q.get("ticker", ["MACRO"])[0] or "MACRO").upper()
+                    if ticker != "MACRO":
+                        price_cache_base(ticker)
+                    return self.send({"ticker": ticker, **load_news_record(app.store, ticker)})
+                if path.path == "/api/news/all":
+                    from .news import all_news_view
+                    return self.send(out(all_news_view(app.store, portfolio(app.store, raw=True))))
+                if path.path == "/api/fundamentals":
+                    from .market import price_cache_base
+                    from .fundamentals import load_fundamentals_record
+                    ticker = q.get("ticker", [""])[0].upper()
+                    price_cache_base(ticker)
+                    return self.send(load_fundamentals_record(app.store, ticker))
                 if path.path == '/api/action':
                     from .actions import action_for
                     ticker = q.get('ticker', [''])[0].upper()

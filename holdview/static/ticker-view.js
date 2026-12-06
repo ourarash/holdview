@@ -5,6 +5,7 @@ import { reviewView } from "./review-ui.js";
 import { evidencePanel } from "./evidence-ui.js";
 import { briefReader, bindBriefReader } from "./brief-reader.js";
 import { optionCards, bindOptionCards } from "./option-cards.js";
+import { renderBriefMarketSummary, renderMarketSkeleton, renderSkeletonCard, renderTickerMarketPanel } from "./market-panels.js";
 export function setupTickerView({
   state,
   $,
@@ -64,12 +65,24 @@ export function setupTickerView({
     );
     watchActiveJob(activeJob);
     if (state.tab === "review") {
-      const review = state.data.reviews.find(
+      let review = state.data.reviews.find(
         (r) =>
           r.kind === "review" &&
           r.ticker === state.ticker &&
           (!state.reviewPath || r.path === state.reviewPath),
       );
+      if (review && review.body == null && !activeJob) {
+        const curTicker = state.ticker;
+        const targetPath = review.path;
+        target.innerHTML = renderSkeletonCard({ title: `Saved ${esc(curTicker)} review`, rows: 5 });
+        try {
+          const loaded = await api(`/api/state/section?name=review_body&path=${encodeURIComponent(targetPath)}`);
+          if (!target.isConnected || state.view !== "ticker" || state.ticker !== curTicker || state.tab !== "review") return;
+          review.body = loaded.body || "";
+        } catch {
+          review.body = review.body || "";
+        }
+      }
       target.innerHTML =
         runningBanner(activeJob, `Running ${state.ticker} review…`) +
         freshnessNotice(
@@ -105,6 +118,7 @@ export function setupTickerView({
       const docCoverage = evidencePanel({ data: state.data, esc, button, money, ticker: state.ticker });
       const pastDecisions = state.data.journal.filter((j) => j.ticker === state.ticker);
       const unifiedExtras =
+        `<div id="briefMarketStrip" style="margin-top:16px"><div class="brief-market-summary" aria-busy="true"><span class="skeleton-line med"></span></div></div>` +
         (latestReview
           ? `<div class="triage-row" style="margin-top:16px"><div><strong>Dated review snapshot</strong><small>${esc(latestReview.created?.slice(0, 10) || "")} · Multi-agent review saved separately</small></div><button type="button" class="pill-btn" data-tab="review">Open past review →</button></div>`
           : "") +
@@ -175,6 +189,28 @@ export function setupTickerView({
           `<div class="button-row">${button("Choose sources & create brief", "brief", `data-symbol="${state.ticker}"`, true)}</div>` +
           `${unifiedExtras}` +
           `</div>`;
+      const stripEl = target.querySelector("#briefMarketStrip");
+      const curTicker = state.ticker;
+      if (stripEl) {
+        Promise.all([
+          api(`/api/news?ticker=${encodeURIComponent(curTicker)}`).catch(() => ({})),
+          api(`/api/fundamentals?ticker=${encodeURIComponent(curTicker)}`).catch(() => ({})),
+        ]).then(([newsData, fundData]) => {
+          if (!stripEl.isConnected || state.view !== "ticker" || state.ticker !== curTicker || state.tab !== "brief") return;
+          stripEl.innerHTML = renderBriefMarketSummary({ ticker: curTicker, newsData, fundData, esc });
+        });
+      }
+    } else if (state.tab === "market") {
+      const curTicker = state.ticker;
+      target.innerHTML = renderMarketSkeleton();
+      const [newsData, fundData] = await Promise.all([
+        api(`/api/news?ticker=${encodeURIComponent(curTicker)}`).catch(() => ({})),
+        api(`/api/fundamentals?ticker=${encodeURIComponent(curTicker)}`).catch(() => ({})),
+      ]);
+      if (!target.isConnected || state.view !== "ticker" || state.ticker !== curTicker || state.tab !== "market") return;
+      const holding = state.data?.portfolio?.holdings?.find((h) => h.ticker === curTicker);
+      const price = state.tickerQuotes?.[curTicker]?.price ?? holding?.quote?.price ?? holding?.price ?? null;
+      target.innerHTML = renderTickerMarketPanel({ ticker: curTicker, newsData, fundData, price, esc, button });
     } else if (state.tab === "files") {
       target.innerHTML = holdingFiles({ files: state.data.files, ticker: state.ticker, esc, button });
     } else if (state.tab === "lots") {

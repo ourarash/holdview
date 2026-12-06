@@ -35,6 +35,8 @@ def save_defaults(store, data, kind='review'):
 
 
 def refresh_all(store, *, progress=None):
+    import inspect
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     notify = progress or (lambda phase, message, *counts: None)
     notify('prices', 'Checking latest available market prices…')
     from .claims.store import claims
@@ -43,49 +45,121 @@ def refresh_all(store, *, progress=None):
     inactive = {r['ticker']:r for r in positions if r.get('active_ticker') == 'false' and r['ticker'] not in active and r['asset_type'] not in {'cash','money_market'}}
     claim_tickers = {r['ticker'] for r in claims(store) if r['ticker']} | {r['benchmark'] for r in claims(store) if r['ticker']}
     existing = {h['ticker'] for h in portfolio(store)['holdings'] if h.get('asset_type') not in {'cash','money_market'} and h.get('active_ticker') != 'false'} | {r['ticker'] for r in store.rows('watchlist.csv')} | {'SPY'} if claim_tickers else set()
-    prices = refresh_many(store, sorted((existing | claim_tickers)-inactive.keys())) if claim_tickers else refresh_many(store)
+    target_tickers = sorted((existing | claim_tickers) - inactive.keys()) if claim_tickers else None
+    rm_params = inspect.signature(refresh_many).parameters
+    rm_kwargs = {}
+    if 'progress' in rm_params:
+        rm_kwargs['progress'] = lambda done, tot, sym: notify('prices', f'Checking market prices · {sym} · {done} of {tot}', done, tot)
+    if target_tickers is not None:
+        prices = refresh_many(store, target_tickers, **rm_kwargs)
+    else:
+        prices = refresh_many(store, **rm_kwargs)
     statuses = {}
     contact_ready = sec_contact_ready(store)
     tickers = sorted(set(prices['results']) | set(prices['errors']))
-    for index, ticker in enumerate(tickers, 1):
-        notify('filings', f'Checking SEC filings · {ticker} · {index} of {len(tickers)}' if contact_ready else 'Prices checked. Optional SEC filing checks skipped—not set up.', index - 1, len(tickers))
+    sec_lock = threading.Lock()
+    sec_last = [0.0]
+
+    etf_tickers = {
+        str(r.get('ticker') or '').upper()
+        for r in positions
+        if r.get('asset_type') in {'etf', 'bond_fund'} and r.get('ticker')
+    }
+
+    def _check_one_filing(ticker):
         result = prices['results'].get(ticker, {})
-        statuses[ticker] = {'prices': 'error' if ticker in prices['errors'] else 'cached' if result.get('cached') else 'updated',
-                            'price_error': prices['errors'].get(ticker, '')}
-        if ticker == 'SPY':
-            statuses[ticker]['filings'] = 'skipped: benchmark ETF'
-        elif not contact_ready:
-            statuses[ticker]['filings'] = 'skipped: set SEC contact to fetch filings and sectors'
-        else:
-            try:
-                fetched = refresh_filings(store, ticker)
-                statuses[ticker].update(filings='updated', filing_count=fetched['filings'], sector=fetched['sector'])
-            except ValueError as exc:
-                statuses[ticker].update(filings='error', filing_error=str(exc))
-        if contact_ready and ticker != 'SPY':
-            time.sleep(.12)  # Pace actual SEC requests, not skipped checks.
+        row_status = {
+            'prices': 'error' if ticker in prices['errors'] else 'cached' if result.get('cached') else 'updated',
+            'price_error': prices['errors'].get(ticker, ''),
+        }
+        if ticker == 'SPY' or ticker in etf_tickers:
+            row_status['filings'] = 'skipped: ETF/fund' if ticker in etf_tickers else 'skipped: benchmark ETF'
+            return ticker, row_status
+        if not contact_ready:
+            row_status['filings'] = 'skipped: set SEC contact to fetch filings and sectors'
+            return ticker, row_status
+        with sec_lock:
+            wait = 0.13 - (time.monotonic() - sec_last[0])
+            if wait > 0:
+                time.sleep(wait)
+            sec_last[0] = time.monotonic()
+        try:
+            fetched = refresh_filings(store, ticker, max_age_seconds=21600)
+            row_status.update(filings='updated', filing_count=fetched['filings'], sector=fetched['sector'])
+        except ValueError as exc:
+            row_status.update(filings='error', filing_error=str(exc))
+        return ticker, row_status
+
+    if not tickers:
+        pass
+    elif not contact_ready:
+        notify('filings', 'Prices checked. Optional SEC filing checks skipped—not set up.', 0, len(tickers))
+        for ticker in tickers:
+            _, statuses[ticker] = _check_one_filing(ticker)
+    else:
+        total_filings = len(tickers)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = {pool.submit(_check_one_filing, t): t for t in tickers}
+            done = 0
+            for future in as_completed(futures):
+                ticker, row_status = future.result()
+                statuses[ticker] = row_status
+                done += 1
+                notify('filings', f'Checking SEC filings · {ticker} · {done} of {total_filings}', done, total_filings)
     for ticker,row in inactive.items():
         statuses[ticker] = {'prices':'skipped','price_skip_reason':'no_active_ticker',
                            'name':row.get('description') or ticker,'identifier':row.get('cusip') or ticker,
                            'price_note':'No active ticker was supplied in the import. The imported holding and value are preserved.',
                            'filings':'skipped: no active ticker in import'}
     from .signals import reading
-    notify('signals', 'Updating trend calculations from saved prices…')
     p = portfolio(store, raw=True)
+    queue_len = len(p['queue'])
+    notify('signals', f'Updating trend calculations ({queue_len} holdings)…', 0, queue_len or 1)
     signals = {}
-    for entry in p['queue']:
+    for idx, entry in enumerate(p['queue'], 1):
         ticker = entry['ticker']
         try:
             result = reading(store, ticker, interval='1d', source='', portfolio=p, log_source='batch')
             signals[ticker] = {'bar': result['bar'], 'label': result['label']}
         except ValueError as exc:
             signals[ticker] = {'error': str(exc)}
+        if idx == queue_len or idx % 5 == 0:
+            notify('signals', f'Updating trend calculations · {idx} of {queue_len}', idx, queue_len)
+    from .news import default_tickers, refresh_macro_news, refresh_news
+    fallback_tickers = [t for t in tickers if t != 'SPY']
+    top_news = default_tickers(store, max_count=12) or fallback_tickers
+    top_stocks = default_tickers(store, max_count=12, stocks_only=True) or fallback_tickers
+    notify('news', f'Checking latest news ({len(top_news)} top holdings)…', 0, max(1, len(top_news)))
+    news_result = refresh_news(
+        store,
+        top_news,
+        max_age_seconds=3600,
+        progress=lambda done, tot, sym: notify('news', f'Checking news · {sym} · {done} of {tot}', done, tot),
+    ) if top_news else {'updated': 0, 'items': 0, 'tickers': [], 'errors': []}
+    macro_result = refresh_macro_news(store, max_age_seconds=3600)
+    from .fundamentals import refresh_fundamentals, refresh_macro_fundamentals, sync_earnings_calendar
+    notify('fundamentals', f'Updating SEC XBRL & fundamentals ({len(top_stocks)} stocks)…', 0, max(1, len(top_stocks)))
+    fund_result = refresh_fundamentals(
+        store,
+        top_stocks,
+        progress=lambda done, tot, sym: notify('fundamentals', f'Updating fundamentals · {sym} · {done} of {tot}', done, tot),
+    ) if top_stocks else {'updated': 0, 'tickers': [], 'errors': []}
+    notify('calendar', f'Syncing earnings calendar ({len(top_stocks)} stocks)…', 0, max(1, len(top_stocks)))
+    cal_result = sync_earnings_calendar(
+        store,
+        top_stocks,
+        max_age_seconds=21600,
+        progress=lambda done, tot, sym: notify('calendar', f'Syncing earnings calendar · {sym} · {done} of {tot}', done, tot),
+    ) if top_stocks else {'updated': 0, 'errors': []}
+    macro_fund_result = refresh_macro_fundamentals(store)
     from .following.service import refresh as refresh_following
     from .claims.scoring import score_all
     if claim_tickers:
         score_all(store,persist=True)
     notify('following', 'Checking enabled disclosure sources…')
-    return {'tickers': statuses, 'signals': signals, 'following': refresh_following(store, p=p), **prices}
+    return {'tickers': statuses, 'signals': signals, 'news': news_result, 'macro_news': macro_result,
+            'fundamentals': fund_result, 'calendar': cal_result, 'macro_fundamentals': macro_fund_result,
+            'following': refresh_following(store, p=p), **prices}
 
 
 class WeeklyReviews:

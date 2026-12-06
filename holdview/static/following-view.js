@@ -167,7 +167,17 @@ function card(row, esc, compact = false) {
 }
 export function followingHome(state, esc) {
   const feed = state.data.following;
-  if (!feed) return "";
+  if (!feed) {
+    if (state.data?.deferred?.includes("following")) {
+      return (
+        `<section class="card following-home skeleton-card" aria-busy="true">` +
+        `<div class="card-header"><h2>Following</h2></div>` +
+        `<span class="skeleton-line"></span><span class="skeleton-line med"></span><span class="skeleton-line short"></span>` +
+        `</section>`
+      );
+    }
+    return "";
+  }
   const fresh = feed.items.filter((r) => r.new && !r.routine).slice(0, 3);
   return (
     `<section class="card following-home"><div class="card-header"><h2>Following` +
@@ -224,7 +234,17 @@ export function followingStrip(state, ticker, esc) {
 export function followingPage({ state, esc }) {
   const feed = state.data.following,
     tab = state.followingTab || "insiders";
-  if (!feed) return "";
+  if (!feed) {
+    if (state.data?.deferred?.includes("following")) {
+      return (
+        `<section class="card following-page skeleton-card" aria-busy="true">` +
+        `<div class="card-header"><div><h2>Following</h2></div></div>` +
+        `<span class="skeleton-line"></span><span class="skeleton-line med"></span><span class="skeleton-line"></span><span class="skeleton-line short"></span>` +
+        `</section>`
+      );
+    }
+    return "";
+  }
   const scope = state.followingScope || "relevant",
     type = state.followingType || "all";
   const all = feed.items.filter(

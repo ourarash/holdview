@@ -126,6 +126,7 @@
               <button class="tab-btn active" data-view="home">
                 Home <span id="queueCount" class="tab-count">0</span></button
               ><button class="tab-btn" data-view="portfolio">Portfolio</button
+              ><button class="tab-btn" data-view="news">News</button
               ><button class="tab-btn" data-view="research">Research</button
               ><button class="tab-btn" data-view="journal">Journal</button>
             </nav>
@@ -192,7 +193,13 @@
           <div id="dataRefreshStrip" class="data-refresh-strip" role="status" aria-live="polite"></div>
           <div id="notice" role="status"></div>
           <section id="mainContent" aria-live="polite">
-            <div class="card" id="workspaceOpening" role="status">Opening your workspace…</div>
+            <div id="workspaceOpening" class="opening-skeleton">
+              <div class="card" role="status">Opening your workspace…</div>
+              <div class="opening-skeleton-grid" aria-hidden="true">
+                <div class="card skeleton-card"><div class="skeleton-line short"></div><div class="skeleton-line"></div><div class="skeleton-line med"></div><div class="skeleton-line"></div></div>
+                <div class="card skeleton-card"><div class="skeleton-line short"></div><div class="skeleton-line"></div><div class="skeleton-line med"></div><div class="skeleton-line"></div></div>
+              </div>
+            </div>
           </section>
         </div>
       </main>

@@ -1,5 +1,6 @@
 // Four Home anchors: evidence, the current session, balances, and recent runs.
 import { followingHome } from "./following-ui.js";
+import { formatHumanDate, renderMacroStrip, safeExternalUrl } from "./market-panels.js";
 export function homeDashboard({
   state,
   esc,
@@ -167,19 +168,22 @@ export function homeDashboard({
     `${taxBar}</section>`;
 
   const tail = radar.tail;
+  const changedItems = radar.what_changed?.length ? radar.what_changed : radar.feed || [];
   const radarStrip = radar.risk_checks
-    ? `<div class="home-radar-grid"><section class="card"><h3>Since your last visit · Movers &amp; news</h3>` +
-      `${radar.feed?.length ? `<ul class="home-radar-list">${radar.feed.map((item) => `<li><span><button class="ticker-link" data-ticker="${esc(item.ticker)}">${esc(item.ticker)}</button> <span class="badge badge-neutral">${esc(item.kind)}</span> ${item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.title)}</a>` : esc(item.title)}</span><small>${esc(item.date)}</small></li>`).join("")}</ul>` : `<p class="help">No new position changes, filings, or dated news captured yet.</p>`}` +
+    ? `<div class="home-radar-grid"><section class="card"><div class="radar-card-head"><h3>Recent catalysts</h3><button type="button" class="link-btn" data-view="news">All news &amp; filters →</button></div>` +
+      `${changedItems.length ? `<ul class="home-radar-list">${changedItems.map((item) => { const href = safeExternalUrl(item.url); const hd = formatHumanDate(item.date); const badge = item.kind === "news" && item.extra_count > 0 ? `<button type="button" class="badge badge-neutral catalyst-badge badge-link" data-ticker="${esc(item.ticker)}" data-tab="market" title="View all ${esc(item.ticker)} news">${esc(item.badge)}</button>` : `<span class="badge badge-neutral catalyst-badge">${esc(item.badge || item.kind)}</span>`; return `<li><span><button class="ticker-link" data-ticker="${esc(item.ticker)}">${esc(item.ticker)}</button> ${badge} ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(item.title)}</a>` : esc(item.title)}</span><small class="news-date-nowrap" title="${esc(item.date || "")}">${esc(hd)}</small></li>`; }).join("")}</ul>` : `<p class="help">No new position changes, filings, or dated news captured yet.</p>`}` +
       `</section><section class="card"><h3>Next 30 days · Tax &amp; calendar radar</h3>` +
-      `${radar.upcoming_30d?.length ? `<ul class="home-radar-list">${radar.upcoming_30d.map((u) => `<li><span><button class="ticker-link" data-ticker="${esc(u.ticker)}">${esc(u.ticker)}</button> ${esc(u.title)}</span><span class="badge badge-neutral">${esc(u.badge)}</span></li>`).join("")}</ul>` : `<p class="help">No lot flips, confirmed earnings, or journal re-checks in the next 30 days.</p>`}` +
+      `${radar.upcoming_30d?.length ? `<ul class="home-radar-list">${radar.upcoming_30d.map((u) => { const badgeText = u.kind === "earnings" ? `${formatHumanDate(u.date)} · ${u.status === "confirmed" ? "Confirmed" : "Estimated"}` : u.badge; return `<li><span><button class="ticker-link" data-ticker="${esc(u.ticker)}">${esc(u.ticker)}</button> ${esc(u.title)}</span><span class="badge ${u.status === "estimated" ? "badge-neutral" : "badge-ok"}" title="${esc(u.date || "")}">${esc(badgeText)}</span></li>`; }).join("")}</ul>` : `<p class="help">No lot flips, upcoming earnings, or journal re-checks in the next 30 days.</p>`}` +
       `${tail && tail.count ? `<p class="help" style="margin-top:10px">Long tail: <strong>${tail.count} positions</strong> under 1.5% weight (${tail.weight_pct}% total; top 5 = ${tail.top5_weight_pct}%). <button class="link-btn" data-action="portfolio-filter" data-filter="tail">View long-tail →</button></p>` : ""}` +
       `</section></div>`
     : "";
+  const macroStrip = radar.macro_news ? renderMacroStrip({ macroNews: radar.macro_news, esc, button }) : "";
 
   return (
     snapshot(`${coverage}${changes}`, {compact:true}) +
     briefingCard +
     radarStrip +
+    macroStrip +
     `<details class="card home-session" open><summary>Daily review · ${queue.filter(q=>q.status!=="decided").length} flagged</summary>${session}</details>` +
     (evidence ? `<details class="card home-documents"><summary>Missing evidence &amp; source coverage</summary>${evidence}</details>` : "") +
     (inbox ? `<details class="card"><summary>New files to import</summary>${inbox}</details>` : "") +

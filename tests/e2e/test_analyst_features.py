@@ -11,7 +11,7 @@ def test_home_radar_briefing_and_portfolio_filters(browser_page):
     page = browser_page
     expect(page.get_by_role('region', name='Portfolio Analyst Briefing')).to_be_visible()
     expect(page.locator('.home-risk-strip .risk-pill')).to_have_count(3)
-    expect(page.get_by_text('Since your last visit')).to_be_visible()
+    expect(page.get_by_text('Recent catalysts')).to_be_visible()
     expect(page.get_by_text('Next 30 days · Tax & calendar radar')).to_be_visible()
     expect(page.locator('.briefing-tax-bar .filter-pill.active')).to_have_count(0)
 

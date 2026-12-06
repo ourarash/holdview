@@ -166,3 +166,18 @@ def test_optional_filings_and_import_without_active_ticker_are_skips_not_errors(
     expect(page.get_by_role('button',name='Retry refresh',exact=True)).to_have_count(0)
     page.get_by_role('button',name='Done',exact=True).click()
     expect(page.locator('#modal')).not_to_be_visible()
+
+
+def test_news_unavailable_shows_on_refresh_strip_while_keeping_core_complete(browser_page):
+    page=browser_page
+    value={'id':'news-warn','status':'complete','finished_at':'2026-12-06T11:05:00+00:00','timezone':'America/Los_Angeles',
+           'summary':{'prices_updated':5,'filings_updated':5,'prices_skipped':0,'tickers_with_errors':0,'sec_contact_needed':False,
+                      'news_updated':0,'news_errors':2,'macro_news_status':'error','news_unavailable':True},
+           'tickers':{'NVDA':{'prices':'updated','filings':'updated'}}}
+    page.route('**/api/refresh/start',lambda route:route.fulfill(json=value))
+    page.get_by_role('button',name='Refresh prices and filings',exact=True).click()
+    expect(page.locator('#dataRefreshStrip')).to_contain_text('Refreshed')
+    expect(page.locator('#dataRefreshStrip')).to_contain_text('1 source needs attention')
+    expect(page.locator('#modalBody')).to_contain_text('News unavailable (cached items preserved)')
+    page.get_by_role('button',name='Done',exact=True).click()
+    expect(page.locator('#modal')).not_to_be_visible()

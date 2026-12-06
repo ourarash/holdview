@@ -576,7 +576,7 @@ export function setupAgentUI(host) {
         conversation_id: session.id,
         title: session.title,
         web: true,
-        ticker: state.view === "ticker" ? state.ticker : "",
+        ticker: state.view === "ticker" ? state.ticker : (session.ticker || ""),
         chart:
           state.chartContext &&
           ((state.view === "ticker" && state.tab === "chart") ||
@@ -1015,13 +1015,23 @@ export function setupAgentUI(host) {
       $("#groupInput").value = question;
     },
     switchTab,
-    compose(text) {
+    compose(text, options = {}) {
       if (researchThreads.isOpen) leaveResearch();
-      if (active === "group") group.draft = text;
-      else chats[active].draft = text;
+      const targetTicker = options?.ticker ? String(options.ticker).toUpperCase() : "";
+      if (active === "group") {
+        group.draft = text;
+        if (targetTicker) group.ticker = targetTicker;
+      } else {
+        chats[active].draft = text;
+        if (targetTicker) chats[active].ticker = targetTicker;
+      }
       const input = active === "group" ? $("#groupInput") : $("#chatInput");
       input.value = text;
       input.focus();
+      renderContexts();
+    },
+    currentTicker() {
+      return (current()?.ticker || "").trim();
     },
     refreshContext() {
       updateContextLabel();

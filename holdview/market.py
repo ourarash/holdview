@@ -192,7 +192,7 @@ def refresh_prices(store, ticker, source, *, use_cache=False, interval="1d"):
     return {"rows": len(rows), "ticker": ticker, "interval": interval}
 
 
-def refresh_many(store, tickers=None, use_cache=False):
+def refresh_many(store, tickers=None, use_cache=False, progress=None):
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from .quotes import latest_quote
     if tickers is None:
@@ -204,14 +204,19 @@ def refresh_many(store, tickers=None, use_cache=False):
     for ticker in tickers:
         price_cache_base(ticker, "yahoo")
     results, errors = {}, {}
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    total = len(tickers)
+    with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {pool.submit(refresh_prices, store, t, "yahoo", use_cache=use_cache): t for t in tickers}
+        done = 0
         for future in as_completed(futures):
             ticker = futures[future]
             try:
                 results[ticker] = future.result()
             except ValueError as exc:
                 errors[ticker] = str(exc)
+            done += 1
+            if progress is not None:
+                progress(done, total, ticker)
     return {"results": results, "errors": errors, "quotes": {t: latest_quote(store, t) for t in tickers}}
 
 
@@ -236,18 +241,41 @@ SIC_SECTORS = [(100, 999, "Consumer Staples"), (1000, 1499, "Materials"), (1300,
                (7000, 7299, "Consumer Discretionary"), (7370, 7379, "Technology"), (8000, 8099, "Healthcare")]
 
 
-def refresh_filings(store, ticker):
+def refresh_filings(store, ticker, *, max_age_seconds=0):
     user_agent = store.settings().get("sec_user_agent", "") or os.environ.get("SEC_USER_AGENT", "")
     if not user_agent or "@" not in user_agent:
         raise ValueError("This needs SEC_USER_AGENT identifying you and a contact email (SEC fair-access requirement)")
     headers = {"User-Agent": user_agent}
-    catalog = store.path("filings/tickers.csv")
-    entries = store.rows("filings/tickers.csv")
+    sym = ticker.upper()
+    if max_age_seconds > 0:
+        with store.lock:
+            status_row = next((r for r in store.rows("filings/status.csv") if r.get("ticker", "").upper() == sym), None)
+            sector_row = next((r for r in store.rows("sectors.csv") if r.get("ticker", "").upper() == sym), None)
+            existing_events = store.rows("filings/events.csv")
+        if status_row and sector_row and status_row.get("checked_at"):
+            try:
+                checked_dt = datetime.fromisoformat(str(status_row["checked_at"]).replace("Z", "+00:00"))
+                if checked_dt.tzinfo is None:
+                    checked_dt = checked_dt.replace(tzinfo=timezone.utc)
+                age = (datetime.now(timezone.utc) - checked_dt.astimezone(timezone.utc)).total_seconds()
+                if 0 <= age <= max_age_seconds:
+                    return {
+                        "ticker": ticker,
+                        "filings": sum(r.get("ticker", "").upper() == sym for r in existing_events),
+                        "sector": sector_row.get("sector", "unclassified"),
+                        "cached": True,
+                    }
+            except ValueError:
+                pass
+    with store.lock:
+        entries = store.rows("filings/tickers.csv")
     if not entries:
         raw = fetch_json("https://www.sec.gov/files/company_tickers.json", headers)
         entries = [{"ticker": r["ticker"], "cik": str(r["cik_str"]), "name": r["title"]} for r in raw.values()]
-        store.put_rows("filings/tickers.csv", entries)
-    company = next((r for r in entries if r["ticker"] == ticker.upper()), None)
+        with store.lock:
+            if not store.rows("filings/tickers.csv"):
+                store.put_rows("filings/tickers.csv", entries)
+    company = next((r for r in entries if r["ticker"] == sym), None)
     if not company:
         raise ValueError("Ticker is not in SEC's company mapping; it stays unclassified")
     raw = fetch_json("https://data.sec.gov/submissions/CIK" + company["cik"].zfill(10) + ".json", headers)
@@ -255,29 +283,40 @@ def refresh_filings(store, ticker):
     required = ("accessionNumber", "form", "filingDate", "primaryDocument")
     if not all(k in recent for k in required) or len({len(recent[k]) for k in required}) != 1:
         raise ValueError("SEC submission schema did not match the expected fields")
-    old = {r["accession"]: r for r in store.rows("filings/events.csv")}
-    for i, accession in enumerate(recent["accessionNumber"]):
-        form = recent["form"][i]
-        if form not in {"10-Q", "10-K", "8-K", "20-F", "6-K"}:
-            continue
-        old[accession] = {"ticker": ticker.upper(), "date": recent["filingDate"][i], "form": form, "accession": accession,
-                          "first_seen": old.get(accession, {}).get("first_seen") or now(),
-                          "url": f"https://www.sec.gov/Archives/edgar/data/{int(company['cik'])}/{accession.replace('-', '')}/{recent['primaryDocument'][i]}"}
-    store.put_rows("filings/events.csv", sorted(old.values(), key=lambda r: r["date"]), ["ticker", "date", "form", "accession", "url", "first_seen"])
     sic = int(raw.get("sic") or 0)
-    mapping = store.rows("sic-sectors.csv")
-    if not mapping:
-        mapping = [{"sic_from": str(lo), "sic_through": str(hi), "sector": sector} for lo, hi, sector in SIC_SECTORS]
-        store.put_rows("sic-sectors.csv", mapping)
-    matching = [(int(r["sic_through"]) - int(r["sic_from"]), r["sector"]) for r in mapping if int(r["sic_from"]) <= sic <= int(r["sic_through"])]
-    sector = min(matching)[1] if matching else "unclassified"
-    sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
-    sectors[ticker.upper()] = {"ticker": ticker.upper(), "sic": str(sic), "sector": sector, "source": "SEC EDGAR fixed SIC mapping", "as_of": store.today().isoformat()}
-    store.put_rows("sectors.csv", list(sectors.values()))
-    refreshed = {r["ticker"]: r for r in store.rows("filings/status.csv")}
-    refreshed[ticker.upper()] = {"ticker":ticker.upper(), "checked_at":now()}
-    store.put_rows("filings/status.csv", list(refreshed.values()))
-    return {"ticker": ticker, "filings": sum(r["ticker"] == ticker.upper() for r in old.values()), "sector": sector}
+    with store.lock:
+        old = {r["accession"]: r for r in store.rows("filings/events.csv")}
+        events_changed = False
+        for i, accession in enumerate(recent["accessionNumber"]):
+            form = recent["form"][i]
+            if form not in {"10-Q", "10-K", "8-K", "20-F", "6-K"}:
+                continue
+            if accession not in old:
+                events_changed = True
+                old[accession] = {
+                    "ticker": sym,
+                    "date": recent["filingDate"][i],
+                    "form": form,
+                    "accession": accession,
+                    "first_seen": now(),
+                    "url": f"https://www.sec.gov/Archives/edgar/data/{int(company['cik'])}/{accession.replace('-', '')}/{recent['primaryDocument'][i]}",
+                }
+        if events_changed:
+            store.put_rows("filings/events.csv", sorted(old.values(), key=lambda r: r["date"]), ["ticker", "date", "form", "accession", "url", "first_seen"])
+        mapping = store.rows("sic-sectors.csv")
+        if not mapping:
+            mapping = [{"sic_from": str(lo), "sic_through": str(hi), "sector": sector} for lo, hi, sector in SIC_SECTORS]
+            store.put_rows("sic-sectors.csv", mapping)
+        matching = [(int(r["sic_through"]) - int(r["sic_from"]), r["sector"]) for r in mapping if int(r["sic_from"]) <= sic <= int(r["sic_through"])]
+        sector = min(matching)[1] if matching else "unclassified"
+        sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
+        sectors[sym] = {"ticker": sym, "sic": str(sic), "sector": sector, "source": "SEC EDGAR fixed SIC mapping", "as_of": store.today().isoformat()}
+        store.put_rows("sectors.csv", list(sectors.values()))
+        refreshed = {r["ticker"]: r for r in store.rows("filings/status.csv")}
+        refreshed[sym] = {"ticker": sym, "checked_at": now()}
+        store.put_rows("filings/status.csv", list(refreshed.values()))
+        total_filings = sum(r["ticker"] == sym for r in old.values())
+    return {"ticker": ticker, "filings": total_filings, "sector": sector}
 
 
 def adjusted_chart_rows(rows):

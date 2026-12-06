@@ -63,14 +63,40 @@ class DailyRefresh:
             rows = result.get('tickers', {})
             errors = sum(bool(r.get('price_error') or r.get('filing_error')) for r in rows.values())
             contact_needed = any('SEC contact' in r.get('filings', '') for r in rows.values())
+            news_res = result.get('news') or {}
+            macro_res = result.get('macro_news') or {}
+            fund_res = result.get('fundamentals') or {}
+            cal_res = result.get('calendar') or {}
+            news_errors = list(news_res.get('errors') or [])
+            fund_errors = list(fund_res.get('errors') or [])
+            cal_errors = list(cal_res.get('errors') or [])
+            macro_failed = macro_res.get('status') == 'error'
+            news_unavailable = bool(news_errors or macro_failed)
+            fundamentals_unavailable = bool(fund_errors or cal_errors)
             summary = {'prices_updated': sum(r.get('prices') == 'updated' for r in rows.values()),
                        'filings_updated': sum(r.get('filings') == 'updated' for r in rows.values()),
                        'prices_skipped': sum(r.get('prices') == 'skipped' for r in rows.values()),
-                       'tickers_with_errors': errors, 'sec_contact_needed': contact_needed}
+                       'tickers_with_errors': errors, 'sec_contact_needed': contact_needed,
+                       'news_updated': int(news_res.get('updated') or 0),
+                       'news_errors': len(news_errors),
+                       'macro_news_status': str(macro_res.get('status') or ('skipped' if not macro_res else 'updated')),
+                       'news_unavailable': news_unavailable,
+                       'fundamentals_updated': int(fund_res.get('updated') or 0),
+                       'fundamentals_errors': len(fund_errors),
+                       'fundamentals_unavailable': fundamentals_unavailable,
+                       'calendar_updated': int(cal_res.get('updated') or 0),
+                       'calendar_errors': len(cal_errors)}
+            notes = []
+            if news_unavailable:
+                notes.append('News unavailable')
+            if fundamentals_unavailable:
+                notes.append('Fundamentals unavailable')
+            stage = ('Finished checking prices and filings · ' + ', '.join(notes)
+                     if notes and not errors else 'Finished checking prices and filings.')
             with self.lock:
                 self.result = result
                 self.current.update(status='partial' if errors else 'complete',
-                                    phase='done', stage='Finished checking prices and filings.',
+                                    phase='done', stage=stage,
                                     finished_at=now(), tickers=rows, summary=summary)
                 if not errors:
                     self.current['last_complete_at'] = self.current['finished_at']
