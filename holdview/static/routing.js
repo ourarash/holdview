@@ -53,7 +53,9 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
               ? route.tab === "scorecard"
                 ? "scorecard"
                 : "entries"
-              : undefined,
+              : route.view === "home" || !route.view
+                ? route.tab
+                : undefined,
         );
       history.replaceState(null, "", hash);
       last = hash;

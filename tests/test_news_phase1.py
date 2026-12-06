@@ -114,7 +114,8 @@ def test_finnhub_news_headers_cache_preservation_and_secret_non_leakage(store, m
 
     fail_res = refresh_news(store, ["NVDA", "ORCL"], fetcher=fail_429)
     assert len(fail_res["errors"]) == 2
-    assert len(attempts) == 1  # Stops hitting remaining tickers after HTTP 429.
+    assert len(attempts) == 2  # Tries fallback provider on NVDA, then defers ORCL with 0 further calls.
+    assert fail_res["coverage"]["deferred"] == 1
     after = load_news_record(store, "NVDA")
     assert after["items"] == rec["items"]
     assert after["fetched_at"] == rec["fetched_at"]

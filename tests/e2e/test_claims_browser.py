@@ -241,6 +241,7 @@ def test_closed_claim_dialog_does_not_replace_another_form_and_run_can_be_reopen
     expect(page.get_by_label('Or paste the post',exact=True)).to_have_value('')
     page.get_by_role('button',name='Close dialog',exact=True).click()
     page.get_by_role('button',name='Home',exact=False).first.click()
+    page.locator('.home-tabs [data-mode="todo"]').click()
     page.locator('.recent-runs > summary').click()
     activity=page.get_by_role('region',name='Research activity',exact=True)
     expect(activity).to_contain_text('Read public call')

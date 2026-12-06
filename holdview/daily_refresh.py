@@ -79,6 +79,7 @@ class DailyRefresh:
                        'tickers_with_errors': errors, 'sec_contact_needed': contact_needed,
                        'news_updated': int(news_res.get('updated') or 0),
                        'news_errors': len(news_errors),
+                       'news_coverage': news_res.get('coverage') or None,
                        'macro_news_status': str(macro_res.get('status') or ('skipped' if not macro_res else 'updated')),
                        'news_unavailable': news_unavailable,
                        'fundamentals_updated': int(fund_res.get('updated') or 0),

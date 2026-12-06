@@ -24,9 +24,10 @@ def following(page):
 
 def test_following_home_queue_details_filters_and_off_by_default_chart_markers(browser_page,app):
     seed(app);page=browser_page;page.reload()
-    expect(page.locator('.following-home')).to_contain_text('SYNTHETIC OWNER')
     expect(page.locator('.session-queue')).to_contain_text('Insider buying')
-    page.locator('.following-home [data-follow-item-id]').first.click()
+    page.locator('.home-tabs [data-mode="news"]').click()
+    expect(page.locator('.home-insiders')).to_contain_text('SYNTHETIC OWNER')
+    page.locator('.home-insiders [data-follow-item-id]').first.click()
     expect(page.get_by_role('heading',name='Following',exact=True)).to_be_visible()
     expect(page.locator('.following-item:focus')).to_have_count(1)
     expect(page.locator('.following-feed .following-item')).to_have_count(2)

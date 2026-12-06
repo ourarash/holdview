@@ -6,7 +6,14 @@ import { evidencePanel } from "./evidence-ui.js";
 import { briefReader, bindBriefReader, refreshBriefLive } from "./brief-reader.js";
 import { latestCaptureFigures } from "./brief-stances.js";
 import { optionCards, bindOptionCards } from "./option-cards.js";
-import { renderBriefMarketSummary, renderMarketSkeleton, renderSkeletonCard, renderTickerMarketPanel } from "./market-panels.js";
+import {
+  renderBriefMarketSummary,
+  renderMarketSkeleton,
+  renderNewsCardRow,
+  renderSkeletonCard,
+  renderTickerMarketPanel,
+  wireNewsCardActions,
+} from "./market-panels.js";
 export function setupTickerView({
   state,
   $,
@@ -14,6 +21,9 @@ export function setupTickerView({
   money,
   button,
   api,
+  toast,
+  showError,
+  modal,
   markdown,
   journalCard,
   washView,
@@ -220,13 +230,55 @@ export function setupTickerView({
       const curTicker = state.ticker;
       target.innerHTML = renderMarketSkeleton();
       const [newsData, fundData] = await Promise.all([
-        api(`/api/news?ticker=${encodeURIComponent(curTicker)}`).catch(() => ({})),
+        api(`/api/news?ticker=${encodeURIComponent(curTicker)}&limit=10`).catch(() => ({})),
         api(`/api/fundamentals?ticker=${encodeURIComponent(curTicker)}`).catch(() => ({})),
       ]);
       if (!target.isConnected || state.view !== "ticker" || state.ticker !== curTicker || state.tab !== "market") return;
       const holding = state.data?.portfolio?.holdings?.find((h) => h.ticker === curTicker);
       const price = state.tickerQuotes?.[curTicker]?.price ?? holding?.quote?.price ?? holding?.price ?? null;
       target.innerHTML = renderTickerMarketPanel({ ticker: curTicker, newsData, fundData, price, esc, button });
+      wireNewsCardActions(target, { api, esc, modal, showError, toast });
+      let loadedCount = Array.isArray(newsData.items) ? newsData.items.length : 0;
+      const moreBtn = target.querySelector("#tickerNewsLoadMore");
+      moreBtn?.addEventListener("click", async () => {
+        const cursor = moreBtn.dataset.cursor || "";
+        if (!cursor) return;
+        moreBtn.disabled = true;
+        try {
+          const next = await api(`/api/news?ticker=${encodeURIComponent(curTicker)}&limit=10&cursor=${encodeURIComponent(cursor)}`);
+          if (!target.isConnected || state.view !== "ticker" || state.ticker !== curTicker || state.tab !== "market") return;
+          const list = target.querySelector("#tickerMarketNewsList");
+          const rows = Array.isArray(next.items) ? next.items : [];
+          if (list) {
+            if (next.expired) {
+              list.innerHTML = rows.map((item) => renderNewsCardRow(item, { esc, contextTicker: curTicker, includeDirect: true })).join("");
+              loadedCount = rows.length;
+            } else if (rows.length) {
+              const seenIds = new Set(
+                Array.from(list.querySelectorAll("[data-article-id]"))
+                  .map((el) => el.dataset.articleId)
+                  .filter(Boolean),
+              );
+              const deduped = rows.filter((item) => !item.article_id || !seenIds.has(item.article_id));
+              if (deduped.length) {
+                list.insertAdjacentHTML("beforeend", deduped.map((item) => renderNewsCardRow(item, { esc, contextTicker: curTicker, includeDirect: true })).join(""));
+                loadedCount += deduped.length;
+              }
+            }
+          }
+          if (next.has_more && next.next_cursor) {
+            moreBtn.dataset.cursor = next.next_cursor;
+            const rem = Math.max(0, Number(next.total_matching || 0) - loadedCount);
+            moreBtn.textContent = `Show more (${rem} remaining)`;
+            moreBtn.disabled = false;
+          } else {
+            moreBtn.closest(".news-load-more-wrap")?.remove();
+          }
+        } catch (err) {
+          if (showError) showError(err);
+          moreBtn.disabled = false;
+        }
+      });
     } else if (state.tab === "files") {
       target.innerHTML = holdingFiles({ files: state.data.files, ticker: state.ticker, esc, button });
     } else if (state.tab === "lots") {

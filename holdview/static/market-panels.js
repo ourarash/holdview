@@ -39,8 +39,8 @@ export function renderNewsPageSkeleton() {
   ).join("");
   return (
     `<section class="card news-page-header" aria-busy="true">` +
-    `<div class="card-header"><div><h2>Market &amp; portfolio news</h2><span class="skeleton-line med" style="margin-top:8px"></span></div></div>` +
-    `<div class="news-filters-bar"><div class="skeleton-line"></div><div class="skeleton-line"></div><div class="skeleton-line"></div><div class="skeleton-line"></div></div>` +
+    `<div class="news-head-row"><div class="news-head-title"><h2>Market &amp; portfolio news</h2></div></div>` +
+    `<div class="news-toolbar"><div class="skeleton-line"></div></div>` +
     `</section>` +
     `<section class="card" aria-busy="true"><ul class="news-feed-list news-page-list">${rows}</ul></section>`
   );
@@ -51,7 +51,324 @@ export function safeExternalUrl(url) {
 }
 
 export function safeImageUrl(url) {
-  return /^https:\/\//i.test(String(url || "").trim()) ? String(url).trim() : "";
+  const clean = String(url || "").trim();
+  if (!/^https:\/\//i.test(clean)) return "";
+  if (clean.toLowerCase().includes("s.yimg.com/rz/stage/p/yahoo_finance_")) return "";
+  return clean;
+}
+
+const SOURCE_MONOGRAMS = {
+  yahoo: "YF",
+  "yahoo finance": "YF",
+  "yahoo finance rss": "YF",
+  benzinga: "BZ",
+  reuters: "RT",
+  seekingalpha: "SA",
+  "seeking alpha": "SA",
+  chartmill: "CM",
+  cnbc: "CN",
+  "cnbc world rss": "CN",
+  "federal reserve rss": "FED",
+  marketwatch: "MW",
+  bloomberg: "BB",
+  sec: "SEC",
+};
+
+export function sourceMonogram(source) {
+  const raw = String(source || "").trim();
+  if (!raw) return "NW";
+  const key = raw.toLowerCase();
+  if (SOURCE_MONOGRAMS[key]) return SOURCE_MONOGRAMS[key];
+  const words = raw.replace(/[^A-Za-z0-9\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  return raw.replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase() || "NW";
+}
+
+export function renderNewsBadges(item, esc, { includeDirect = false } = {}) {
+  const parts = [];
+  if (item?.is_new) parts.push(`<span class="badge badge-info news-new-badge">New</span>`);
+  if (item?.topic === "filing" || item?.is_sec) parts.push(`<span class="badge badge-neutral">SEC Filing</span>`);
+  if (includeDirect && item?.relevance === "direct") parts.push(`<span class="badge badge-ok">Direct</span>`);
+  if (item?.access === "known_subscriber") parts.push(`<span class="badge badge-neutral news-subscriber-badge" title="Known subscriber site">Subscriber</span>`);
+  return parts.join("");
+}
+
+export function renderNewsClusterSources(item, esc) {
+  const others = Array.isArray(item?.cluster_others) ? item.cluster_others : [];
+  if (!others.length) return "";
+  const sourceNames = Array.from(new Set(others.map((o) => o.source).filter(Boolean))).slice(0, 3);
+  const labelNames = sourceNames.length ? ` (${sourceNames.join(", ")}${others.length > sourceNames.length ? ", …" : ""})` : "";
+  const rows = others
+    .map((o) => {
+      const href = safeExternalUrl(o.url);
+      const ts = formatNewsTimestamp(o.published_at, o.published);
+      const sub = o.access === "known_subscriber" ? ` <span class="badge badge-neutral news-subscriber-badge">Subscriber</span>` : "";
+      return (
+        `<li class="news-cluster-item">` +
+        `<strong>${esc(o.source || "News")}</strong>${sub} · <small>${esc(ts.label)}</small>: ` +
+        `${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" data-news-open="${esc(o.article_id || "")}">${esc(o.title)} ↗</a>` : esc(o.title)}` +
+        `</li>`
+      );
+    })
+    .join("");
+  return (
+    `<div class="news-cluster-wrap">` +
+    `<button type="button" class="link-btn news-cluster-toggle" aria-expanded="false">+${others.length} more source${others.length > 1 ? "s" : ""}${esc(labelNames)}</button>` +
+    `<ul class="news-cluster-list" hidden>${rows}</ul>` +
+    `</div>`
+  );
+}
+
+export function renderExpandableSummary(summary, esc, { threshold = 240 } = {}) {
+  const clean = String(summary || "").trim();
+  if (!clean) return "";
+  if (clean.length <= threshold) {
+    return `<p class="help news-feed-summary">${esc(clean)}</p>`;
+  }
+  const shortText = `${clean.slice(0, threshold).trimEnd()}…`;
+  return (
+    `<p class="help news-feed-summary" data-news-summary>` +
+    `<span class="news-summary-short">${esc(shortText)}</span>` +
+    `<span class="news-summary-full" hidden>${esc(clean)}</span> ` +
+    `<button type="button" class="link-btn news-summary-toggle" aria-expanded="false">More</button>` +
+    `</p>`
+  );
+}
+
+export function wireNewsSummaryToggles(root) {
+  if (!root || root.__newsSummaryWired) return;
+  root.__newsSummaryWired = true;
+  root.addEventListener("click", (e) => {
+    const btn = e.target.closest(".news-summary-toggle");
+    if (!btn) return;
+    const wrap = btn.closest("[data-news-summary]");
+    if (!wrap) return;
+    const shortEl = wrap.querySelector(".news-summary-short");
+    const fullEl = wrap.querySelector(".news-summary-full");
+    if (!shortEl || !fullEl) return;
+    const expanded = btn.getAttribute("aria-expanded") === "true";
+    shortEl.hidden = !expanded;
+    fullEl.hidden = expanded;
+    btn.setAttribute("aria-expanded", String(!expanded));
+    btn.textContent = expanded ? "More" : "Less";
+  });
+}
+
+export function wireNewsCardActions(root, { api, esc, modal, showError, toast } = {}) {
+  wireNewsSummaryToggles(root);
+  if (!root || root.__newsCardActionsWired) return;
+  root.__newsCardActionsWired = true;
+  root.addEventListener("click", async (e) => {
+    const clusterBtn = e.target.closest(".news-cluster-toggle");
+    if (clusterBtn) {
+      const wrap = clusterBtn.closest(".news-cluster-wrap");
+      const list = wrap?.querySelector(".news-cluster-list");
+      if (list) {
+        const expanded = clusterBtn.getAttribute("aria-expanded") === "true";
+        list.hidden = expanded;
+        clusterBtn.setAttribute("aria-expanded", String(!expanded));
+      }
+      return;
+    }
+    const readerBtn = e.target.closest("button[data-news-reader]");
+    if (readerBtn && api && modal) {
+      const aid = readerBtn.dataset.newsReader || "";
+      const title = readerBtn.dataset.title || "Article reader";
+      const sym = readerBtn.dataset.symbol || "";
+      const rawUrl = safeExternalUrl(readerBtn.dataset.url);
+      const li = readerBtn.closest(".news-feed-item");
+      if (li) li.classList.add("is-read");
+      if (aid) api("/api/news/seen", { article_ids: [aid], seen: true }).catch(() => {});
+
+      const safeEsc = esc || ((v) => String(v ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch])));
+      const bodyEl = modal(
+        title,
+        `<div class="news-reader-loading skeleton-card" aria-busy="true"><span class="skeleton-line short"></span><span class="skeleton-line"></span><span class="skeleton-line med"></span><span class="skeleton-line"></span></div>`,
+      );
+      try {
+        const res = await api(`/api/news/reader?id=${encodeURIComponent(aid)}`);
+        if (!bodyEl.isConnected) return;
+        const extUrl = safeExternalUrl(res.final_url || res.url || rawUrl);
+        if (!res.ok || res.gated) {
+          bodyEl.innerHTML =
+            `<div class="news-reader-gated">` +
+            `<p class="news-reader-meta">${safeEsc(res.source || "")}${res.domain ? ` · ${safeEsc(res.domain)}` : ""}</p>` +
+            `<p>${safeEsc(res.message || "Subscriber-only or protected article — open in your browser ↗")}</p>` +
+            `<div class="button-row news-reader-actions">` +
+            `${extUrl ? `<a class="primary-pill" href="${safeEsc(extUrl)}" target="_blank" rel="noopener">Open in browser ↗</a>` : ""}` +
+            `<button type="button" class="pill-btn" data-action="ask-news-item" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(title)}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
+            `</div></div>`;
+          bodyEl.querySelector('[data-action="ask-news-item"]')?.addEventListener("click", () => bodyEl.closest("dialog")?.close());
+          return;
+        }
+        const ts = formatNewsTimestamp(res.published_at, res.published);
+        bodyEl.innerHTML =
+          `<div class="news-reader-meta">` +
+          `<span>${safeEsc(res.source || "")}${res.domain ? ` · ${safeEsc(res.domain)}` : ""} · ${safeEsc(ts.label)}</span>` +
+          `<span>${Math.round(Number(res.char_count || 0) / 5)} words</span>` +
+          `</div>` +
+          `<div class="news-reader-actions button-row">` +
+          `<button type="button" class="primary-pill" id="newsReaderSaveFull" data-article-id="${safeEsc(res.article_id || aid)}">Save full text to research</button>` +
+          `${extUrl ? `<a class="pill-btn" href="${safeEsc(extUrl)}" target="_blank" rel="noopener">Open original ↗</a>` : ""}` +
+          `<button type="button" class="pill-btn" data-action="ask-news-item" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
+          `</div>` +
+          `<article class="news-reader-article">${res.html || ""}</article>`;
+
+        const saveFullBtn = bodyEl.querySelector("#newsReaderSaveFull");
+        bodyEl.querySelector('[data-action="ask-news-item"]')?.addEventListener("click", () => bodyEl.closest("dialog")?.close());
+        saveFullBtn?.addEventListener("click", async () => {
+          saveFullBtn.disabled = true;
+          try {
+            await api("/api/news/save", {
+              article_id: res.article_id || aid,
+              ticker: sym || undefined,
+              evidence_kind: "full_text",
+            });
+            saveFullBtn.textContent = "Saved full text ✓";
+            const cardSaveBtn = root.querySelector(`button[data-news-save="${CSS?.escape ? CSS.escape(aid) : aid}"]`);
+            if (cardSaveBtn) {
+              cardSaveBtn.dataset.saved = "1";
+              cardSaveBtn.classList.add("is-saved");
+              cardSaveBtn.textContent = "Saved ✓";
+            }
+            if (toast) toast("Saved full-text article to research/news/saved.json");
+          } catch (err) {
+            if (showError) showError(err);
+            saveFullBtn.disabled = false;
+          }
+        });
+      } catch (err) {
+        if (!bodyEl.isConnected) return;
+        bodyEl.innerHTML =
+          `<div class="news-reader-gated">` +
+          `<p>${safeEsc(err?.message || "Could not load article reader view.")}</p>` +
+          `${rawUrl ? `<div class="button-row"><a class="pill-btn" href="${safeEsc(rawUrl)}" target="_blank" rel="noopener">Open in browser ↗</a></div>` : ""}` +
+          `</div>`;
+      }
+      return;
+    }
+    const openLink = e.target.closest("a[data-news-open]");
+    if (openLink && api) {
+      const aid = openLink.dataset.newsOpen;
+      if (aid) {
+        const li = openLink.closest(".news-feed-item");
+        if (li) li.classList.add("is-read");
+        api("/api/news/seen", { article_ids: [aid], seen: true }).catch(() => {});
+      }
+      return;
+    }
+    const saveBtn = e.target.closest("button[data-news-save]");
+    if (!saveBtn || !api) return;
+    const aid = saveBtn.dataset.newsSave;
+    const isSaved = saveBtn.dataset.saved === "1";
+    saveBtn.disabled = true;
+    try {
+      if (isSaved) {
+        await api("/api/news/unsave", { article_id: aid });
+        saveBtn.dataset.saved = "0";
+        saveBtn.classList.remove("is-saved");
+        saveBtn.textContent = "Save";
+        if (toast) toast("Removed saved news citation");
+      } else {
+        await api("/api/news/save", {
+          article_id: aid,
+          ticker: saveBtn.dataset.symbol || "",
+          title: saveBtn.dataset.title || "",
+          source: saveBtn.dataset.source || "",
+          published_at: saveBtn.dataset.date || "",
+          url: saveBtn.dataset.url || "",
+          excerpt: saveBtn.closest(".news-feed-item")?.querySelector(".news-summary-full, .news-feed-summary")?.textContent || "",
+          evidence_kind: "headline_excerpt",
+        });
+        saveBtn.dataset.saved = "1";
+        saveBtn.classList.add("is-saved");
+        saveBtn.textContent = "Saved ✓";
+        if (toast) toast("Saved citation to research/news/saved.json");
+      }
+    } catch (err) {
+      if (showError) showError(err);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+}
+
+export function renderNewsThumb(item, esc) {
+  const img = safeImageUrl(item?.image);
+  const monogram = sourceMonogram(item?.source);
+  if (img) {
+    return (
+      `<span class="news-thumb-wrap">` +
+      `<img class="news-thumb" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="const m=this.nextElementSibling;this.remove();if(m)m.hidden=false;" />` +
+      `<span class="news-thumb news-monogram" aria-hidden="true" hidden>${esc(monogram)}</span>` +
+      `</span>`
+    );
+  }
+  return `<span class="news-thumb-wrap"><span class="news-thumb news-monogram" aria-hidden="true">${esc(monogram)}</span></span>`;
+}
+
+export function renderNewsCardRow(item, { esc, contextTicker = "", isMacro = false, includeDirect = true } = {}) {
+  const href = safeExternalUrl(item.url);
+  const ts = formatNewsTimestamp(item.published_at, item.published);
+  const aid = String(item.article_id || "");
+  const ariaAsk = `Ask agent about: ${item.title}`;
+  const tickerList =
+    Array.isArray(item.tickers) && item.tickers.length
+      ? item.tickers
+      : [{ ticker: item.ticker || contextTicker, weight_total: item.weight_total }];
+  const tickerBadges = isMacro
+    ? `<span class="badge badge-neutral">MACRO</span>`
+    : contextTicker
+      ? ""
+      : tickerList
+          .filter((t) => t.ticker && t.ticker !== "MACRO")
+          .map(
+            (t) =>
+              `<button type="button" class="ticker-link" data-ticker="${esc(t.ticker)}" data-tab="market">${esc(t.ticker)}</button>` +
+              `${t.weight_total ? `<span class="badge badge-neutral">${Number(t.weight_total).toFixed(1)}%</span>` : ""}`,
+          )
+          .join("");
+  const askSym = contextTicker || item.ticker || "";
+  const saved = Boolean(item.is_saved);
+  const readCls = item.is_unread === false ? " is-read" : "";
+  return (
+    `<li class="news-feed-item${readCls}" data-article-id="${esc(aid)}">` +
+    `${renderNewsThumb(item, esc)}` +
+    `<div class="news-feed-main">` +
+    `<div class="news-feed-meta">` +
+    `${tickerBadges}` +
+    `${renderNewsBadges(item, esc, { includeDirect: !isMacro && includeDirect })}` +
+    `${isMacro && item.topic === "macro" ? "" : !contextTicker && item.topic && item.topic !== "filing" ? `<span class="badge badge-neutral">${esc(item.topic)}</span>` : ""}` +
+    `<small class="news-date-nowrap" title="${esc(ts.full)}">${esc(item.source || "News")} · ${esc(ts.label)}</small>` +
+    `</div>` +
+    `<div class="news-feed-title">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" data-news-open="${esc(aid)}">${esc(item.title)} ↗</a>` : esc(item.title)}</div>` +
+    `${renderExpandableSummary(item.summary, esc)}` +
+    `${renderNewsClusterSources(item, esc)}` +
+    `</div>` +
+    `<div class="news-feed-actions news-row-ask">` +
+    `${aid && href ? `<button type="button" class="pill-btn news-reader-btn" data-news-reader="${esc(aid)}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}">Reader</button>` : ""}` +
+    `${aid ? `<button type="button" class="pill-btn news-save-btn${saved ? " is-saved" : ""}" data-news-save="${esc(aid)}" data-saved="${saved ? "1" : "0"}" data-title="${esc(item.title)}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}" data-symbol="${esc(askSym)}">${saved ? "Saved ✓" : "Save"}</button>` : ""}` +
+    `<button type="button" class="pill-btn" aria-label="${esc(ariaAsk)}" data-action="${isMacro ? "ask-macro-item" : "ask-news-item"}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button>` +
+    `</div>` +
+    `</li>`
+  );
+}
+
+export function formatNewsTimestamp(publishedAt, publishedDate = "") {
+  const rawIso = String(publishedAt || "").trim();
+  if (rawIso && /T\d{2}:\d{2}/.test(rawIso)) {
+    const dt = new Date(rawIso);
+    if (!Number.isNaN(dt.getTime())) {
+      const full = dt.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+      const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
+      if (diffSec >= 0 && diffSec < 60) return { label: "Just now", full };
+      if (diffSec >= 60 && diffSec < 3600) return { label: `${Math.floor(diffSec / 60)} min ago`, full };
+      if (diffSec >= 3600 && diffSec < 86400) return { label: `${Math.floor(diffSec / 3600)}h ago`, full };
+      return { label: formatHumanDate(publishedDate || rawIso), full };
+    }
+  }
+  const hd = formatHumanDate(publishedDate || rawIso);
+  return { label: hd, full: String(publishedDate || rawIso || "") };
 }
 
 export function formatHumanDate(dateStr) {
@@ -563,12 +880,12 @@ export function renderMacroStrip({ macroNews = {}, esc, button }) {
       ? `<div class="home-macro-preview">${preview
           .map((item) => {
             const href = safeExternalUrl(item.url);
-            const hd = formatHumanDate(item.published);
+            const ts = formatNewsTimestamp(item.published_at, item.published);
             return (
               `<div class="home-macro-preview-row">` +
               `<span class="home-macro-preview-main"><span class="badge badge-neutral">${esc(item.topic || "macro")}</span> ` +
               `${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(item.title)}</a>` : esc(item.title)}</span>` +
-              `<small class="news-date-nowrap" title="${esc(item.published || "")}">${esc(hd)}</small>` +
+              `<small class="news-date-nowrap" title="${esc(ts.full)}">${esc(ts.label)}</small>` +
               `</div>`
             );
           })
@@ -581,7 +898,7 @@ export function renderMacroStrip({ macroNews = {}, esc, button }) {
     `</span>` +
     `<div class="button-row">` +
     `<button type="button" class="pill-btn" data-view="news">Filter &amp; sort all news →</button>` +
-    `${button("Refresh macro", "refresh-macro-news")}` +
+    `${button("Refresh market & policy", "refresh-macro-news", 'title="Fetch latest Federal Reserve, Treasury, and global macro headlines"')}` +
     `${button("Ask agent about macro", "ask-macro-news")}` +
     `</div></div>` +
     `${items.length
@@ -589,13 +906,13 @@ export function renderMacroStrip({ macroNews = {}, esc, button }) {
           .slice(0, 6)
           .map((item) => {
             const href = safeExternalUrl(item.url);
-            const hd = formatHumanDate(item.published);
+            const ts = formatNewsTimestamp(item.published_at, item.published);
             const ariaAsk = `Ask agent about: ${item.title}`;
             return (
               `<li class="news-feed-item">` +
               `<div class="news-feed-main">` +
               `<div class="news-feed-meta"><span class="badge badge-neutral">${esc(item.topic || "macro")}</span> ` +
-              `<small class="news-date-nowrap" title="${esc(item.published || "")}">${esc(item.source || "News")} · ${esc(hd)}</small></div>` +
+              `<small class="news-date-nowrap" title="${esc(ts.full)}">${esc(item.source || "News")} · ${esc(ts.label)}</small></div>` +
               `<div class="news-feed-title">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(item.title)} ↗</a>` : esc(item.title)}</div>` +
               `</div>` +
               `<div class="news-feed-actions news-row-ask"><button type="button" class="pill-btn" aria-label="${esc(ariaAsk)}" data-action="ask-macro-item" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button></div>` +
@@ -603,7 +920,7 @@ export function renderMacroStrip({ macroNews = {}, esc, button }) {
             );
           })
           .join("")}</ul>`
-      : `<p class="help">No macro headlines fetched yet. Click <strong>Refresh macro</strong> to pull Fed/Treasury and market headlines.</p>`}` +
+      : `<p class="help">No market or policy headlines fetched yet. Click <strong>Refresh market &amp; policy</strong> to pull Fed/Treasury and global headlines.</p>`}` +
     `</div></details>`
   );
 }
@@ -1020,25 +1337,10 @@ export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, 
     `<div class="button-row">${button("Refresh", "refresh-ticker-news", `data-symbol="${esc(ticker)}" title="Refresh headlines"`)}</div></div>` +
     `${newsData.error ? `<p class="help" title="${esc(newsData.error)}">Some sources didn’t respond. Showing saved headlines.</p>` : ""}` +
     `${items.length
-      ? `<ul class="news-feed-list">${items
-          .map((item) => {
-            const href = safeExternalUrl(item.url);
-            const img = safeImageUrl(item.image);
-            const hd = formatHumanDate(item.published);
-            const ariaAsk = `Ask agent about: ${item.title}`;
-            return (
-              `<li class="news-feed-item">` +
-              `${img ? `<span class="news-thumb-wrap"><img class="news-thumb" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('.news-thumb-wrap').hidden=true" /></span>` : ""}` +
-              `<div class="news-feed-main">` +
-              `<div class="news-feed-meta"><small class="news-date-nowrap" title="${esc(item.published || "")}">${esc(item.source || "News")} · ${esc(hd)}</small></div>` +
-              `<div class="news-feed-title">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(item.title)} ↗</a>` : esc(item.title)}</div>` +
-              `${item.summary ? `<p class="help news-feed-summary">${esc(item.summary)}</p>` : ""}` +
-              `</div>` +
-              `<div class="news-feed-actions news-row-ask"><button type="button" class="pill-btn" aria-label="${esc(ariaAsk)}" data-action="ask-news-item" data-symbol="${esc(ticker)}" data-title="${esc(item.title)}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button></div>` +
-              `</li>`
-            );
-          })
-          .join("")}</ul>`
+      ? `<ul class="news-feed-list" id="tickerMarketNewsList">${items
+          .map((item) => renderNewsCardRow(item, { esc, contextTicker: ticker, includeDirect: true }))
+          .join("")}</ul>` +
+        `${newsData.has_more ? `<div class="news-load-more-wrap"><button type="button" class="pill-btn" id="tickerNewsLoadMore" data-cursor="${esc(newsData.next_cursor || "")}">Show more (${Math.max(0, Number(newsData.total_matching || 0) - items.length)} remaining)</button></div>` : ""}`
       : `<p class="help">No dated headlines cached yet. Click <strong>Refresh</strong> above to fetch recent stories.</p>`}` +
     `</section>`;
 

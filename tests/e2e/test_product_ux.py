@@ -132,7 +132,7 @@ def test_loading_message_is_selectable_and_panel_width_survives_reload(browser_p
 
 def test_home_leads_with_account_diagrams_and_ticker_requests_are_secondary(browser_page,app):
     page=browser_page
-    expect(page.locator('#mainContent > .card').first).to_have_class('card snapshot-card')
+    expect(page.locator('#mainContent .home-tab-panel > .card').first).to_have_class('card snapshot-card')
     expect(page.get_by_role('region',name='Asset mix',exact=True)).to_be_visible()
     expect(page.get_by_role('region',name='Largest holdings',exact=True)).to_be_visible()
     assert 'Before you decide' not in page.locator('#mainContent').inner_text()

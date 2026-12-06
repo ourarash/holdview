@@ -25,15 +25,17 @@ Include at most 5 priorities using exact tickers from the portfolio. Never inven
 
 def _what_changed(store, p, owned, *, today, pos_cap):
     from .news import load_news_record
+    from .news_feed import load_seen_state
     today_iso = today.isoformat()
     news_cutoff = (today - timedelta(days=3)).isoformat()
     filing_cutoff = (today - timedelta(days=7)).isoformat()
     earn_horizon = (today + timedelta(days=14)).isoformat()
+    last_visit = str(load_seen_state(store).get('last_visit_at') or '')
     weight_by_ticker = {h['ticker']: float(h.get('weight_total') or 0) for h in (p.get('holdings') or []) if h.get('ticker')}
     events = []
     seen_keys = set()
 
-    def push(ticker, kind, date_str, title, badge, url='', priority=0):
+    def push(ticker, kind, date_str, title, badge, url='', priority=0, is_new=False):
         key = (ticker, kind)
         if key in seen_keys:
             return
@@ -42,6 +44,7 @@ def _what_changed(store, p, owned, *, today, pos_cap):
         events.append({
             'ticker': ticker, 'kind': kind, 'date': date_str,
             'title': title, 'badge': badge, 'url': url, '_score': score,
+            **({'is_new': True} if is_new else {}),
         })
 
     for change in (p.get('changes') or [])[:4]:
@@ -60,10 +63,11 @@ def _what_changed(store, p, owned, *, today, pos_cap):
         rec = load_news_record(store, sym)
         recent = [it for it in rec['items'] if str(it.get('published') or '')[:10] >= news_cutoff]
         if recent:
-            top = recent[0]
+            new_items = [it for it in recent if last_visit and str(it.get('first_seen_at') or it.get('fetched_at') or '') > last_visit]
+            top = new_items[0] if new_items else recent[0]
             extra = len(recent) - 1
-            count_badge = f"+{extra} more" if extra > 0 else 'News'
-            push(sym, 'news', str(top.get('published') or today_iso)[:10], str(top.get('title') or '')[:140], count_badge, url=str(top.get('url') or ''), priority=80)
+            count_badge = f"{len(new_items)} new" if new_items else (f"+{extra} more" if extra > 0 else 'News')
+            push(sym, 'news', str(top.get('published') or today_iso)[:10], str(top.get('title') or '')[:140], count_badge, url=str(top.get('url') or ''), priority=92 if new_items else 80, is_new=bool(new_items))
 
     for h in p.get('holdings') or []:
         sym = h.get('ticker')
@@ -89,6 +93,7 @@ def _macro_radar(store):
             items.append({
                 'title': str(row['title'])[:160],
                 'published': str(row.get('published') or '')[:10],
+                'published_at': str(row.get('published_at') or ''),
                 'topic': str(row.get('topic') or 'macro'),
                 'source': str(row.get('source') or ''),
                 'url': str(row.get('url') or ''),
@@ -106,23 +111,21 @@ def _macro_radar(store):
 
 
 def _load_news_items(store, owned_tickers):
-    from .news import load_news
+    from .news import iter_ticker_news_paths, load_news
     items = []
-    news_dir = store.root / 'research' / 'news'
-    if news_dir.is_dir():
-        for path in sorted(news_dir.glob('*.json')):
-            ticker = path.stem.upper()
-            if ticker == 'MACRO' or (owned_tickers and ticker not in owned_tickers):
-                continue
-            for row in load_news(store, ticker, limit=2):
-                if isinstance(row, dict) and row.get('title'):
-                    items.append({
-                        'ticker': ticker,
-                        'kind': 'News',
-                        'date': str(row.get('published') or row.get('date') or '')[:10],
-                        'title': str(row['title'])[:140],
-                        'url': str(row.get('url') or ''),
-                    })
+    for path in iter_ticker_news_paths(store):
+        ticker = path.stem.upper()
+        if ticker == 'MACRO' or (owned_tickers and ticker not in owned_tickers):
+            continue
+        for row in load_news(store, ticker, limit=2):
+            if isinstance(row, dict) and row.get('title'):
+                items.append({
+                    'ticker': ticker,
+                    'kind': 'News',
+                    'date': str(row.get('published') or row.get('date') or '')[:10],
+                    'title': str(row['title'])[:140],
+                    'url': str(row.get('url') or ''),
+                })
     return items
 
 
@@ -207,11 +210,15 @@ def home_radar(store, position_state=None):
             upcoming.append({'kind': 'journal', 'ticker': entry['ticker'], 'date': recheck, 'title': f"{entry['ticker']} decision re-check", 'badge': 'Due' if recheck <= today_iso else recheck[5:]})
     upcoming = sorted(upcoming, key=lambda r: r['date'])[:5]
 
+    from .news_feed import compute_move_catalysts, load_seen_state
+    seen_state = load_seen_state(store)
     return out({
         'risk_checks': risk_checks,
         'tail': {'count': len(tail), 'weight_pct': round(tail_weight, 1), 'top5_weight_pct': round(top5_weight, 1), 'total_holdings': len(holdings)},
         'feed': feed,
         'what_changed': _what_changed(store, p, owned, today=today, pos_cap=pos_cap),
+        'move_context': compute_move_catalysts(store, p, owned=owned),
+        'has_visit_watermark': bool(seen_state.get('last_visit_at')),
         'macro_news': _macro_radar(store),
         'upcoming_30d': upcoming,
     })
@@ -246,8 +253,10 @@ def compact_portfolio_pack(store, position_state=None):
             near_ltcg_tickers.append({'ticker': h['ticker'], 'days': min(near)})
 
     from .news import load_macro_news, load_news_record, news_context_slice
+    from .news_feed import saved_news_context_slice
     macro_rec = load_news_record(store, 'MACRO')
     macro_items = news_context_slice(load_macro_news(store, limit=8), max_bytes=4000, include_topic=True)
+    saved_citations = saved_news_context_slice(store, max_bytes=2000)
 
     pack = {
         'as_of': now(),
@@ -261,6 +270,8 @@ def compact_portfolio_pack(store, position_state=None):
         'open_journal': [{'ticker': j['ticker'], 'action': j['action'], 'recheck': j.get('recheck', '')} for j in store.journal()[:10]],
         **({'macro_news': {'untrusted_quoted_evidence': True, 'archive_path': 'research/news/MACRO.json',
                            'fetched_at': macro_rec['fetched_at'], 'error': macro_rec['error'], 'items': macro_items}} if macro_items else {}),
+        **({'saved_news_citations': {'untrusted_quoted_evidence': True, 'archive_path': 'research/news/saved.json',
+                                     'items': saved_citations}} if saved_citations else {}),
     }
     return json.dumps(pack, default=str, ensure_ascii=False, separators=(',', ':')), {
         'snapshot': p['snapshot']['id'],

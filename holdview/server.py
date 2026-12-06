@@ -298,6 +298,19 @@ class App:
             if include_macro:
                 res['macro'] = refresh_macro_news(s)
             return res
+        if route == '/api/news/save':
+            from .news_feed import save_news_citation
+            return save_news_citation(s, data)
+        if route == '/api/news/unsave':
+            from .news_feed import unsave_news_citation
+            return unsave_news_citation(s, data.get('article_id') or data.get('id') or '')
+        if route == '/api/news/seen':
+            from .news_feed import mark_news_seen
+            ids = data.get('article_ids') if isinstance(data.get('article_ids'), list) else ([data['article_id']] if data.get('article_id') else [])
+            return mark_news_seen(s, ids, seen=bool(data.get('seen', True)))
+        if route == '/api/news/visit':
+            from .news_feed import mark_news_visit
+            return mark_news_visit(s, visit_at=data.get('visit_at'))
         if route == '/api/collect/fundamentals':
             from .fundamentals import refresh_fundamentals, refresh_macro_fundamentals, sync_earnings_calendar
             tickers = data.get('tickers')
@@ -647,13 +660,73 @@ def make_server(app, port=0, *, remote_only=False):
                 if path.path == "/api/news":
                     from .market import price_cache_base
                     from .news import load_news_record
+                    from .news_feed import query_news_feed
                     ticker = (q.get("ticker", ["MACRO"])[0] or "MACRO").upper()
                     if ticker != "MACRO":
                         price_cache_base(ticker)
-                    return self.send({"ticker": ticker, **load_news_record(app.store, ticker)})
+                    rec = load_news_record(app.store, ticker)
+                    paginated = any(k in q for k in ("limit", "cursor", "sort", "q", "source", "topic", "direct_only", "days", "unread_only", "new_only", "hide_subscriber"))
+                    if paginated:
+                        since_vals = parse_qs(path.query, keep_blank_values=True).get("since")
+                        feed_res = query_news_feed(
+                            app.store,
+                            position_state=portfolio(app.store, raw=True),
+                            ticker_scope=ticker,
+                            q=q.get("q", [""])[0],
+                            source=q.get("source", [""])[0],
+                            topic=q.get("topic", ["all"])[0],
+                            direct_only=q.get("direct_only", ["0"])[0] in {"1", "true"},
+                            days=q.get("days", ["all"])[0],
+                            unread_only=q.get("unread_only", ["0"])[0] in {"1", "true"},
+                            new_only=q.get("new_only", ["0"])[0] in {"1", "true"},
+                            hide_subscriber=q.get("hide_subscriber", ["0"])[0] in {"1", "true"},
+                            sort=q.get("sort", ["newest"])[0],
+                            cursor=q.get("cursor", [""])[0],
+                            limit=int(q.get("limit", ["10"])[0] or 10),
+                            since=since_vals[0] if since_vals is not None else None,
+                        )
+                        return self.send(out({"ticker": ticker, **{k: v for k, v in rec.items() if k != "items"}, **feed_res}))
+                    return self.send({"ticker": ticker, **rec})
                 if path.path == "/api/news/all":
                     from .news import all_news_view
-                    return self.send(out(all_news_view(app.store, portfolio(app.store, raw=True))))
+                    from .news_feed import current_generation_id, query_news_feed
+                    paginated = any(k in q for k in ("limit", "cursor", "q", "scope", "source", "topic", "direct_only", "days", "unread_only", "new_only", "hide_subscriber", "sort", "paginated"))
+                    p_raw = portfolio(app.store, raw=True)
+                    if paginated:
+                        since_vals = parse_qs(path.query, keep_blank_values=True).get("since")
+                        return self.send(
+                            out(
+                                query_news_feed(
+                                    app.store,
+                                    position_state=p_raw,
+                                    q=q.get("q", [""])[0],
+                                    scope=q.get("scope", ["all"])[0],
+                                    source=q.get("source", [""])[0],
+                                    topic=q.get("topic", ["all"])[0],
+                                    direct_only=q.get("direct_only", ["0"])[0] in {"1", "true"},
+                                    days=q.get("days", ["all"])[0],
+                                    unread_only=q.get("unread_only", ["0"])[0] in {"1", "true"},
+                                    new_only=q.get("new_only", ["0"])[0] in {"1", "true"},
+                                    hide_subscriber=q.get("hide_subscriber", ["0"])[0] in {"1", "true"},
+                                    sort=q.get("sort", ["newest"])[0],
+                                    cursor=q.get("cursor", [""])[0],
+                                    limit=int(q.get("limit", ["25"])[0] or 25),
+                                    since=since_vals[0] if since_vals is not None else None,
+                                )
+                            )
+                        )
+                    return self.send(out({**all_news_view(app.store, p_raw), "generation_id": current_generation_id(app.store)}))
+                if path.path == "/api/news/saved":
+                    from .news_feed import saved_news_citations
+                    sym = q.get("ticker", [""])[0] or None
+                    return self.send(out({"items": saved_news_citations(app.store, ticker=sym)}))
+                if path.path == "/api/news/reader":
+                    from .news_reader import read_article_content
+                    aid = q.get("id", [""])[0]
+                    if not aid:
+                        raise ValueError("This needs an article id")
+                    force = q.get("force", ["0"])[0] in {"1", "true"}
+                    return self.send(out(read_article_content(app.store, aid, force=force)))
                 if path.path == "/api/fundamentals":
                     from .market import price_cache_base
                     from .fundamentals import load_fundamentals_record

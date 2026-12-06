@@ -8,6 +8,7 @@ import { setupPanelLayout } from "./panel-layout.js";
 import { setupWorkspaceChrome } from "./workspace-chrome.js";
 import { miniSignal, setupSignalUI } from "./signal-ui.js";
 import { setupFollowingUI } from "./following-ui.js";
+import { insiderTradesCard } from "./home-dashboard.js";
 import { followingHome } from "./following-view.js";
 import { setupClaimsUI } from "./claims-ui.js";
 import { setupActionUI } from "./action-ui.js";
@@ -264,6 +265,8 @@ async function loadDeferredSections(seq, deferred) {
           if (state.view === "home") {
             const slot = document.querySelector(".following-home");
             if (slot) slot.outerHTML = followingHome(state, esc);
+            const insiders = document.querySelector(".home-insiders");
+            if (insiders) insiders.outerHTML = insiderTradesCard(state, esc);
           } else if (state.view === "research" && state.researchMode === "following") {
             renderView();
           }
@@ -337,6 +340,8 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
       : state.researchMode || "sources";
   else if (view === "journal")
     tab = state.journalMode = ["entries", "scorecard"].includes(tab) ? tab : state.journalMode || "entries";
+  else if (view === "home")
+    tab = state.homeTab = ["today", "news", "todo"].includes(tab === "inbox" ? (tab = "todo") : tab) ? tab : state.homeTab || "today";
   else tab = view === "ticker" ? tab || "brief" : "";
   if (state.view === "pdf" && view !== "pdf") state.selection = null;
   state.view = view;
@@ -370,7 +375,7 @@ function renderView() {
   } else if (state.view === "portfolio")
     content.innerHTML = portfolioView();
   else if (state.view === "news")
-    mountNewsPage(content, { state, api, esc, button }).catch(showError);
+    mountNewsPage(content, { state, api, esc, button, toast, showError, modal }).catch(showError);
   else if (state.view === "research") {
     content.innerHTML = researchView();
     if (state.researchMode === "claims") claimUI.mount().catch(showError);
@@ -1141,10 +1146,12 @@ document.addEventListener("click", async (e) => {
         renderView();
         const errs = res.errors?.length || 0;
         const macroErr = res.macro?.status === "error";
+        const cov = res.coverage || {};
+        const covText = cov.total ? `${cov.succeeded || 0}/${cov.total} holdings checked` + (cov.deferred ? ` · ${cov.deferred} deferred` : "") : "";
         if (!res.updated && (errs || macroErr)) {
-          showError(new Error("Could not refresh headlines; saved news was preserved."));
-        } else if (errs || macroErr) {
-          toast(`Updated news for ${res.updated} holdings (${res.items} articles) · some sources had errors`);
+          showError(new Error(cov.deferred ? `Rate-limited (${covText}); saved news was preserved.` : "Could not refresh headlines; saved news was preserved."));
+        } else if (errs || macroErr || cov.deferred) {
+          toast(`Updated news (${covText || `${res.updated} holdings`}, ${res.items} articles) · some sources had errors`);
         } else {
           toast(`News updated for ${res.updated} tickers (${res.items} articles)`);
         }
@@ -1153,17 +1160,17 @@ document.addEventListener("click", async (e) => {
       }
     } else if (a === "refresh-macro-news") {
       t.disabled = true;
-      toast("Fetching macro & geopolitical headlines…");
+      toast("Refreshing market & policy headlines…");
       try {
         const res = await api("/api/collect/news", { tickers: ["MACRO"], include_macro: true });
         await refresh(false);
         renderView();
         if (res.macro?.status === "error") {
-          showError(new Error("Could not refresh macro headlines; saved news was preserved."));
+          showError(new Error("Could not refresh market & policy headlines; saved news was preserved."));
         } else if (res.macro?.status === "partial") {
-          toast(`Macro news updated (${res.macro?.items || 0} headlines) · one source didn’t respond`);
+          toast(`Market & policy news updated (${res.macro?.items || 0} headlines) · one source didn’t respond`);
         } else {
-          toast(`Macro news updated (${res.macro?.items || 0} headlines)`);
+          toast(`Market & policy news updated (${res.macro?.items || 0} headlines)`);
         }
       } finally {
         t.disabled = false;
@@ -1354,6 +1361,7 @@ document.addEventListener("click", async (e) => {
         t.disabled = false;
       }
     } else if (a === "events") eventsDialog();
+    else if (a === "home-tab") navigate("home", "", t.dataset.mode);
     else if (a === "scorecard" || a === "journal-mode") {
       navigate("journal", "", t.dataset.mode || "scorecard");
     } else if (a === "what-if") whatIfDialog();
@@ -1439,6 +1447,9 @@ const setupJobsUIInstance = setupJobsUI({
   esc,
   button,
   api,
+  toast,
+  showError,
+  modal,
   markdown,
   showError,
   refresh,
@@ -1465,6 +1476,9 @@ const setupTickerViewInstance = setupTickerView({
   money,
   button,
   api,
+  toast,
+  showError,
+  modal,
   markdown,
   journalCard,
   washView,

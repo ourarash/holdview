@@ -430,7 +430,8 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
     # A live run must not keep route restoration locked while its poll is active.
     page.locator('[data-view=home]').first.click()
     expect(page).to_have_url(re.compile('#view=home'))
-    page.get_by_text('Recent runs',exact=True).click()
+    page.locator('.home-tabs [data-mode="todo"]').click()
+    page.locator('.recent-runs > summary').click()
     activity=page.get_by_role('region',name='Research activity')
     expect(activity).to_contain_text('NVDA · review')
     page.unroute(endpoint)
@@ -1309,7 +1310,7 @@ def test_evidence_cards_cap_visible_requests_and_explain_how_to_fetch(browser_pa
     ingest_requests(app['store'],'Missing evidence\n```holdview-evidence\n'+json.dumps({'evidence_requests':rows})+'\n```', requested_by='synthetic-run')
     page=browser_page
     page.reload()
-    page.locator('.home-documents > summary').click()
+    page.locator('.home-tabs [data-mode="todo"]').click()
     panel=page.get_by_role('region',name='Evidence requests',exact=True)
     expect(panel.locator('.evidence-request:visible')).to_have_count(2)
     expect(panel.get_by_role('heading')).to_contain_text('Documents to add or update')

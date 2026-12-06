@@ -127,16 +127,19 @@ def refresh_all(store, *, progress=None):
             notify('signals', f'Updating trend calculations · {idx} of {queue_len}', idx, queue_len)
     from .news import default_tickers, refresh_macro_news, refresh_news
     fallback_tickers = [t for t in tickers if t != 'SPY']
-    top_news = default_tickers(store, max_count=12) or fallback_tickers
+    top_news = default_tickers(store, max_count=None) or fallback_tickers
     top_stocks = default_tickers(store, max_count=12, stocks_only=True) or fallback_tickers
-    notify('news', f'Checking latest news ({len(top_news)} top holdings)…', 0, max(1, len(top_news)))
+    notify('news', f'Checking latest news ({len(top_news)} holdings)…', 0, max(1, len(top_news)))
     news_result = refresh_news(
         store,
         top_news,
         max_age_seconds=3600,
+        prioritize_overdue=True,
         progress=lambda done, tot, sym: notify('news', f'Checking news · {sym} · {done} of {tot}', done, tot),
-    ) if top_news else {'updated': 0, 'items': 0, 'tickers': [], 'errors': []}
+    ) if top_news else {'updated': 0, 'items': 0, 'tickers': [], 'errors': [], 'coverage': {'total': 0, 'succeeded': 0, 'failed': 0, 'deferred': 0, 'deferred_tickers': []}}
     macro_result = refresh_macro_news(store, max_age_seconds=3600)
+    from .news_net import resolve_recent_feed_urls
+    url_resolve_result = resolve_recent_feed_urls(store, max_items=25)
     from .fundamentals import refresh_fundamentals, refresh_macro_fundamentals, sync_earnings_calendar
     notify('fundamentals', f'Updating SEC XBRL & fundamentals ({len(top_stocks)} stocks)…', 0, max(1, len(top_stocks)))
     fund_result = refresh_fundamentals(

@@ -86,6 +86,7 @@ class Jobs:
         from .claims.store import facts as public_claims
         payload['public_claims'] = public_claims(self.store, ticker or None)
         from .news import load_macro_news, load_news, load_news_record, news_context_slice
+        from .news_feed import saved_news_context_slice
         macro_rec = load_news_record(self.store, 'MACRO')
         macro_items = news_context_slice(load_macro_news(self.store, limit=8), max_bytes=4000, include_topic=True)
         if macro_items:
@@ -95,6 +96,13 @@ class Jobs:
                 'fetched_at': macro_rec['fetched_at'],
                 'error': macro_rec['error'],
                 'items': macro_items,
+            }
+        saved_citations = saved_news_context_slice(self.store, ticker=ticker or None, max_bytes=2000)
+        if saved_citations:
+            payload['saved_news_citations'] = {
+                'untrusted_quoted_evidence': True,
+                'archive_path': 'research/news/saved.json',
+                'items': saved_citations,
             }
         if ticker:
             payload["market_quote"] = latest_quote(self.store, ticker)
