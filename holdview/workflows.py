@@ -19,6 +19,8 @@ from .brief_changes import save_brief
 from .file_catalog import input_signature
 from .evidence_matches import confirmed_sources
 from .job_activity import activity_update, save_run
+from .research_threads import start_thread, record_event
+from .review_completion import annotate, require_complete
 
 REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
 Write in plain English and address the reader as 'you'. Explain necessary financial jargon.
@@ -56,7 +58,7 @@ class Jobs:
         self.jobs = {}
         self.cancels = {}
 
-    def context(self, ticker="", attachments=None, chart=None, *, compact_reports=False, focus=''):
+    def context(self, ticker="", attachments=None, chart=None, *, compact_reports=False, focus='', full_sources=False):
         p = portfolio(self.store, raw=True)
         brief_path = f"briefs/{ticker}.md" if ticker else ""
         brief_file = self.store.path(brief_path).read_text() if brief_path and self.store.path(brief_path).exists() else ""
@@ -64,8 +66,8 @@ class Jobs:
         policy = self.store.path("AGENTS.md").read_text()
         if attachments is None:
             attachments = [{k:s[k] for k in ("path","hash")} for s in confirmed_sources(self.store,ticker)] if ticker else []
-        evidence = attach_context(self.store, attachments, max_characters=None if compact_reports else 240_000)
-        if compact_reports:
+        evidence = attach_context(self.store, attachments, max_characters=None if compact_reports or full_sources else 240_000)
+        if compact_reports and not full_sources:
             from .claims.research import fit_reports
             evidence=fit_reports(evidence,focus+'\n'+brief,limit=180_000)
         from .research_figures import figure_facts
@@ -119,7 +121,9 @@ class Jobs:
             columns = ['account', 'date', 'ticker', 'action', 'shares', 'price', 'amount', 'realized_gain', 'cash_sweep']
             payload['transactions'] = {'columns': columns, 'rows': [[r.get(k, '') for k in columns] for r in payload['transactions']]}
         text = json.dumps(payload, default=str, ensure_ascii=False, separators=(',', ':'))
-        if len(text) > 350_000:
+        # Briefs retain the complete selected text; the provider enforces its
+        # model's actual token window rather than these legacy character caps.
+        if not full_sources and len(text) > 350_000:
             raise ValueError("Fact pack is too large. Select specific PDF pages and a ticker.")
         provenance = {"inputs_signature": input_signature(self.store,ticker), "snapshot": p["snapshot"]["id"], "brief_hash": digest(brief_file), "policy_hash": digest(policy),
                       'policy_status': payload['policy_status'],
@@ -266,7 +270,7 @@ class Jobs:
             if len(context) > 350_000:
                 raise ValueError('This needs a smaller selected official transaction PDF')
         else:
-            context, provenance = overview_pack(self.store) if kind == 'overview' else self.context(ticker, data.get("attachments"), data.get("chart"),compact_reports=bool(data.get('_chat_request')),focus=data.get('question',''))
+            context, provenance = overview_pack(self.store) if kind == 'overview' else self.context(ticker, data.get("attachments"), data.get("chart"),compact_reports=bool(data.get('_chat_request')),focus=data.get('question',''),full_sources=kind == 'brief')
         ident = uid()
         frozen_path = f"reviews/evidence-{ident}.md"
         self.store.write(frozen_path, markdown_record({"kind": "evidence", "created": now(), **provenance}, "# Frozen fact pack\n\n```json\n" + context + "\n```"), immutable=True)
@@ -296,6 +300,7 @@ class Jobs:
             job.update(reused_from=data['reuse_review'], retained_contexts=data['_retained']['contexts'])
             job['models'].extend(data['_retained']['models'])
             job['agent_calls'].update(data['_retained']['calls'])
+            job['threads'] = data['_retained'].get('threads', [])
         job['policy_unknown'] = not json.loads(context)['policy_status']['policy_known']
         with self.lock:
             self.jobs[ident] = job
@@ -308,7 +313,7 @@ class Jobs:
     def get(self, ident):
         with self.lock:
             if ident in self.jobs:
-                return json.loads(json.dumps(self.jobs[ident]))
+                return annotate(json.loads(json.dumps(self.jobs[ident])))
         if not isinstance(ident, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', ident):
             raise ValueError('Choose a valid saved run')
         saved_run = self.store.path(f'reviews/runs/{ident}.json')
@@ -328,7 +333,7 @@ class Jobs:
                                 row.update({field: str(row[field])[:12_000], field + '_truncated': True})
                         rows.append(row)
                     result['activities'] = rows
-            return result
+            return annotate(result)
         # Completed reviews can be reopened after restarting the local server.
         for record in self.store.records('reviews'):
             if record.get('kind') in {'review', 'congress', 'claim_extract', 'claim_evaluate'} and record['path'].endswith('-' + ident + '.md'):
@@ -338,7 +343,7 @@ class Jobs:
                     'claim_research': record.get('claim_research'),
                     'created': record['created'], 'status': 'completed', 'path': record['path'],
                     'agent': '', 'text': record['body'], 'drafts': {}, 'progress': [], 'error': '',
-                    'models': record.get('agents', []), 'agent_calls': record.get('agent_calls', {}),
+                    'models': record.get('agents', []), 'agent_calls': record.get('agent_calls', {}), 'threads': record.get('threads', []),
                     'agent_instructions': record.get('agent_instructions', ''), 'focus': record.get('focus', ''),
                     'web_research': record.get('web_research'),
                     'signal_checks': record.get('signal_checks', {}),
@@ -354,6 +359,46 @@ class Jobs:
                 return path.read_bytes()
         return (json.dumps({'notice': 'Detailed tool events were not recorded for this older run.', 'recorded_activity': job.get('progress', [])}) + '\n').encode()
 
+    def thread(self, ident, call_id):
+        job = self.get(ident)
+        from .research_chat import view
+        result = view(self, job, call_id)
+        if job['status'] not in {'queued', 'running'} and result.get('status') not in {'completed', 'failed'}:
+            result['status'] = job['status']
+        if job['status'] not in {'queued', 'running'}:
+            for item in result['items']:
+                if item.get('status') == 'streaming':
+                    item['status'] = job['status']
+        return result
+
+    def reply(self, data):
+        from .research_chat import submit
+        return submit(self, data)
+
+    def rerun_role(self, data):
+        from .research_rerun import submit
+        return submit(self, data)
+
+    def research_runs(self):
+        """Small history entries, including runs saved before a server restart."""
+        with self.lock:
+            rows = dict(self.jobs)
+        for path in self.store.path('reviews/runs/_').parent.glob('*.json'):
+            if path.stem in rows:
+                continue
+            try:
+                saved = json.loads(path.read_text())
+                if not isinstance(saved, dict):
+                    continue
+                if saved.get('status') in {'queued', 'running'}:
+                    saved['status'] = 'interrupted'
+                rows[path.stem] = saved
+            except (OSError, ValueError):
+                continue
+        return [{key: row.get(key, '') for key in ('id', 'kind', 'ticker', 'created', 'status', 'path')}
+                for row in sorted(rows.values(), key=lambda r: r.get('created', ''), reverse=True)
+                if row.get('kind') in {'brief', 'review'}][:50]
+
     def stop(self, ident):
         with self.lock:
             if ident not in self.cancels:
@@ -368,11 +413,12 @@ class Jobs:
         provider = agent or data.get('agent', 'codex')
         requested_model = model if model is not None else data.get('model', '')
         requested_effort = effort if effort is not None else data.get('effort', '')
+        thread = None
         if job['kind'].startswith('claim_'):
             with self.lock:
                 job['active_call'] = {'agent': provider, 'requested_model': requested_model, 'role': role, 'started': now()}
         if job['kind'] in {'review', 'brief'}:
-            with self.lock:
+            with self.store.lock, self.lock:
                 previous = job['agent_calls'].get(role, {})
                 history = previous.get('previous_calls', []) + ([{k: v for k, v in previous.items() if k != 'previous_calls'}] if previous.get('task') else [])
                 job['agent_calls'][role] = {'agent': provider, 'requested_model': requested_model,
@@ -381,6 +427,8 @@ class Jobs:
                     'status': 'starting', 'started_at': now(),
                     'task': prompt.partition('\n\n# TASK\n')[2], 'previous_calls': history}
                 job['drafts'].pop(role, None)
+                thread = start_thread(self.store, job, role, provider, prompt)
+                job['agent_calls'][role]['call_id'] = thread['id']
                 activity_update(self.store, job, role, {'kind': 'stage', 'status': 'running', 'text': 'Starting agent connection'})
             # Checkpoint real tasks before starting a provider, using the common lock order.
             with self.store.lock:
@@ -394,13 +442,26 @@ class Jobs:
                 job.setdefault('context_paths', {})[role] = context_path
         def on_event(event):
             with self.lock:
+                if thread is not None:
+                    record_event(self.store, thread, event)
                 call = job.get('agent_calls', {}).get(role)
                 if event.get('type') == 'provider.status' and call is not None:
                     call['status'] = event['phase']
                     if event.get('model'):
                         call['reported_model'] = event['model']
+                    for key in ('thread_id', 'turn_id'):
+                        if event.get(key):
+                            call[key] = event[key]
                     activity_update(self.store, job, role, {'kind': 'stage', 'status': 'running',
                         'text': {'connecting': 'Connecting to the agent', 'ready': 'Agent connected', 'working': 'Agent is reading the supplied context'}[event['phase']]})
+                if event.get('type') == 'input.batch' and call is not None:
+                    call['input_coverage'] = {k: v for k, v in event.items() if k not in {'type', 'input'}}
+                    if event.get('status') != 'completed':
+                        call['status'] = 'working'
+                    batch = event.get('batch', {})
+                    activity_update(self.store, job, role, {'kind': 'batch', 'id': batch.get('id'),
+                        'status': event['status'], 'text': f"Input batches verified: {event.get('completed', 0)}/{event['total']}",
+                        'source': batch.get('source'), 'start': batch.get('start'), 'end': batch.get('end')})
                 if public_research and event.get('type') == 'activity.updated' and event.get('activity', {}).get('kind') in {'webSearch','webFetch'}:
                     job['claim_research']['search_observed'] = True
                 if event.get("type") == "response.delta":
@@ -431,9 +492,11 @@ class Jobs:
         try:
             result = self.runner.run(provider, prompt, model=requested_model,
                                      effort=requested_effort, web=public_research or bool(data.get("web", False)), on_event=on_event, cancel=self.cancels[ident], **extra)
+            require_complete(result['text'])
         except Exception as exc:
             if job['kind'] in {'review', 'brief'}:
                 with self.lock:
+                    record_event(self.store, thread, {'type': 'error', 'message': str(exc)})
                     job['agent_calls'][role].update(status='stopped' if isinstance(exc, InterruptedError) else 'failed', finished_at=now(), error=str(exc))
                     activity_update(self.store, job, role, {'kind': 'stage', 'status': 'failed', 'text': str(exc)})
             raise
@@ -441,7 +504,13 @@ class Jobs:
             job["drafts"][role] = result["text"]
             job["models"].append({"role": role, "agent": result["agent"], "model": result["model"]})
             if job['kind'] in {'review', 'brief'}:
+                record_event(self.store, thread, {'type': 'call.completed', 'text': result['text'],
+                                                'thread_id': result.get('thread_id'), 'model': result.get('model')})
                 job['agent_calls'][role].update(status='completed', finished_at=now(), reported_model=result['model'])
+                if result.get('input_coverage'):
+                    job['agent_calls'][role]['input_coverage'] = result['input_coverage']
+                if result.get('thread_id'):
+                    job['agent_calls'][role]['thread_id'] = result['thread_id']
                 activity_update(self.store, job, role, {'kind': 'stage', 'status': 'completed', 'text': 'Response complete'})
             from .signal_evidence import verify_claims
             job.setdefault('signal_checks', {})[role] = verify_claims(result['text'], data.get('_signal_snapshots', []))
@@ -782,7 +851,7 @@ class Jobs:
             if kind in {'review', 'brief'}:
                 meta['focus'] = str(data.get('question') or '')
                 meta.update(agent_calls=job['agent_calls'], agent_instructions=job['agent_instructions'], web_research=job['web_research'],
-                            job_id=ident, depth=job['depth'], activity_log=job.get('activity_log'))
+                            job_id=ident, depth=job['depth'], activity_log=job.get('activity_log'), threads=job.get('threads', []))
             if kind == 'overview':
                 meta['ranked'] = job['ranked']
             if job['policy_unknown'] and not data.get('_saved_answer') and not (kind=='chat' and data.get('discussion_origin')):

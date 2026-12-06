@@ -47,11 +47,12 @@ def capabilities():
 
 def codex_events(message):
     method, p = message.get("method", ""), message.get("params") or {}
+    common = {'thread_id': p.get('threadId'), 'turn_id': p.get('turnId')}
     if method == "item/agentMessage/delta":
-        return [{"type": "response.delta", "text": p.get("delta", "")}]
+        return [{"type": "response.delta", **common, "item_id": p.get('itemId'), "text": p.get("delta", "")}]
     if method == "item/completed" and p.get("item", {}).get("type") == "agentMessage":
         item = p["item"]
-        return [{"type": "response.completed", "text": item.get("text", ""), "phase": item.get("phase") or "final_answer"}]
+        return [{"type": "response.completed", **common, "item_id": item.get('id'), "text": item.get("text", ""), "phase": item.get("phase") or "final_answer"}]
     if method == "turn/completed":
         turn = p.get("turn", {})
         return [{"type": "turn.completed", "status": turn.get("status"), "error": (turn.get("error") or {}).get("message", "")}]
@@ -133,7 +134,7 @@ class Runner:
             finally:
                 client.close()
 
-    def run(self, agent, prompt, *, model="", effort="", web=False, on_event=None, cancel=None, timeout=600,
+    def run(self, agent, prompt, *, model="", effort="", web=False, on_event=None, cancel=None, timeout=600, instructions=None,
             tool_less=False, images=None):
         if agent not in {"codex", "claude", "agy"}:
             raise ValueError("Choose Codex, Claude or Agy")
@@ -178,7 +179,7 @@ class Runner:
                 callback({'type': 'provider.status', 'phase': 'connecting'})
                 client.start()
                 params = {"cwd": scratch, "approvalPolicy": "never", "sandbox": "read-only", "ephemeral": True,
-                          "developerInstructions": INSTRUCTIONS, "model": model or None}
+                          "developerInstructions": INSTRUCTIONS if instructions is None else instructions, "model": model or None}
                 if agent == "codex":
                     # No unrelated MCP connections are activated for financial research.
                     params["config"] = {"web_search": "live" if web else "disabled", "project_doc_max_bytes": 0}
@@ -225,49 +226,93 @@ class Runner:
                 thread_id = result.get("thread", {}).get("id", "")
                 if not thread_id:
                     raise RuntimeError("The agent did not return a conversation ID")
-                callback({'type': 'provider.status', 'phase': 'ready', 'model': result.get('model') or ''})
-                turn = {"threadId": thread_id, "input": [{"type": "text", "text": prompt}], "cwd": scratch,
-                        "approvalPolicy": "never", "sandboxPolicy": {"type": "readOnly", "networkAccess": False}, "mayWrite": False}
-                if images:
-                    turn['input'].extend({'type': 'localImage', 'path': str(path)} for path in images)
-                if agent == "agy":
-                    # ACP gates its native web tools separately from shell network
-                    # access. Keep writes/commands denied in both modes.
-                    turn["autoApproveTools"] = sorted(WEB_TOOLS) if web else []
-                if model:
-                    turn["model"] = model
-                if effort:
-                    turn["effort"] = effort
-                started = client.request("turn/start", turn, timeout=65)
-                turn_id = started.get("turn", {}).get("id", "")
-                callback({'type': 'provider.status', 'phase': 'working'})
-                deadline = time.monotonic() + timeout
-                final, deltas, actual_model = [], "", model or result.get("model") or "CLI default (model not reported)"
-                while time.monotonic() < deadline:
+                callback({'type': 'provider.status', 'phase': 'ready', 'model': result.get('model') or '', 'thread_id': thread_id})
+                from .review_completion import require_complete
+                from . import agy_batches
+                actual_model = model or result.get('model') or 'CLI default (model not reported)'
+
+                def perform(text, intermediate=False):
+                    nonlocal turn_id
                     if cancel and cancel.is_set():
-                        raise InterruptedError("Stopped by you")
-                    try:
-                        event = events.get(timeout=.2)
-                    except queue.Empty:
-                        continue
-                    kind = event.get("type")
-                    if tool_less and kind == 'activity.updated':
-                        raise RuntimeError('The provider attempted to use a tool; the claim turn was stopped')
-                    if kind == "response.delta":
-                        deltas += str(event.get("text", ""))
-                    elif kind == "response.completed" and event.get("phase", "final_answer") == "final_answer":
-                        final.append(str(event.get("text", "")))
-                    elif kind in {"failure", "error"}:
-                        raise RuntimeError(event.get("message") or "Agent failed")
-                    callback(event)
-                    if kind == "turn.completed":
-                        if event.get("status") != "completed":
-                            raise RuntimeError(event.get("error") or "Agent turn did not complete")
-                        answer = "\n\n".join(final).strip() or deltas.strip()
-                        if not answer:
-                            raise RuntimeError("The agent returned no answer")
-                        return {"text": answer, "agent": agent, "model": actual_model, "thread_id": thread_id}
-                raise TimeoutError("Agent exceeded ten minutes; the turn was stopped")
+                        raise InterruptedError('Stopped by you')
+                    turn = {'threadId': thread_id, 'input': [{'type': 'text', 'text': text}], 'cwd': scratch,
+                            'approvalPolicy': 'never', 'sandboxPolicy': {'type': 'readOnly', 'networkAccess': False}, 'mayWrite': False}
+                    if images and not intermediate:
+                        turn['input'].extend({'type': 'localImage', 'path': str(path)} for path in images)
+                    if agent == 'agy':
+                        turn['autoApproveTools'] = sorted(WEB_TOOLS) if web else []
+                    if model:
+                        turn['model'] = model
+                    if effort:
+                        turn['effort'] = effort
+                    started = client.request('turn/start', turn, timeout=65)
+                    turn_id = started.get('turn', {}).get('id', '')
+                    callback({'type': 'provider.status', 'phase': 'working', 'thread_id': thread_id, 'turn_id': turn_id})
+                    deadline = time.monotonic() + timeout
+                    final, messages, deltas = [], [], ''
+                    while time.monotonic() < deadline:
+                        if cancel and cancel.is_set():
+                            raise InterruptedError('Stopped by you')
+                        try:
+                            event = events.get(timeout=.2)
+                        except queue.Empty:
+                            continue
+                        kind = event.get('type')
+                        if tool_less and kind == 'activity.updated':
+                            raise RuntimeError('The provider attempted to use a tool; the claim turn was stopped')
+                        if kind == 'response.delta':
+                            deltas += str(event.get('text', ''))
+                        elif kind == 'response.completed':
+                            messages.append(str(event.get('text', '')))
+                            if event.get('phase', 'final_answer') == 'final_answer':
+                                final.append(str(event.get('text', '')))
+                            if intermediate:
+                                event = {**event, 'phase': 'commentary'}
+                        elif kind in {'failure', 'error'}:
+                            raise RuntimeError(event.get('message') or 'Agent failed')
+                        callback(event)
+                        if kind == 'turn.completed':
+                            if event.get('status') != 'completed':
+                                raise RuntimeError(event.get('error') or 'Agent turn did not complete')
+                            all_text = ''.join(messages).strip() or deltas.strip()
+                            answer = '\n\n'.join(final).strip() or all_text
+                            if not answer:
+                                raise RuntimeError('The agent returned no answer')
+                            # Check commentary too: an ACP response can split a
+                            # truncation refusal before the final text segment.
+                            if not intermediate:
+                                require_complete(all_text)
+                            return answer, all_text
+                    raise TimeoutError('Agent exceeded ten minutes; the turn was stopped')
+
+                coverage = None
+                if agent == 'agy' and len(prompt.encode('utf-8')) > agy_batches.MAX_SINGLE_BYTES:
+                    batches = agy_batches.plan(prompt)
+                    notes = []
+                    hint = agy_batches.task_hint(prompt)
+                    for batch in batches:
+                        metadata = {k: v for k, v in batch.items() if k not in {'text', 'end_token'}}
+                        payload = agy_batches.batch_prompt(batch, hint)
+                        callback({'type': 'input.batch', 'status': 'reading', 'batch': metadata,
+                                  'completed': len(notes), 'total': len(batches), 'input': payload})
+                        _, all_text = perform(payload, intermediate=True)
+                        notes.append(agy_batches.receipt(all_text, batch))
+                        callback({'type': 'input.batch', 'status': 'verified', 'batch': metadata,
+                                  'completed': len(notes), 'total': len(batches)})
+                    callback({'type': 'input.batch', 'status': 'synthesizing', 'completed': len(notes), 'total': len(batches)})
+                    _, all_text = perform(agy_batches.final_prompt(prompt, batches, notes))
+                    import re
+                    review = bool(re.search(r'Review [A-Z0-9.^-]+ from the (?:bull|bear|risk) perspective', hint))
+                    answer = agy_batches.final_receipt(all_text, batches, minimum_words=80 if review else 1)
+                    coverage = {'status': 'completed', 'completed': len(batches), 'total': len(batches),
+                                'source_count': len({b['unit_id'] for b in batches if b['unit_id'].startswith('source-')}),
+                                'input_sha256': agy_batches.sha(prompt),
+                                'batches': [{k: v for k, v in b.items() if k not in {'text', 'end_token'}} for b in batches]}
+                    callback({'type': 'input.batch', **coverage})
+                else:
+                    answer, _ = perform(prompt)
+                return {'text': answer, 'agent': agent, 'model': actual_model, 'thread_id': thread_id,
+                        **({'input_coverage': coverage} if coverage else {})}
             finally:
                 if thread_id and turn_id:
                     try:

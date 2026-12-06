@@ -18,6 +18,8 @@ def test_codex_activity_keeps_search_queries_actions_and_reported_results():
     assert event['activity']['kind'] == 'webFetch'
     assert event['activity']['url'] == 'https://example.com/results'
     assert codex_events({'method':'item/reasoning/textDelta','params':{'delta':'Private reasoning'}}) == []
+    delta, = codex_events({'method':'item/agentMessage/delta','params':{'threadId':'thread-1','turnId':'turn-1','itemId':'message-1','delta':'Visible message'}})
+    assert (delta['thread_id'], delta['turn_id'], delta['item_id']) == ('thread-1', 'turn-1', 'message-1')
 
 
 def test_claude_tool_completion_can_merge_with_its_search_and_preserve_output():

@@ -23,6 +23,7 @@ export function jobRoles(job) {
 
 export function roleStatus(job, role) {
   const call = job.agent_calls?.[role];
+  if (call?.status === "incomplete") return "Needs attention";
   if (role === 'figures' && job.source_figures) {
     if (['cancelled', 'interrupted'].includes(job.status) && ['waiting', 'working'].includes(job.source_figures.status)) return 'Stopped';
     return ({waiting:'Waiting',working:'Working',completed:'Done',skipped:'Skipped',failed:'Needs attention'})[job.source_figures.status] || 'Waiting';

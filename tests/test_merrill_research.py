@@ -201,10 +201,9 @@ def test_browser_navigation_errors_do_not_include_browser_call_logs():
 
 
 @pytest.mark.e2e_browser
-def test_real_chrome_collects_authenticated_documents_and_reuses_originals(store, monkeypatch):
+def test_real_chrome_collects_authenticated_documents_and_reuses_originals(store, monkeypatch, playwright):
     """Exercise Chrome DOM, session cookies, browser fetch and MHTML end to end."""
     from contextlib import contextmanager
-    from playwright.sync_api import sync_playwright
     import holdview.merrill_research as pilot
     monkeypatch.setattr(store, 'today', lambda: date(2026, 12, 4))
     pdfs = {
@@ -226,47 +225,46 @@ def test_real_chrome_collects_authenticated_documents_and_reuses_originals(store
     resources = {row['url']: pdfs[row['provider']] for row in links}
     served = []
     redirect_document = set()
-    with sync_playwright() as driver:
-        browser = driver.chromium.launch(channel='chrome', headless=True)
-        context = browser.new_context()
-        context.add_cookies([{'name': 'merrill_test_session', 'value': 'synthetic', 'url': ORIGIN, 'httpOnly': True, 'secure': True}])
-        def route(request_route):
-            request = request_route.request
-            if request.url == ORIGIN + pilot.STORY_PATH:
-                served.append('story')
-                return request_route.fulfill(content_type='text/html', body=html)
-            if request.url in resources:
-                assert 'merrill_test_session=synthetic' in request.headers.get('cookie', '')
-                assert request.headers['referer'].startswith(ORIGIN + pilot.STORY_PATH)
-                served.append(request.url)
-                if request.url in redirect_document:
-                    return request_route.fulfill(status=302, headers={'location': 'https://example.com/should-not-be-followed'})
-                return request_route.fulfill(content_type='application/pdf', body=resources[request.url])
+    browser = playwright.chromium.launch(channel='chrome', headless=True)
+    context = browser.new_context()
+    context.add_cookies([{'name': 'merrill_test_session', 'value': 'synthetic', 'url': ORIGIN, 'httpOnly': True, 'secure': True}])
+    def route(request_route):
+        request = request_route.request
+        if request.url == ORIGIN + pilot.STORY_PATH:
+            served.append('story')
+            return request_route.fulfill(content_type='text/html', body=html)
+        if request.url in resources:
+            assert 'merrill_test_session=synthetic' in request.headers.get('cookie', '')
+            assert request.headers['referer'].startswith(ORIGIN + pilot.STORY_PATH)
             served.append(request.url)
-            request_route.abort()
-        context.route('**/*', route)
-        @contextmanager
-        def connected(_):
-            yield context
-        monkeypatch.setattr(pilot, 'research_browser', connected)
-        try:
-            result = pilot.collect_reports(store, 'ORCL', capture_story=True)
-            assert result['status'] == 'completed'
-            assert {r['status'] for r in result['reports']} == {'imported'}
-            assert store.path(result['story']['archive']).is_file()
-            assert 'ORCL Stock Story' in store.path(result['story']['context']).read_text()
-            for saved in result['reports']:
-                assert store.path(saved['path']).read_bytes() == pdfs[saved['provider']]
-            again = pilot.collect_reports(store, 'ORCL')
-            assert again['status'] == 'completed'
-            assert {r['status'] for r in again['reports']} == {'unchanged'}
-            assert len(store.rows('research/index.csv')) == 3
-            assert served.count('story') == 2, 'Each collection must refresh the research page'
-            redirect_document.add(next(r['url'] for r in links if r['provider'] == 'CFRA'))
-            partial = pilot.collect_reports(store, 'ORCL')
-            assert partial['status'] == 'partial'
-            assert next(r for r in partial['reports'] if r['provider'] == 'CFRA')['status'] == 'error'
-            assert not any('example.com' in url for url in served), 'Document redirects must never be followed'
-            assert len(store.rows('research/index.csv')) == 3
-        finally:
-            browser.close()
+            if request.url in redirect_document:
+                return request_route.fulfill(status=302, headers={'location': 'https://example.com/should-not-be-followed'})
+            return request_route.fulfill(content_type='application/pdf', body=resources[request.url])
+        served.append(request.url)
+        request_route.abort()
+    context.route('**/*', route)
+    @contextmanager
+    def connected(_):
+        yield context
+    monkeypatch.setattr(pilot, 'research_browser', connected)
+    try:
+        result = pilot.collect_reports(store, 'ORCL', capture_story=True)
+        assert result['status'] == 'completed'
+        assert {r['status'] for r in result['reports']} == {'imported'}
+        assert store.path(result['story']['archive']).is_file()
+        assert 'ORCL Stock Story' in store.path(result['story']['context']).read_text()
+        for saved in result['reports']:
+            assert store.path(saved['path']).read_bytes() == pdfs[saved['provider']]
+        again = pilot.collect_reports(store, 'ORCL')
+        assert again['status'] == 'completed'
+        assert {r['status'] for r in again['reports']} == {'unchanged'}
+        assert len(store.rows('research/index.csv')) == 3
+        assert served.count('story') == 2, 'Each collection must refresh the research page'
+        redirect_document.add(next(r['url'] for r in links if r['provider'] == 'CFRA'))
+        partial = pilot.collect_reports(store, 'ORCL')
+        assert partial['status'] == 'partial'
+        assert next(r for r in partial['reports'] if r['provider'] == 'CFRA')['status'] == 'error'
+        assert not any('example.com' in url for url in served), 'Document redirects must never be followed'
+        assert len(store.rows('research/index.csv')) == 3
+    finally:
+        browser.close()

@@ -25,8 +25,12 @@ export function setupPdfViewer({
       path = info.source_path; page = info.page;
       citation = { ...citation, rect: info.rect, expected_hash: info.source_hash };
     }
-    const doc = state.data.research.find((d) => d.path === path);
+    // Agent citations can use the organized location printed in their input.
+    // The catalog maps it back to the original, permanent library identity.
+    const identity = state.data.files.find(f => f.type === "pdf" && f.location === path)?.path || path;
+    const doc = state.data.research.find((d) => d.path === identity);
     if (!doc) throw Error("Original PDF is not in the research library");
+    path = doc.path;
     if (state.view !== "pdf")
       state.pdfBack = {
         view: state.view,

@@ -84,6 +84,12 @@ def test_brief_records_agent_identity_prompts_and_full_activity_after_restart(de
     result = wait(jobs, started['id'])
     assert result['status'] == 'completed', result['error']
     assert result['roles'] == ['answer']
+    thread = result['threads'][0]
+    transcript = jobs.thread(result['id'], thread['id'])
+    assert transcript['thread_id'] == 'test-thread'
+    assert len([i for i in transcript['items'] if i['kind'] == 'tool']) == 25
+    assert transcript['items'][-1]['text'].strip() == result['drafts']['answer'].strip()
+    assert demo.path(thread['prompt_path']).read_text() == jobs.runner.prompts[0]
     call = result['agent_calls']['answer']
     assert call['agent'] == 'codex' and call['reported_model'] == 'test-model'
     assert call['status'] == 'completed' and call['started_at'] and call['finished_at']
@@ -103,8 +109,91 @@ def test_brief_records_agent_identity_prompts_and_full_activity_after_restart(de
     restored = reopened.get(result['id'])
     assert restored['activities'] == result['activities']
     assert restored['text'] == result['text']
+    assert reopened.thread(result['id'], thread['id']) == transcript
+    assert any(row['id'] == result['id'] for row in reopened.research_runs())
     assert reopened.activity_log(result['id']) == jobs.activity_log(result['id'])
     reopened.close()
+
+
+def test_rerunning_one_pass_keeps_the_other_actual_conversations_and_frozen_inputs(demo):
+    jobs = Jobs(demo, RecordingRunner())
+    try:
+        original = wait(jobs, jobs.submit('review', {'ticker':'NVDA','agent':'codex'})['id'])
+        assert original['status'] == 'completed', original['error']
+        updated = wait(jobs, jobs.submit('review', {'ticker':'NVDA','agent':'codex',
+            'reuse_review':original['path'],'rerun_roles':['bear']})['id'])
+        assert updated['status'] == 'completed', updated['error']
+        assert len(updated['threads']) == 4
+        for role in ('bull', 'risk'):
+            before = next(t for t in original['threads'] if t['role'] == role)
+            after = next(t for t in updated['threads'] if t['role'] == role)
+            assert after == before
+            assert jobs.thread(updated['id'], after['id']) == jobs.thread(original['id'], before['id'])
+        assert next(t for t in updated['threads'] if t['role'] == 'bear')['id'] != next(t for t in original['threads'] if t['role'] == 'bear')['id']
+    finally:
+        jobs.close()
+
+
+@pytest.mark.parametrize('kind', ['brief', 'chat'])
+def test_large_brief_sources_reach_agent_intact_without_character_caps_or_excerpts(demo, kind):
+    sources = {
+        'research/source-one.txt': 'FIRST_REPORT_BEGIN ' + 'first source fact ' * 15_000 + ' FIRST_REPORT_END',
+        'research/source-two.txt': 'SECOND_REPORT_BEGIN ' + 'second source fact ' * 15_000 + ' SECOND_REPORT_END',
+    }
+    for path, text in sources.items():
+        demo.write(path, text)
+    runner = RecordingRunner()
+    jobs = Jobs(demo, runner)
+    try:
+        job = jobs.submit(kind, {
+            'ticker': 'NVDA', 'agent': 'codex', 'depth': 'single',
+            'question': 'Update my NVDA brief using all attached reports.',
+            'attachments': [{'path': path} for path in sources],
+        })
+        result = wait(jobs, job['id'])
+        assert result['kind'] == 'brief'
+        assert result['status'] == 'completed', result['error']
+        prompt = runner.prompts[0]
+        assert len(prompt) > 350_000
+        for path, text in sources.items():
+            assert text in prompt, 'Every selected source must reach the agent without excerpts'
+            assert demo.path(path).read_text() == text
+        assert {a['path'] for a in result['provenance']['attachments']} == set(sources)
+    finally:
+        jobs.close()
+
+
+def test_provider_context_error_preserves_existing_brief_and_large_sources(demo):
+    class ContextLimitedRunner(RecordingRunner):
+        def run(self, *args, **kwargs):
+            raise RuntimeError('Selected model context window exceeded')
+    path = 'research/large-original.txt'
+    text = 'Original source information. ' * 18_000
+    demo.write(path, text)
+    before = demo.path('briefs/NVDA.md').read_bytes()
+    jobs = Jobs(demo, ContextLimitedRunner())
+    try:
+        job = jobs.submit('brief', {'ticker': 'NVDA', 'agent': 'codex', 'attachments': [{'path': path}]})
+        result = wait(jobs, job['id'])
+        assert result['status'] == 'failed'
+        assert 'Selected model context window exceeded' in result['error']
+        assert demo.path('briefs/NVDA.md').read_bytes() == before
+        assert demo.path(path).read_text() == text
+    finally:
+        jobs.close()
+
+
+def test_review_character_limit_is_separate_from_full_source_briefs(demo):
+    demo.write('research/large-report.txt', 'A source fact. ' * 20_000)
+    runner = RecordingRunner()
+    jobs = Jobs(demo, runner)
+    try:
+        with pytest.raises(ValueError, match='Context exceeds'):
+            jobs.submit('review', {'ticker': 'NVDA', 'agent': 'codex',
+                                  'attachments': [{'path': 'research/large-report.txt'}]})
+        assert runner.prompts == []
+    finally:
+        jobs.close()
 
 
 @pytest.mark.parametrize('allowed,report_activity,expected',[(False,False,False),(True,False,None),(True,True,True)])

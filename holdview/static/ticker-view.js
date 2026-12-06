@@ -62,6 +62,7 @@ export function setupTickerView({
           `${button("Edit brief", "edit", `data-path="${esc(f.path)}"`)}` +
           `${button("Continue in chat →","chat-artifact",`data-path="${esc(f.path)}"`)}` +
           `${button("Update with agent", "brief", `data-symbol="${state.ticker}"`)}` +
+          (data.metadata?.job_id ? button("View agent threads", "show-job", `data-id="${esc(data.metadata.job_id)}"`) : "") +
           `</div>` +
           briefReader({html:markdown(data.content), ticker:state.ticker, saved:f.sort_date, evidence:data.metadata?.evidence, figures:data.metadata?.source_figures, overview:data.metadata?.brief_overview, readingKey:state.data.workspace+'::'+f.path, version:data.hash, esc}) +
           `</div>`;

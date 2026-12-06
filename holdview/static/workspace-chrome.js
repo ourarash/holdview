@@ -50,7 +50,7 @@ export function setupWorkspaceChrome() {
     if (shell.classList.contains("dock-closed")) return;
     if (!document.querySelector("#privacyOverlay").hidden || document.querySelector("dialog[open]")) return;
     if (!panel.contains(event.target) && event.target !== launcher) return;
-    if (panel.querySelector('.discuss-model-picker:not([hidden]), .discuss-context-menu:not([hidden]), .discuss-send-menu:not([hidden])')) return;
+    if (panel.querySelector('.discuss-model-picker:not([hidden]), .discuss-context-menu:not([hidden]), .discuss-send-menu:not([hidden]), .research-mention-menu:not([hidden])')) return;
     event.preventDefault();
     toggleAgents();
   }, true);

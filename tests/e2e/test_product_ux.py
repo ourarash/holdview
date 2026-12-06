@@ -280,6 +280,17 @@ def test_organize_preview_moves_files_and_old_pdf_citations_still_open(browser_p
     expect(page.locator('#pdfCanvas')).to_be_visible()
     expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
     expect(page.locator('#pdfTextLayer')).to_contain_text('Risks and invalidation')
+    # Reviewers also cite the organized location supplied in their exact input.
+    # It must resolve to the same permanent library identity.
+    location=str(store.path(report['path']).relative_to(store.root))
+    store.write(review,markdown_record({'kind':'review','ticker':'NVDA','created':now()},
+        '## Decision summary\n\n[Organized source](<'+location+'#page=2>)'))
+    page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review')
+    page.reload()
+    page.get_by_role('link',name='Organized source',exact=True).click()
+    expect(page.locator('#pdfCanvas')).to_be_visible()
+    expect(page.get_by_role('spinbutton',name='PDF page')).to_have_value('2')
+    expect(page.locator('#pdfTextLayer')).to_contain_text('Risks and invalidation')
 
 
 def test_pdf_arrival_previews_size_supported_identity_and_real_destination(browser_page,app,tmp_path):

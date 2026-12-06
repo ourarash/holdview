@@ -77,7 +77,7 @@ def test_weekly_batch_reviews_show_individual_results_and_refresh_status(browser
     expect(panel).to_contain_text('completed', timeout=20000)
     expect(panel.get_by_role('button', name='Read review', exact=True).first).to_be_visible()
     panel.get_by_role('button', name='Read review', exact=True).first.click()
-    expect(page.locator('#jobStatus')).to_have_text('completed')
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready')
 
 
 def test_review_decision_loop_prefills_criteria_and_stays_in_session(browser_page, app):
@@ -129,7 +129,7 @@ def test_saved_stock_story_is_readable_and_selected_before_the_review(browser_pa
     page.locator('#workflowForm [name=ticker]').press('Tab')
     expect(selected).to_be_checked()
     page.get_by_role('button', name='Start review', exact=True).click()
-    expect(page.locator('#jobStatus')).to_have_text('completed', timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready', timeout=15000)
     page.get_by_role('button', name='Open review', exact=True).click()
     page.locator('.review-basis summary').click()
     expect(page.locator('.review-basis')).to_contain_text('Captured 2026-11-28')
@@ -166,7 +166,7 @@ def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures
     assert visual.locator('.review-figure').first.bounding_box()['y'] < visual.locator('.review-stock-story').bounding_box()['y']
     page.get_by_role('button', name='Run new review', exact=True).click()
     page.get_by_role('button', name='Start review', exact=True).click()
-    expect(page.locator('#jobStatus')).to_have_text('completed', timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready', timeout=15000)
     page.get_by_role('button', name='Open review', exact=True).click()
     expect(visual).to_contain_text('Saved with review')
     expect(visual).not_to_contain_text('Additional saved research')
@@ -177,6 +177,7 @@ def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures
     expect(visual).to_contain_text('1.20 beta')
     expect(visual).not_to_contain_text('1.75 beta')
     page.set_viewport_size({'width':390,'height':844})
+    page.get_by_role('button', name='Close agents', exact=True).click()
     expect(visual.get_by_role('heading', name='Where revenue comes from')).not_to_be_visible()
     page.get_by_text('Stock Story charts', exact=True).click()
     expect(visual.get_by_role('heading', name='Where revenue comes from')).to_be_visible()
@@ -388,7 +389,7 @@ def test_review_from_fake_cli_group_chat_and_policy_edit(browser_page,app):
     page.get_by_role('button',name=re.compile('^NVDA ')).first.click()
     page.get_by_role('button',name='Run review',exact=True).click()
     page.get_by_role('button',name='Start review',exact=True).click()
-    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
     page.get_by_role('button',name='Open review').click()
     expect(page.locator('.review-perspective')).to_have_count(3)
     page.get_by_role('button',name='Investment policy',exact=True).click()
@@ -412,37 +413,33 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
     page.route(endpoint,lambda route:route.fulfill(json=running))
     page.goto(url)
     page.reload()
-    expect(page.locator('#jobStatus')).to_have_text('running')
-    expect(page.locator('#reviewStages')).to_contain_text('Bull: Done · Bear: Waiting for update · Risk: Waiting for update · Decision summary: Waiting')
-    expect(page.locator('#jobProgress')).to_be_hidden()
-    expect(page.locator('#jobDraft')).to_be_hidden()
-    page.get_by_role('tab',name=re.compile('Bull · Case for holding')).click()
-    bull=page.locator('#job-panel-bull')
-    expect(bull).to_contain_text('codex · test-reasoner')
-    bull.get_by_text('Agent details',exact=True).click()
-    bull.get_by_role('button',name='Inspect run details',exact=True).click()
+    pane=page.locator('#researchThreads')
+    expect(pane.locator('.research-run-state')).to_have_attribute('title','1/4 ready')
+    expect(page.get_by_role('tab',name='Group',exact=True)).to_have_attribute('aria-selected','true')
+    page.get_by_role('tab',name='Codex',exact=True).click()
+    pane.get_by_role('button',name='Conversation details',exact=True).click()
+    page.locator('#modalBody').get_by_role('button',name='Inspect exact input',exact=True).click()
     expect(page.locator('#modalBody')).to_contain_text('Synthetic bull instructions: compare demand and spending.')
-    expect(page.locator('#modalBody').get_by_role('button',name='Open saved context',exact=True)).to_be_visible()
-    # Repeated progress polls must keep the details the reader opened expanded.
+    # Repeated progress polls leave the inspected input open.
     page.wait_for_timeout(900)
     expect(page.locator('#modalBody')).to_contain_text('Synthetic bull instructions: compare demand and spending.')
     page.get_by_role('button',name='Close dialog',exact=True).click()
     # A live run must not keep route restoration locked while its poll is active.
-    page.locator('#mainContent').get_by_role('button',name='Home',exact=True).click()
+    page.locator('[data-view=home]').first.click()
     expect(page).to_have_url(re.compile('#view=home'))
     page.get_by_text('Recent runs',exact=True).click()
     activity=page.get_by_role('region',name='Research activity')
     expect(activity).to_contain_text('NVDA · review')
     page.unroute(endpoint)
     activity.get_by_role('button',name=re.compile('View (run|progress)')).click()
-    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
-    expect(page.locator('#reviewStages')).to_have_text('Bull: Done · Bear: Done · Risk: Done · Decision summary: Done')
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
+    expect(page.locator('#researchThreads .research-review-card small')).to_have_text(['Done ↗','Done ↗','Done ↗'])
     expect(page.get_by_role('button',name='Stop',exact=True)).to_have_count(0)
     # Opening this run must select its saved review even if another review is newer.
     from holdview.store import markdown_record,now
     app['store'].write('reviews/review-NVDA-zzzz.md',markdown_record({'kind':'review','ticker':'NVDA','created':now()},'## Decision summary\n\nA different review.'))
     page.reload()
-    expect(page.locator('#jobStatus')).to_have_text('completed')
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready')
     page.get_by_role('button',name='Open review').click()
     expect(page.locator('.review-perspective')).to_have_count(3)
     expect(page).to_have_url(re.compile('review=reviews%2Freview-NVDA-'+job['id']))
@@ -895,7 +892,7 @@ def test_event_discovery_confirmation_and_per_role_model_picker(browser_page,app
         page.get_by_role('button',name='Start review',exact=True).click()
     assert submitted.value.post_data_json['role_models']['bull']=='test-quick'
     assert submitted.value.post_data_json['role_efforts']['bull']=='low'
-    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
 
 
 def test_file_menus_rename_pdf_title_and_rich_editor_preserves_markdown(browser_page,app):
@@ -1397,7 +1394,7 @@ def test_brief_explains_the_result_and_remembers_its_own_choices(browser_page,ap
     page.locator('#workflowForm [name=web]').uncheck()
     expect(page.locator('#workflowDefaultsSummary')).to_contain_text('test-quick · low')
     page.get_by_role('button',name='Start brief',exact=True).click()
-    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
     page.goto(app['url']+'/#view=ticker&ticker=MSFT&tab=brief');page.reload()
     expect(content.get_by_role('button',name='Edit brief',exact=True)).to_be_visible()
     if page.locator('.ticker-more').count() and page.locator('.ticker-more').get_attribute('open') is None: page.locator('.ticker-more > summary').click()
@@ -1493,7 +1490,7 @@ def test_confirming_the_right_pdf_enables_only_the_requested_review_passes(brows
     if not card.is_visible():
         page.get_by_role('region',name='Evidence requests',exact=True).locator('summary').filter(has_text='More').click()
     card.get_by_role('button',name='Re-run affected passes',exact=True).click()
-    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
     job=app['api']('/api/state')['jobs'][-1]
     assert {m['role'] for m in job['models']}=={'bear','synthesis'}
     assert set(job['retained_contexts'])=={'bull','risk'}

@@ -252,6 +252,8 @@ class Store:
         result = [];identities=self.identities()
         for path in self.root.rglob("*"):
             rel = path.relative_to(self.root)
+            if rel.parts[:2] == ('reviews', 'runs'):
+                continue  # Exact provider inputs belong to run inspection, not the source library.
             if path.is_file() and path.suffix.lower() in {".md", ".txt", ".csv", ".pdf"} and (len(rel.parts) == 1 or rel.parts[0] in roots):
                 result.append({"path": identities.get(str(rel),str(rel)), "location":str(rel), "name": path.name, "size": path.stat().st_size, "type": path.suffix[1:], **capabilities(str(rel))})
         return sorted(result, key=lambda x: x["path"])

@@ -82,7 +82,7 @@ def test_review_quick_mode_presets_and_agent_buttons(browser_page, app):
     payload = submitted.value.post_data_json
     assert payload["depth"] == "single"
     assert "roles" not in payload
-    expect(page.locator("#jobStatus")).to_have_text("completed", timeout=15000)
+    expect(page.locator(".research-run-state")).to_have_attribute("title","Research ready", timeout=15000)
     assert not errors
 
 
@@ -142,7 +142,7 @@ def test_workflow_batches_pdfs_preserves_choices_and_continues_after_failure(bro
         page.get_by_role('button', name='Start ' + kind, exact=True).click()
     assert submitted.value.post_data_json['ticker'] == 'MSFT'
     assert {a['path'] for a in submitted.value.post_data_json['attachments']} == set(selected)
-    expect(page.locator('#jobStatus')).to_have_text('completed', timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready', timeout=15000)
 
 
 def test_workflow_uploads_multiple_web_pages_without_collapsing_distinct_pages(browser_page, app, tmp_path):

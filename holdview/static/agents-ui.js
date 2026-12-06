@@ -4,6 +4,7 @@ import {captureScroll, restoreScroll, patchLog, wireScroll} from "./chat-scroll.
 import {setupChatContext} from "./chat-context-ui.js";
 import { sizeText } from "./ui-format.js";
 import { renderChatModelOptions } from "./proseview-model-picker.js";
+import {setupResearchThreads} from "./research-threads.js";
 
 // Proseview's dock, composer, model controls and Group surfaces, wired to
 // Holdview's file-backed research jobs rather than manuscript editing.
@@ -39,6 +40,7 @@ export function setupAgentUI(host) {
   const catalogs = {},
     catalogRequests = {};
   const panel = $(".agent-dock");
+  let researchThreads;
   const current = () => (active === "group" ? group : chats[active]);
   function hidePopovers() {
     for (const id of ["discussModelPicker", "discussSendMenu", "discussContextPicker"])
@@ -71,6 +73,7 @@ export function setupAgentUI(host) {
     );
   }
   function renderChat() {
+    if (researchThreads?.isOpen) return;
     const conversation = chats[active];
     if (!conversation) return;
     state.discussionOrigin=conversation.origin;
@@ -140,17 +143,20 @@ export function setupAgentUI(host) {
   }
   function switchTab(agent) {
     if (![...Object.keys(names), "group"].includes(agent)) return;
-    if (active === "group") group.draft = $("#groupInput").value;
-    else {chats[active].draft = $("#chatInput").value;chats[active].attachments=state.attachments;}
+    if (!researchThreads?.isOpen) {
+      if (active === "group") group.draft = $("#groupInput").value;
+      else {chats[active].draft = $("#chatInput").value;chats[active].attachments=state.attachments;}
+    }
     hidePopovers();
     active = agent;
     state.agent = agent;
-    if(agent!=="group"){state.attachments=chats[agent].attachments || [];state.discussionOrigin=chats[agent].origin;queueMicrotask(renderContexts);}
+    if(agent!=="group" && !researchThreads?.isOpen){state.attachments=chats[agent].attachments || [];state.discussionOrigin=chats[agent].origin;queueMicrotask(renderContexts);}
     $$("[role=tab][data-agent]").forEach((b) => {
       const on = b.dataset.agent === agent;
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", String(on));
     });
+    if (researchThreads?.isOpen) {researchThreads.select(agent); return;}
     $("#agentChatPane").hidden = agent === "group";
     $("#sceneGroupPane").hidden = agent !== "group";
     if (agent === "group") {
@@ -162,6 +168,7 @@ export function setupAgentUI(host) {
     }
   }
   function openGroup() {
+    if (researchThreads?.isOpen) leaveResearch();
     $("#appShell").classList.remove("dock-closed");
     switchTab("group");
     $("#groupInput").focus();
@@ -364,6 +371,7 @@ export function setupAgentUI(host) {
     );
   }
   function renderGroup() {
+    if (researchThreads?.isOpen) return;
     const scroll=captureScroll($("#groupBody"),group.id,group.messages.map(m=>m.text).join("").length+":"+group.messages.length);
     const target = $("#groupTargetSelect"),
       previous = target.value;
@@ -408,6 +416,7 @@ export function setupAgentUI(host) {
     restoreScroll($("#groupBody"),scroll,$("#groupNewActivity"));
   }
   function busyTab(agent, busy) {
+    if (researchThreads?.isOpen) return;
     const tab = $(`[role=tab][data-agent="${agent}"]`);
     if (tab) {
       tab.classList.toggle("is-running", busy);
@@ -637,6 +646,7 @@ export function setupAgentUI(host) {
     group.draft = $("#groupInput").value;
   }
   function newConversation() {
+    if (researchThreads?.isOpen) leaveResearch();
     const session = current();
     if (session.busy) {
       toast("Stop the current turn before starting a new conversation");
@@ -660,6 +670,7 @@ export function setupAgentUI(host) {
     }
   }
   async function historyDialog() {
+    if (researchThreads?.isOpen) return researchThreads.history();
     const kind = active === "group" ? "group" : "chat",
       agent = active;
     modal("Conversation history", '<p class="help">Loading saved conversations…</p>');
@@ -667,7 +678,7 @@ export function setupAgentUI(host) {
       const result = await api("/api/conversations?kind=" + kind);
       const rows = result.conversations.filter((r) => kind === "group" || r.agent === agent);
       $("#modalBody").innerHTML =
-        `<div class="agent-history-list">` +
+        '<button class="pill-btn" id="researchRunHistory">Research runs</button><div class="agent-history-list">' +
         "".concat(
           rows
             .map(
@@ -686,6 +697,7 @@ export function setupAgentUI(host) {
         ) +
         `</div>`;
       $("#modalBody").onclick = (event) => {
+        if (event.target.closest("#researchRunHistory")) {researchThreads.history();return;}
         const b = event.target.closest("[data-history-index]");
         if (!b) return;
         const r = rows[Number(b.dataset.historyIndex)];
@@ -936,11 +948,39 @@ export function setupAgentUI(host) {
     )
       hidePopovers();
   });
+  function leaveResearch() {
+    researchThreads.close();
+    $("#chatInput").value = chats[active]?.draft || "";
+    $("#groupInput").value = group.draft;
+    if (active !== "group") state.attachments = chats[active].attachments || [];
+    switchTab(active);
+    for (const agent of Object.keys(names)) busyTab(agent, chats[agent].busy);
+    busyTab("group", group.busy);
+  }
+  researchThreads = setupResearchThreads({
+    ...host, selectTab:switchTab, leave:leaveResearch, onComplete:host.onResearchComplete,
+    beforeOpen() {
+      if (researchThreads.isOpen) return;
+      if (active === "group") group.draft = $("#groupInput").value;
+      else {chats[active].draft = $("#chatInput").value;chats[active].attachments=state.attachments;}
+      hidePopovers();
+    },
+  });
+  panel.querySelector('[role="tablist"]').addEventListener("keydown", event => {
+    if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
+    const tabs = [...Object.keys(names),"group"], index = tabs.indexOf(active);
+    const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : tabs[(index + (event.key === "ArrowRight" ? 1 : 3)) % tabs.length];
+    event.preventDefault(); switchTab(next); panel.querySelector('[data-agent="' + next + '"]').focus();
+  });
   switchTab("codex");
   return {
     openGroup,
     inspectContext,
+    openResearch(job) {
+      researchThreads.open(job);
+    },
     async discuss({origin,agent="codex",model="",effort="",ticker="",question="",start=false}) {
+      if (researchThreads.isOpen) leaveResearch();
       if(chats[agent]?.busy){toast("Finish or stop this agent’s current reply first");return;}
       switchTab(agent);chats[agent]={...fresh(model,effort),origin,ticker};
       state.attachments=[];chats[agent].attachments=state.attachments;
@@ -950,6 +990,7 @@ export function setupAgentUI(host) {
       else $("#chatInput").focus({preventScroll:true});
     },
     debate(question) {
+      if (researchThreads.isOpen) leaveResearch();
       if (group.busy) {
         toast("Finish the current Group turn first");
         return;
@@ -961,6 +1002,7 @@ export function setupAgentUI(host) {
     },
     switchTab,
     compose(text) {
+      if (researchThreads.isOpen) leaveResearch();
       if (active === "group") group.draft = text;
       else chats[active].draft = text;
       const input = active === "group" ? $("#groupInput") : $("#chatInput");
@@ -992,6 +1034,7 @@ export function setupAgentUI(host) {
         }
         if (active !== "group") renderChat();
       } catch {}
+      if (!researchThreads.isOpen) await researchThreads.restore();
     },
   };
 }

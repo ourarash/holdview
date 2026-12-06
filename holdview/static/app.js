@@ -1100,6 +1100,14 @@ const setupJobsUIInstance = setupJobsUI({
   refresh,
   stopChart: () => charts.stop(),
   writeRoute: (...args) => router.write(...args),
+  openResearchRun: async job => {
+    agentUI.openResearch(job);
+    // Opening the dock leaves a PDF or an existing document exactly where it is.
+    if (["pdf", "file"].includes(state.view) ||
+        (state.view === "ticker" && state.ticker === job.ticker && ["brief", "review"].includes(state.tab))) return;
+    if (job.path) await openFile(job.path);
+    else navigate("ticker", job.ticker, job.kind === "brief" ? "brief" : "review");
+  },
 });
 const setupTickerViewInstance = setupTickerView({
   state,
@@ -1260,6 +1268,9 @@ const agentUI = setupAgentUI({
   refresh,
   pollJob,
   renderContexts, openFile,
+  onResearchComplete: job => {
+    if (state.view === "ticker" && state.ticker === job.ticker && state.tab === "brief") renderView();
+  },
 });
 const workflows = setupWorkflowUI({
   state,

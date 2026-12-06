@@ -23,5 +23,6 @@ def retained_passes(store, path, ticker, rerun_roles):
     contexts = {r: meta.get('retained_contexts', {}).get(r) or {k:meta.get(k) for k in
                 ('inputs_signature','policy_hash','evidence','snapshot','attachments','agent_instructions','web_research','created')} for r in retained}
     return {'passes':retained, 'contexts':contexts,
+            'threads':[t for t in meta.get('threads', []) if t.get('role') in retained],
             'calls':{r:c for r,c in meta.get('agent_calls', {}).items() if r in retained},
             'models':[m for m in meta.get('agents', []) if m.get('role') in retained]}

@@ -10,9 +10,11 @@ export function setupJobsUI({
   refresh,
   stopChart,
   writeRoute,
+  openResearchRun,
 }) {
   function jobActivity() {
     const byId = new Map(state.data.jobs.map((job) => [job.id, job]));
+    for (const run of state.data.research_runs || []) if (!byId.has(run.id)) byId.set(run.id, run);
     for (const review of state.data.reviews.filter((record) => ["review", "claim_extract", "claim_evaluate"].includes(record.kind))) {
       const id = review.path.match(/-(\d{8}T\d{12}Z-[a-f0-9]+)\.md$/)?.[1];
       if (id && !byId.has(id)) byId.set(id, { ...review, id, status: "completed" });
@@ -68,6 +70,10 @@ export function setupJobsUI({
   async function showJob(job) {
     if (job.kind?.startsWith("claim_")) {
       document.dispatchEvent(new CustomEvent("holdview-claim-job", {detail:job}));
+      return;
+    }
+    if (["brief", "review"].includes(job.kind)) {
+      await openResearchRun(job);
       return;
     }
     const viewSeq = (state.jobViewSeq = (state.jobViewSeq || 0) + 1);

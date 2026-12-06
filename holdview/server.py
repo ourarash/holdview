@@ -110,7 +110,7 @@ class App:
                 "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": self.store.records("reviews"), "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": self.store.rows("filings/events.csv"), "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
-                "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "remote": self.remote_info(is_phone=is_phone),
+                "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "research_runs": self.jobs.research_runs(), "remote": self.remote_info(is_phone=is_phone),
                 'market_refresh': self.market_refresh.status()}
 
     def post(self, route, data):
@@ -358,6 +358,10 @@ class App:
             return result
         if route == "/api/jobs/stop":
             return self.jobs.stop(data["id"])
+        if route == '/api/job/thread/reply':
+            return self.jobs.reply(data)
+        if route == '/api/job/rerun-role':
+            return self.jobs.rerun_role(data)
         if route == "/api/prices/refresh":
             return refresh_prices(s, data["ticker"], data.get("source", "yahoo"), use_cache=bool(data.get("use_cache", False)), interval=data.get("interval", "1d"))
         if route == '/api/quotes/refresh':
@@ -521,6 +525,10 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send({"catalog": app.model_catalogs[agent][1]})
                 if path.path == "/api/job":
                     return self.send(app.jobs.get(q["id"][0]))
+                if path.path == '/api/job/thread':
+                    return self.send(app.jobs.thread(q['id'][0], q['call'][0]))
+                if path.path == '/api/job/runs':
+                    return self.send({'runs': app.jobs.research_runs()})
                 if path.path == '/api/job/activity':
                     return self.send(app.jobs.activity_log(q['id'][0]), content_type='application/x-ndjson; charset=utf-8',
                                      headers={'Content-Disposition': 'attachment; filename="holdview-activity.jsonl"'})

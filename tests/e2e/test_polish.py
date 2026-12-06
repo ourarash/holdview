@@ -126,7 +126,7 @@ def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, 
     page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=brief')
     page.get_by_role('button',name='Update with agent',exact=True).click()
     page.get_by_role('button',name='Start brief',exact=True).click()
-    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
     page.get_by_role('button',name='Open brief',exact=True).click()
     card=page.get_by_role('complementary',name='Brief update',exact=True)
     expect(card).to_contain_text('Updated by codex')
@@ -138,7 +138,7 @@ def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, 
     assert store.path('briefs/NVDA.md').read_bytes()==original
     page.get_by_role('button',name='Update with agent',exact=True).click()
     page.get_by_role('button',name='Start brief',exact=True).click()
-    expect(page.locator('#jobStatus')).to_have_text('completed',timeout=15000)
+    expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
     page.get_by_role('button',name='Open brief',exact=True).click()
     updated=store.path('briefs/NVDA.md').read_bytes()
     card.get_by_role('button',name='Looks good',exact=True).click()
