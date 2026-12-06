@@ -708,6 +708,23 @@ def make_server(app, port=0, *, remote_only=False):
                         from .brief_overview import for_record
                         metadata['brief_overview'] = for_record(saved, brief_body)
                     return self.send({"path": relative, "content": text, "hash": digest(text), 'metadata': metadata, **file_capabilities(relative)})
+                if path.path in {'/api/research/original', '/api/research/original/page', '/api/research/original/part'}:
+                    from .web_sources import saved_web_sources
+                    from . import web_original
+                    source = web_original.find_source(saved_web_sources(app.store), q['path'][0])
+                    archive = source['archive']
+                    if path.path == '/api/research/original':
+                        from html import escape
+                        info = next((f for f in file_catalog(app.store) if f['path'] == source['context']), None)
+                        notice = f'<aside>{escape(info["freshness_reason"])}</aside>' if info and info['freshness_label'] else ''
+                        return self.send(web_original.wrapper(source, archive, notice), content_type='text/html; charset=utf-8',
+                                         headers={'Content-Security-Policy': web_original.WRAPPER_CSP})
+                    capture = web_original.load(app.store.path(archive))
+                    if path.path.endswith('/page'):
+                        return self.send(web_original.page(capture, archive), content_type='text/html; charset=utf-8',
+                                         headers={'Content-Security-Policy': web_original.PAGE_CSP})
+                    body, kind = web_original.part(capture, archive, int(q['id'][0]))
+                    return self.send(body, content_type=kind, headers={'Content-Security-Policy': web_original.PART_CSP})
                 if path.path in {'/api/research/reader', '/api/research/archive'}:
                     from .web_sources import saved_web_sources
                     from urllib.parse import quote

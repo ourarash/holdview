@@ -13,6 +13,14 @@ export function briefReader({html, ticker, saved, evidence, figures, overview, r
     if (evidence?.startsWith('reviews/')) link.setAttribute('href', evidence);
     else { link.removeAttribute('href'); link.textContent = 'Saved facts (context not recorded)'; }
   }
+  for (const link of root.querySelectorAll('a[href^="research/web/"]')) {
+    // Saved web captures open as the formatted original; the text extract stays one click away.
+    const path = link.getAttribute('href').split('#')[0];
+    if (!/^research\/web\/[^/]+-context\.md$/.test(path)) continue;
+    Object.assign(link, {target: '_blank', rel: 'noopener'});
+    link.setAttribute('href', '/api/research/original?path=' + encodeURIComponent(path));
+    link.insertAdjacentHTML('afterend', ` <a class="source-text-link" href="${esc(path)}" title="Text extract of this saved page">(text)</a>`);
+  }
   const words = root.textContent.trim().split(/\s+/).length;
   const sections = [{title:"", nodes:[]}];
   const notes = [];

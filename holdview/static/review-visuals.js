@@ -354,12 +354,17 @@ export function reviewVisuals({ review, ticker, sources, policyUnknown, missingE
     <div` +
     ` class="review-visual-heading">
       <h3>Research at a glance</h3>
-      <a` +
-    ` href="/api/research/reader?path=` +
-    `${encodeURIComponent(source.reader)}` +
+      <span><a` +
+    ` href="/api/research/original?path=` +
+    `${encodeURIComponent(source.archive)}` +
     `" target="_blank" rel="noopener"
         >Read saved Stock Story</a
-      >
+      > <a` +
+    ` class="source-text-link" href="/api/research/reader?path=` +
+    `${encodeURIComponent(source.reader)}` +
+    `" target="_blank" rel="noopener"
+        >(text)</a
+      ></span>
     </div>
     <div` +
     ` class="help review-visual-origin">

@@ -1,6 +1,7 @@
 import { freshnessBadge } from "./file-freshness.js";
 
 const readerUrl = (source) => "/api/research/reader?path=" + encodeURIComponent(source.reader);
+const originalUrl = (source) => "/api/research/original?path=" + encodeURIComponent(source.archive);
 const captureDate = (source) => source.captured?.slice(0, 10) || "date unavailable";
 
 function formatBytes(bytes) {
@@ -39,7 +40,8 @@ export function sourceLibrary({ sources, esc, files = [] }) {
             esc,
           ) +
           (source.available
-            ? `<a class="pill-btn" href="${readerUrl(source)}" target="_blank" rel="noopener">Read source summary</a>`
+            ? `<a class="pill-btn" href="${originalUrl(source)}" target="_blank" rel="noopener">View saved page</a>` +
+              `<a class="pill-btn" href="${readerUrl(source)}" target="_blank" rel="noopener">Read source summary</a>`
             : '<span class="badge badge-warn">Capture files unavailable</span>') +
           `</article>`
         );
@@ -73,7 +75,7 @@ export function sourcePreparation({ sources, ticker, esc, workflow = "review", c
         `${source.available ? " · web capture" : " · capture files unavailable"}</small></span></label>` +
         `${
           source.available
-            ? `<a class="mini-pill-link" href="${readerUrl(source)}" target="_blank" rel="noopener">Read capture</a>`
+            ? `<a class="mini-pill-link" href="${originalUrl(source)}" target="_blank" rel="noopener">View saved page</a>`
             : ""
         }</div>`
       );
