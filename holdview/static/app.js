@@ -239,6 +239,8 @@ function renderFiles() {
   filesUI.render();
 }
 function navigate(view, ticker = "", tab, reviewPath = "") {
+  state.navSeq = (state.navSeq || 0) + 1;
+  clearTimeout(state._tickerJobTimer);
   if (view === "ticker" && state.data) reading.prepare(ticker);
   if (view === "research")
     tab = state.researchMode = [
@@ -523,6 +525,8 @@ function importDialog() {
   importUI.open();
 }
 async function openFile(path) {
+  state.navSeq = (state.navSeq || 0) + 1;
+  clearTimeout(state._tickerJobTimer);
   state.file = path;
   if (path.endsWith(".pdf")) return openPdf(path, 1);
   if (path.startsWith("briefs/"))
@@ -899,7 +903,13 @@ document.addEventListener("click", async (e) => {
         router.write({ view: "ticker", ticker: symbol, tab: "review", review: path });
         return;
       }
+      if (state.data?.reviews?.some((r) => r.path === path)) {
+        navigate("ticker", symbol, "review", path);
+        return;
+      }
+      const seq = (state.navSeq = (state.navSeq || 0) + 1);
       await refresh(false);
+      if (state.navSeq !== seq) return;
       navigate("ticker", symbol, "review", path);
     } else if (a === "close-modal") $("#modal").close();
     else if (a === "classify-assets") {
