@@ -291,6 +291,8 @@ export function workspaceViews({
       `${button("Log decision", "journal", `data-symbol="${esc(state.ticker)}"`, true)}` +
       `<details class="ticker-more"><summary aria-label="More ticker actions">⋯</summary><div class="ticker-more-menu">` +
       `${button(state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`)?"Update brief":"Create brief","brief",`data-symbol="${esc(state.ticker)}"`)}` +
+      `${state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`) ? button("Delete brief & start fresh…","fresh-brief",`data-symbol="${esc(state.ticker)}"`) : ""}` +
+      `${state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`) ? button("Delete brief…","delete-brief",`data-symbol="${esc(state.ticker)}"`) : ""}` +
       `${button("Pre-trade check","pretrade",`data-symbol="${esc(state.ticker)}"`)}` +
       `${button("Refresh SEC filings","filings",`data-symbol="${esc(state.ticker)}"`)}</div></details>` +
       `</div></div>` +

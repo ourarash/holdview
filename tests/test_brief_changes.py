@@ -1,6 +1,6 @@
 import pytest
 
-from holdview.brief_changes import change_detail,changes_view,resolve_change,save_brief,MARKER
+from holdview.brief_changes import change_detail,changes_view,resolve_change,save_brief,MARKER,delete_brief,restore_deleted_brief
 from holdview.store import digest
 from holdview.workflows import Jobs
 from test_workflows import RecordingRunner,wait
@@ -48,3 +48,84 @@ def test_concurrent_brief_edit_saves_a_separate_proposal(demo):
     assert 'current brief was preserved' in demo.path(result['path']).read_text()
     assert not changes_view(demo)
     jobs.close()
+
+
+def test_delete_brief_preserves_exact_history_and_undo_only_restores_the_brief(store):
+    original = b'# NVDA\r\n\r\nOriginal thesis.  \r\n'
+    store.path('briefs/NVDA.md').write_bytes(original)
+    store.write('briefs/MSFT.md', '# Another brief')
+    store.write('research/source.txt', 'Source evidence')
+    store.write('chats/saved.md', 'Saved conversation')
+    kept = {path: store.path(path).read_bytes() for path in ('briefs/MSFT.md', 'research/source.txt', 'chats/saved.md')}
+    deleted = delete_brief(store, {'ticker': 'nvda', 'hash': digest(original)})
+    assert not store.path('briefs/NVDA.md').exists()
+    assert store.path(deleted['history']).read_bytes().split(MARKER.encode(), 1)[1] == original
+    assert not changes_view(store)
+    assert all(store.path(path).read_bytes() == content for path, content in kept.items())
+    assert restore_deleted_brief(store, {'id': deleted['id']})['status'] == 'restored'
+    assert store.path('briefs/NVDA.md').read_bytes() == original
+    with pytest.raises(ValueError, match='already been restored'):
+        restore_deleted_brief(store, {'id': deleted['id']})
+
+
+def test_delete_brief_rejects_stale_dialog_and_invalid_ticker(store):
+    store.write('briefs/NVDA.md', '# Original')
+    checksum = digest('# Original')
+    store.write('briefs/NVDA.md', '# Later edit')
+    with pytest.raises(ValueError, match='changed after'):
+        delete_brief(store, {'ticker': 'NVDA', 'hash': checksum})
+    with pytest.raises(ValueError, match='valid ticker'):
+        delete_brief(store, {'ticker': '../AGENTS', 'hash': checksum})
+    assert store.path('briefs/NVDA.md').read_text() == '# Later edit'
+    assert not list(store.path('reviews').glob('brief-history-*'))
+    delete_brief(store, {'ticker': 'NVDA', 'hash': digest('# Later edit')})
+    with pytest.raises(ValueError, match='already been removed'):
+        delete_brief(store, {'ticker': 'NVDA', 'hash': digest('# Later edit')})
+
+
+def test_restore_deleted_brief_protects_new_briefs_and_verifies_history(store):
+    store.write('briefs/NVDA.md', '# Original')
+    first = delete_brief(store, {'ticker': 'NVDA', 'hash': digest('# Original')})
+    store.write('briefs/NVDA.md', '# Newly created brief')
+    with pytest.raises(ValueError, match='later brief'):
+        restore_deleted_brief(store, {'id': first['id']})
+    second = delete_brief(store, {'ticker': 'NVDA', 'hash': digest('# Newly created brief')})
+    with pytest.raises(ValueError, match='later brief'):
+        restore_deleted_brief(store, {'id': first['id']})
+    store.write(second['history'], 'Changed history')
+    with pytest.raises(ValueError, match='history changed'):
+        restore_deleted_brief(store, {'id': second['id']})
+    assert not store.path('briefs/NVDA.md').exists()
+
+
+def test_creating_after_delete_does_not_resurrect_an_old_pending_diff(demo):
+    original = demo.path('briefs/NVDA.md').read_text()
+    save_brief(demo, 'NVDA', 'old-update', digest(original), '# Old pending update', 'codex', [])
+    assert changes_view(demo)
+    delete_brief(demo, {'ticker': 'NVDA', 'hash': digest('# Old pending update')})
+    runner = RecordingRunner()
+    jobs = Jobs(demo, runner)
+    try:
+        result = wait(jobs, jobs.submit('brief', {'ticker': 'NVDA', 'attachments': []})['id'])
+        assert result['status'] == 'completed', result
+        assert result['path'] == 'briefs/NVDA.md'
+        assert all('Old pending update' not in prompt for prompt in runner.prompts)
+        assert not changes_view(demo)
+    finally:
+        jobs.close()
+
+
+def test_delete_during_a_brief_run_saves_output_as_a_proposal(demo):
+    class DeletingRunner(RecordingRunner):
+        def run(self, agent, prompt, **kwargs):
+            delete_brief(demo, {'ticker': 'NVDA', 'hash': digest(demo.path('briefs/NVDA.md').read_bytes())})
+            return super().run(agent, prompt, **kwargs)
+
+    jobs = Jobs(demo, DeletingRunner())
+    try:
+        result = wait(jobs, jobs.submit('brief', {'ticker': 'NVDA', 'attachments': []})['id'])
+        assert result['status'] == 'completed', result
+        assert result['path'].startswith('reviews/proposed-brief-NVDA-')
+        assert not demo.path('briefs/NVDA.md').exists()
+    finally:
+        jobs.close()

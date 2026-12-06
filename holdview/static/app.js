@@ -516,8 +516,8 @@ function researchView() {
 function tickerView() {
   return views.tickerHeader();
 }
-function workflowForm(kind, ticker = "") {
-  return workflows.open(kind, ticker);
+function workflowForm(kind, ticker = "", options = {}) {
+  return workflows.open(kind, ticker, options);
 }
 function importDialog() {
   importUI.open();
@@ -750,6 +750,8 @@ document.addEventListener("click", async (e) => {
     const a = t.dataset.action,
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
+    const tickerMenu = t.closest(".ticker-more");
+    if (tickerMenu) tickerMenu.open = false;
     if(a==="show-original"){
       const section=t.closest('.review-view').querySelector('.review-original');section.open=true;section.scrollIntoView({block:'start',behavior:'smooth'});return;
     }
@@ -948,6 +950,32 @@ document.addEventListener("click", async (e) => {
       else toast("No open reviews. Choose any holding from Portfolio.");
     } else if (a === "ticker") navigate("ticker", symbol);
     else if (a === "home") navigate("home");
+    else if (a === "delete-brief") {
+      const current = await api(`/api/files/info?path=${encodeURIComponent(`briefs/${symbol}.md`)}`);
+      modal(`Delete ${symbol} brief?`,
+        `<form id="deleteBriefForm"><p>Remove the current ${esc(symbol)} brief without starting a new run?</p>` +
+        `<p class="help">Your PDFs, sources and agent conversations stay saved. A copy of the brief is kept in history.</p>` +
+        `<div class="button-row"><button type="button" class="pill-btn" data-action="close-modal">Cancel</button>` +
+        `<button type="submit" class="primary-pill">Delete brief</button></div></form>`);
+      const form = $("#deleteBriefForm");
+      form.onsubmit = e => {
+        e.preventDefault();
+        formTask(form, async () => {
+          const deleted = await api("/api/brief/delete", { ticker: symbol, hash: current.hash });
+          $("#modal").close();
+          await refresh();
+          if (state.view === "ticker" && state.ticker === symbol) navigate("ticker", symbol, "brief");
+          toast(`${symbol} brief deleted`, async () => {
+            await api("/api/brief/restore", { id: deleted.id });
+            await refresh();
+          });
+        });
+      };
+    }
+    else if (a === "fresh-brief") {
+      const current = await api(`/api/file?path=${encodeURIComponent(`briefs/${symbol}.md`)}`);
+      workflowForm("brief", symbol, { fresh: true, expectedBriefHash: current.hash });
+    }
     else if (["brief", "review", "digest", "investigation", "group", "signal", "transcript"].includes(a))
       workflowForm(a, symbol);
     else if (a === "stop-job") {

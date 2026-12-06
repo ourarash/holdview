@@ -2846,6 +2846,15 @@ dialog {
   padding: 0;
   box-shadow: var(--shadow-card);
 }
+dialog:has(#deleteBriefForm) {
+  width: min(480px, calc(100vw - 24px));
+}
+#deleteBriefForm p {
+  margin: 0 0 12px;
+}
+#deleteBriefForm .button-row {
+  justify-content: flex-end;
+}
 dialog::backdrop {
   background: var(--surface-overlay);
 }

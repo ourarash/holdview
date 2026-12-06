@@ -148,8 +148,9 @@ export function setupWorkflowUI(host) {
     ];
   }
 
-  function workflowForm(kind, ticker = "") {
+  function workflowForm(kind, ticker = "", settings = {}) {
     if (kind === "group") return agentUI.openGroup();
+    const fresh = kind === "brief" && settings.fresh === true;
     const review = kind === "review";
     const isBriefOrReview = review || kind === "brief";
     const names = {
@@ -195,7 +196,9 @@ export function setupWorkflowUI(host) {
     const existingBrief = ticker && state.data.files?.some((f) => f.path === `briefs/${ticker}.md`);
     const titleText =
       kind === "brief"
-        ? `${existingBrief ? "Update" : "Create"} ${ticker ? esc(ticker) + " " : ""}investment brief`
+        ? fresh
+          ? `Start fresh ${esc(ticker)} brief`
+          : `${existingBrief ? "Update" : "Create"} ${ticker ? esc(ticker) + " " : ""}investment brief`
         : review && ticker
           ? `${esc(ticker)} holding review`
           : names[kind] || kind;
@@ -204,7 +207,11 @@ export function setupWorkflowUI(host) {
 
     const explanationHtml =
       kind === "brief"
-        ? `<div class="brief-explanation wf-intro">` +
+        ? fresh
+          ? `<div class="brief-explanation wf-intro"><p><strong>Build a new brief from your selected sources.</strong> The agent will not receive the previous brief.</p>` +
+            `<p class="help">The new brief replaces the current one only after it succeeds. Your previous brief stays recoverable in history with Undo. Your PDFs, sources and agent conversations are kept.</p>` +
+            `<p class="help">Choose the sources and agents below, then click <b>Start fresh brief</b>. Cancelling leaves your current brief unchanged.</p></div>`
+          : `<div class="brief-explanation wf-intro">` +
           `<p><strong>A saved thesis note you can keep updating.</strong> One AI agent brings together recent results, thesis, risks and invalidation criteria. ` +
           `After you click <b>Start brief</b>, updates save in the Brief tab while preserving earlier revisions.</p>` +
           `<p class="help">The author will choose and check useful excerpts from your selected PDFs automatically. Diagrams are preferred when they help explain the evidence.</p>` +
@@ -219,9 +226,9 @@ export function setupWorkflowUI(host) {
       `<label class="wf-ticker-field"><span>${tickerRequired ? "Ticker" : "Ticker (optional)"}</span>` +
       `<input class="wf-ticker-input" name="ticker" type="text" value="${esc(ticker)}" placeholder="e.g. NVDA" ${
         tickerRequired ? "required" : ""
-      }></label>` +
+      } ${fresh ? "readonly" : ""}></label>` +
       `${
-        holdings.length
+        holdings.length && !fresh
           ? `<div class="wf-chip-row" aria-label="Quick ticker choices">` +
             holdings
               .map(
@@ -333,7 +340,7 @@ export function setupWorkflowUI(host) {
       `<div class="workflow-footer">` +
       `<div class="wf-submit-status help" role="status" aria-live="polite" hidden></div>` +
       `<div class="wf-footer-summary" id="wfFooterSummary"></div>` +
-      `<button class="primary-pill" type="submit">Start ${esc(kind)}</button>` +
+      `<button class="primary-pill" type="submit">${fresh ? "Start fresh brief" : `Start ${esc(kind)}`}</button>` +
       `</div></form>`;
 
     modal(titleText, bodyHtml);
@@ -879,6 +886,10 @@ export function setupWorkflowUI(host) {
         try {
           const data = Object.fromEntries(f);
           data.kind = kind;
+          if (fresh) {
+            data.fresh_brief = true;
+            data.expected_brief_hash = settings.expectedBriefHash;
+          }
           data.web = f.has("web");
           Object.assign(data, picker.get());
           if (charts.context() && data.ticker?.toUpperCase() === state.ticker) data.chart = charts.context();

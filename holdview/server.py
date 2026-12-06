@@ -27,7 +27,7 @@ from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults, 
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
 from .inbox import Inbox
 from .evidence_matches import confirm_saved_source, confirmed_sources
-from .brief_changes import changes_view, change_detail, resolve_change
+from .brief_changes import changes_view, change_detail, resolve_change, delete_brief, restore_deleted_brief
 from .file_catalog import catalog as file_catalog
 from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
 from .daily_refresh import DailyRefresh
@@ -284,6 +284,10 @@ class App:
             return save_answer(s,data)
         if route == "/api/brief/change/resolve":
             return resolve_change(s,data)
+        if route == "/api/brief/delete":
+            return delete_brief(s, data)
+        if route == "/api/brief/restore":
+            return restore_deleted_brief(s, data)
         if route == "/api/files/save":
             return save_edit(s, data["path"], data["content"], data["hash"])
         if route == "/api/files/new":

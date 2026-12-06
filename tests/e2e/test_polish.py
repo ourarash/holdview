@@ -146,6 +146,89 @@ def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, 
     assert store.path('briefs/NVDA.md').read_bytes()==updated
 
 
+def test_ticker_menu_starts_fresh_brief_with_sources_history_and_undo(browser_page, app):
+    from holdview.store import digest, read_record
+
+    page = browser_page
+    store = app['store']
+    original = store.path('briefs/NVDA.md').read_bytes()
+    source = store.rows('research/index.csv')[0]
+    source_bytes = store.path(source['path']).read_bytes()
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=brief')
+
+    def open_fresh():
+        page.get_by_label('More ticker actions', exact=True).click()
+        page.get_by_role('button', name='Delete brief & start fresh…', exact=True).click()
+        expect(page.get_by_role('heading', name='Start fresh NVDA brief', exact=True)).to_be_visible()
+
+    open_fresh()
+    modal = page.locator('#modal')
+    expect(modal).to_contain_text('The agent will not receive the previous brief.')
+    expect(modal).to_contain_text('only after it succeeds')
+    expect(modal.get_by_role('textbox', name='Ticker', exact=True)).to_have_attribute('readonly', '')
+    page.get_by_role('button', name='Close dialog', exact=True).click()
+    assert store.path('briefs/NVDA.md').read_bytes() == original
+    assert not app['api']('/api/state')['brief_changes']
+
+    open_fresh()
+    page.locator('#wfPdfSection .wf-other-sources > summary').click()
+    page.locator(f'#wfPdfSection input[value="{source["path"]}"]').check()
+    with page.expect_request(lambda r: r.method == 'POST' and r.url.endswith('/api/jobs')) as submitted:
+        page.get_by_role('button', name='Start fresh brief', exact=True).click()
+    payload = submitted.value.post_data_json
+    assert payload['fresh_brief'] is True
+    assert payload['expected_brief_hash'] == digest(original)
+    assert {'path': source['path']} in payload['attachments']
+    expect(page.locator('.research-run-state')).to_have_attribute('title', 'Research ready', timeout=15000)
+    metadata, _ = read_record(store.path('briefs/NVDA.md'))
+    assert metadata['fresh_brief'] is True
+    page.get_by_role('button', name='Open brief', exact=True).click()
+    card = page.get_by_role('complementary', name='Brief update', exact=True)
+    card.get_by_role('button', name='Undo update', exact=True).click()
+    expect(card).to_have_count(0)
+    assert store.path('briefs/NVDA.md').read_bytes() == original
+    assert store.path(source['path']).read_bytes() == source_bytes
+
+
+def test_delete_brief_only_can_cancel_delete_and_undo_without_an_agent_run(browser_page, app):
+    page = browser_page
+    store = app['store']
+    original = store.path('briefs/NVDA.md').read_bytes()
+    sources = {r['path']: store.path(r['path']).read_bytes() for r in store.rows('research/index.csv')}
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=brief')
+    agent_requests = []
+    page.on('request', lambda r: agent_requests.append(r.url) if r.method == 'POST' and r.url.endswith('/api/jobs') else None)
+
+    def open_delete():
+        page.get_by_label('More ticker actions', exact=True).click()
+        page.get_by_role('button', name='Delete brief…', exact=True).click()
+        expect(page.get_by_role('heading', name='Delete NVDA brief?', exact=True)).to_be_visible()
+
+    open_delete()
+    assert page.locator('#modal').bounding_box()['width'] <= 480
+    page.set_viewport_size({'width': 390, 'height': 844})
+    expect(page.get_by_role('button', name='Delete brief', exact=True)).to_be_in_viewport()
+    assert page.locator('#modal').evaluate('(el) => el.scrollWidth <= el.clientWidth')
+    page.get_by_role('button', name='Cancel', exact=True).click()
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    assert store.path('briefs/NVDA.md').read_bytes() == original
+    open_delete()
+    page.locator('#deleteBriefForm').get_by_role('button', name='Delete brief', exact=True).click()
+    expect(page.get_by_role('button', name='Choose sources & create brief', exact=True)).to_be_visible()
+    assert not store.path('briefs/NVDA.md').exists()
+    page.get_by_label('More ticker actions', exact=True).click()
+    expect(page.get_by_role('button', name='Create brief', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='Delete brief…', exact=True)).to_have_count(0)
+    expect(page.get_by_role('button', name='Delete brief & start fresh…', exact=True)).to_have_count(0)
+    page.get_by_label('More ticker actions', exact=True).click()
+    page.locator('#toast').get_by_role('button', name='Undo', exact=True).click()
+    expect(page.get_by_role('button', name='Update with agent', exact=True)).to_be_visible()
+    assert store.path('briefs/NVDA.md').read_bytes() == original
+    assert all(store.path(path).read_bytes() == content for path, content in sources.items())
+    assert not agent_requests
+    assert not app['api']('/api/state')['jobs']
+
+
 def test_role_sidebar_older_files_folders_and_explainable_freshness(browser_page,app):
     from datetime import timedelta
     from holdview.store import markdown_record,now

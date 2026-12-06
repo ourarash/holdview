@@ -58,11 +58,11 @@ class Jobs:
         self.jobs = {}
         self.cancels = {}
 
-    def context(self, ticker="", attachments=None, chart=None, *, compact_reports=False, focus='', full_sources=False):
+    def context(self, ticker="", attachments=None, chart=None, *, compact_reports=False, focus='', full_sources=False, fresh_brief=False):
         p = portfolio(self.store, raw=True)
         brief_path = f"briefs/{ticker}.md" if ticker else ""
         brief_file = self.store.path(brief_path).read_text() if brief_path and self.store.path(brief_path).exists() else ""
-        brief = read_record(self.store.path(brief_path))[1] if brief_file else ''
+        brief = read_record(self.store.path(brief_path))[1] if brief_file and not fresh_brief else ''
         policy = self.store.path("AGENTS.md").read_text()
         if attachments is None:
             attachments = [{k:s[k] for k in ("path","hash")} for s in confirmed_sources(self.store,ticker)] if ticker else []
@@ -164,6 +164,17 @@ class Jobs:
             raise ValueError("Invalid ticker")
         if kind in {"review", "brief", "signal"} and not ticker:
             raise ValueError("Choose a ticker")
+        fresh_brief = data.get('fresh_brief', False)
+        if type(fresh_brief) is not bool:
+            raise ValueError('Fresh brief must be an explicit yes or no')
+        if fresh_brief:
+            if kind != 'brief' or saved_answer is not None:
+                raise ValueError('Only a new brief run can replace a brief from scratch')
+            current = self.store.path(f'briefs/{ticker}.md')
+            if not current.is_file():
+                raise ValueError('The previous brief is no longer available. Reopen Create brief to continue.')
+            if data.get('expected_brief_hash') != digest(current.read_text()):
+                raise ValueError('The brief changed while this dialog was open. Reopen Start fresh to review the latest version.')
         agent = data.get("agent", "codex")
         if agent not in {"codex", "claude", "agy"}:
             raise ValueError("Unknown agent")
@@ -270,7 +281,9 @@ class Jobs:
             if len(context) > 350_000:
                 raise ValueError('This needs a smaller selected official transaction PDF')
         else:
-            context, provenance = overview_pack(self.store) if kind == 'overview' else self.context(ticker, data.get("attachments"), data.get("chart"),compact_reports=bool(data.get('_chat_request')),focus=data.get('question',''),full_sources=kind == 'brief')
+            context, provenance = overview_pack(self.store) if kind == 'overview' else self.context(ticker, data.get("attachments"), data.get("chart"),compact_reports=bool(data.get('_chat_request')),focus=data.get('question',''),full_sources=kind == 'brief',fresh_brief=fresh_brief)
+        if fresh_brief:
+            provenance['fresh_brief'] = True
         ident = uid()
         frozen_path = f"reviews/evidence-{ident}.md"
         self.store.write(frozen_path, markdown_record({"kind": "evidence", "created": now(), **provenance}, "# Frozen fact pack\n\n```json\n" + context + "\n```"), immutable=True)
@@ -280,6 +293,8 @@ class Jobs:
             job['imported_sources']=data['_imported_sources']
         if data.get('_chat_request'):
             job['requested_in_chat']=True
+        if fresh_brief:
+            job['fresh_brief'] = True
         if kind in {'review', 'brief'}:
             job.update(agent_calls={}, agent_instructions=INSTRUCTIONS, focus=str(data.get('question') or ''),
                 depth=data['depth'], activities=[], activity_log=f'reviews/runs/activity-{ident}.jsonl',
@@ -655,7 +670,9 @@ class Jobs:
                 path = f"reviews/review-{ticker}-{ident}.md"
             elif kind == "brief":
                 from .brief_overview import PROMPT as OVERVIEW_PROMPT, unpack as unpack_overview
-                brief_prompt = f"Create or update the Markdown investment brief for {ticker}. Begin with # {ticker} and ## What's new ({self.store.today().isoformat()}). Preserve useful existing material. Cover business/fund structure, latest quarter, guidance, valuation assumptions, thesis, risks and invalidation criteria. Use attached broker digests and source filings; web search only when enabled. Never invent current facts to fill gaps. Return the complete brief. User focus: " + str(data.get("question", ""))
+                brief_start = (f"Create a fresh Markdown investment brief for {ticker} from the supplied sources. The previous brief is deliberately excluded; build the analysis from scratch. "
+                               if data.get('fresh_brief') else f"Create or update the Markdown investment brief for {ticker}. Preserve useful existing material. ")
+                brief_prompt = brief_start + f"Begin with # {ticker} and ## What's new ({self.store.today().isoformat()}). Cover business/fund structure, latest quarter, guidance, valuation assumptions, thesis, risks and invalidation criteria. Use attached broker digests and source filings; web search only when enabled. Never invent current facts to fill gaps. Return the complete brief. User focus: " + str(data.get("question", ""))
                 brief_prompt += "\nOpen What's new with one short takeaway paragraph: the main judgment, its reason and what could change it. Then give at most three key updates. Use short paragraphs and descriptive headings; avoid repeating the same fact across sections. Keep the main explanation concise. Put useful secondary detail in a clearly named appendix. Prefer a small sourced Mermaid diagram when a relationship, process or comparison is easier to understand visually. Diagrams are optional; use a short table or paragraph when clearer. Never invent data or a confidence score. Preserve dates, caveats and exact source links. The app will automatically ask you to select and check useful figures from the attached PDFs after writing; do not ask the user to clip them."
                 if data.get('_chat_request'):
                     recent=[{'role':m.get('role',''),'text':str(m.get('text',''))[:4000]} for m in (data['_chat_request'].get('history') or [])[-6:]]
