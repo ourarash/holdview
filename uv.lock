@@ -437,6 +437,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+browser = [
+    { name = "playwright" },
+]
 claude = [
     { name = "claude-agent-sdk" },
 ]
@@ -452,6 +455,7 @@ requires-dist = [
     { name = "exchange-calendars", specifier = ">=4.5" },
     { name = "fonttools", specifier = ">=4.0" },
     { name = "pillow", specifier = ">=13.0.0" },
+    { name = "playwright", marker = "extra == 'browser'", specifier = ">=1.44" },
     { name = "playwright", marker = "extra == 'dev'", specifier = ">=1.44" },
     { name = "pypdf", specifier = ">=5.0" },
     { name = "pypdfium2", specifier = ">=5.15.2" },
@@ -459,7 +463,7 @@ requires-dist = [
     { name = "pytest-playwright", marker = "extra == 'dev'", specifier = ">=0.5" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
-provides-extras = ["claude", "dev"]
+provides-extras = ["claude", "browser", "dev"]
 
 [[package]]
 name = "httpcore2"

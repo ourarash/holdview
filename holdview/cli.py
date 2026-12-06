@@ -34,6 +34,10 @@ def main(argv=None):
     pack = sub.add_parser('import-merrill', help='Validate and import a complete Merrill export pack')
     pack.add_argument('files', nargs='+', type=Path)
     pack.add_argument('--all-accounts', action='store_true', help='Confirm activity exports included every imported Merrill account, including accounts with no rows')
+    research = sub.add_parser('merrill-research', help='Collect one stock’s Merrill research through a dedicated Chrome profile')
+    research.add_argument('--ticker', required=True)
+    research.add_argument('--open', action='store_true', help='Open the research browser for you to sign in; collect with a second run')
+    research.add_argument('--capture-story', action='store_true', help='Also save the loaded Stock Story page as an original MHTML archive')
     for name in ("review", "brief", "chat", "group", "digest", "investigation", "signal", "transcript"):
         p = sub.add_parser(name, help=f"Run a user-triggered {name} workflow")
         p.add_argument("question", nargs="?", default="")
@@ -75,6 +79,10 @@ def main(argv=None):
                     accounts.update(a['account'] for a in parsed['accounts'])
                 accounts=sorted(accounts)
             result=import_pack(store,files,accounts)
+        elif args.command == 'merrill-research':
+            from .merrill_research import collect_reports, open_research_browser
+            result = (open_research_browser(store, args.ticker) if args.open else
+                      collect_reports(store, args.ticker, capture_story=args.capture_story))
         elif args.command == "import":
             suffix = args.file.suffix.lower()
             if suffix == ".pdf":
@@ -143,6 +151,8 @@ def main(argv=None):
                     remote_server.server_close()
             return
         print(json.dumps(result, indent=2))
+        if args.command == 'merrill-research' and result['status'] not in {'completed', 'browser_open'}:
+            raise SystemExit(2)
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"Holdview: {exc}", file=sys.stderr)
         raise SystemExit(1) from None

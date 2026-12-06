@@ -191,6 +191,7 @@ Yahoo Finance charts and CSV price imports work without any API keys.
 ## Documentation
 
 - [Import formats & financial calculation references](docs/import-formats.md)
+- [Merrill research: one-stock Chrome download and import pilot](docs/merrill-research.md)
 - [Signals: calculations and prospective track record](docs/signals.md)
 - [Disclosed activity in Following (Insiders, 13F, Congress)](docs/disclosed-activity.md)
 - [Public claim tracker & outcome methodology](docs/claims.md)

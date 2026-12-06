@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 claude = ["claude-agent-sdk>=0.2"]
+browser = ["playwright>=1.44"]
 dev = ["pytest>=8", "playwright>=1.44", "pytest-playwright>=0.5"]
 
 [project.scripts]
