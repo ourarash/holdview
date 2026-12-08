@@ -296,6 +296,68 @@ button.risk-pill{cursor:pointer}
 .who-else-part[data-stance="1"] .who-arrow{color:#6fbf8e}
 .who-else-part[data-stance="-1"] .who-arrow{color:#e07a6f}
 .who-else-sep{color:var(--muted)}
+/* Price performance (Market tab) */
+.price-perf{--pp-up:#1f8a5b;--pp-down:#c2453d;--pp-spy:#8a9296;margin-bottom:16px}
+[data-theme="graphite-dark"] .price-perf{--pp-up:#5cc795;--pp-down:#ef7a72;--pp-spy:#8f9699}
+.price-perf .pp-loading{display:grid}
+.pp-head{display:flex;flex-wrap:wrap;gap:12px 20px;justify-content:space-between;align-items:flex-end}
+.pp-price{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.pp-price-value{font-size:32px;font-weight:650;letter-spacing:-.6px;font-variant-numeric:tabular-nums;line-height:1.1}
+.pp-price-label{color:var(--text-muted);font-size:13px}
+.pp-change{margin-top:4px;font-size:15px;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.pp-change.is-up,.price-perf .is-up{color:var(--pp-up)}
+.pp-change.is-down,.price-perf .is-down{color:var(--pp-down)}
+.pp-arrow{font-size:11px}
+.pp-when{color:var(--text-muted);font-size:13px;margin-left:2px}
+.pp-vs{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:13px;color:var(--text-muted)}
+.pp-controls{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.pp-ranges{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--surface-muted);border:1px solid var(--border)}
+.pp-range{border:0;background:transparent;color:var(--text-muted);font:inherit;font-size:13px;font-weight:550;padding:5px 11px;border-radius:999px;cursor:pointer;min-width:40px}
+.pp-range:hover:not(:disabled){color:var(--text-main)}
+.pp-range.is-active{background:var(--surface-card);color:var(--text-main);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+[data-theme="graphite-dark"] .pp-range.is-active{background:var(--surface-soft)}
+.pp-range:disabled{opacity:.35;cursor:not-allowed}
+.pp-compare{font-size:13px;color:var(--text-muted);display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.pp-chart{position:relative;margin-top:14px;outline:none;touch-action:pan-y;user-select:none}
+.pp-chart:focus-visible{box-shadow:0 0 0 2px var(--accent,#c55);border-radius:8px}
+.pp-chart svg{display:block;max-width:100%;overflow:visible}
+.pp-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.pp-line.is-up{stroke:var(--pp-up)}.pp-line.is-down{stroke:var(--pp-down)}
+.pp-line-spy{fill:none;stroke:var(--pp-spy);stroke-width:1.5;stroke-dasharray:4 3}
+.pp-fill-top.is-up{stop-color:var(--pp-up);stop-opacity:.18}.pp-fill-top.is-down{stop-color:var(--pp-down);stop-opacity:.18}
+.pp-fill-bottom{stop-opacity:0}.pp-fill-bottom.is-up{stop-color:var(--pp-up)}.pp-fill-bottom.is-down{stop-color:var(--pp-down)}
+.pp-grid{stroke:var(--border);stroke-width:1;opacity:.6}
+.pp-base{stroke:var(--text-muted);stroke-width:1;stroke-dasharray:2 4;opacity:.7}
+.pp-axis{fill:var(--text-muted);font-size:11px;font-variant-numeric:tabular-nums}
+.pp-cost{stroke:var(--text-main);stroke-width:1;stroke-dasharray:6 4;opacity:.45}
+.pp-cost-label{fill:var(--text-muted);font-size:11px}
+.pp-cross{stroke:var(--text-muted);stroke-width:1}
+.pp-dot{stroke:var(--surface-card);stroke-width:2}
+.pp-dot.is-up{fill:var(--pp-up)}.pp-dot.is-down{fill:var(--pp-down)}.pp-dot-spy{fill:var(--pp-spy)}
+.pp-band.is-up{fill:var(--pp-up);opacity:.1}.pp-band.is-down{fill:var(--pp-down);opacity:.1}
+.pp-hit{fill:transparent;cursor:crosshair}
+.pp-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);margin-top:6px}
+.pp-legend span{display:inline-flex;align-items:center;gap:6px}
+.pp-key{display:inline-block;width:14px;height:0;border-top:2px solid var(--pp-up)}
+.pp-key.is-down{border-top-color:var(--pp-down)}
+.pp-key-spy{border-top:2px dashed var(--pp-spy)}
+.pp-hint{margin:6px 0 0;font-size:12px;color:var(--text-muted)}
+.pp-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.pp-stat{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface-note,transparent)}
+.pp-stat-label{font-size:12px;color:var(--text-muted)}
+.pp-stat strong{font-size:16px;font-variant-numeric:tabular-nums}
+.pp-stat-sub{font-size:12px;color:var(--text-muted)}
+.pp-table{margin-top:10px;font-size:13px}
+.pp-table summary{cursor:pointer;color:var(--text-muted)}
+@media (max-width:640px){
+  .pp-controls{align-items:stretch;width:100%}
+  .pp-ranges{display:flex;justify-content:space-between}
+  .pp-range{padding:6px 4px;min-width:0;flex:1}
+  .pp-price-value{font-size:26px}
+  .pp-stats{grid-template-columns:1fr 1fr}
+  .pp-stat:last-child:nth-child(odd){grid-column:1/-1}
+  .pp-hint{display:none}
+}
 /* Day's move under the header price */
 .ticker-day-change{--up:#1f8a5b;--down:#c2453d;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.3;white-space:nowrap}
 [data-theme="graphite-dark"] .ticker-day-change{--up:#5cc795;--down:#ef7a72}

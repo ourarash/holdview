@@ -580,3 +580,54 @@ def test_news_visit_cutoff_holding_ask_scope_and_expired_snapshot_reset(browser_
     page.route("**/api/news?ticker=AMD**cursor=*", fulfill_expired)
     page.locator("#tickerNewsLoadMore").click()
     expect(page.locator("#tickerMarketNewsList .news-feed-item")).to_have_count(2)
+
+
+def test_market_tab_price_chart_shows_change_by_range_drag_measure_and_sp500(browser_page, app):
+    page = browser_page
+    start = datetime(2025, 12, 1)
+    # NVDA rises steadily from $100 to ~$200 over the year; SPY rises 10%.
+    days = [(start + timedelta(days=i)).date().isoformat() for i in range(0, 371)]
+    rows = lambda first, last: [{"date": d, "open": "", "high": "", "low": "", "volume": "",
+                                 "close": f"{first + (last - first) * i / (len(days) - 1):.4f}", "adjusted_close": ""} for i, d in enumerate(days)]
+    def prices(route):
+        ticker = re.search(r"ticker=([A-Z]+)", route.request.url).group(1)
+        body = {"rows": rows(100, 200) if ticker == "NVDA" else rows(500, 550), "quote": None, "source": [], "interval": "1d", "adjusted": True, "chart_note": ""}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    page.route("**/api/prices?*", prices)
+    page.evaluate("localStorage.setItem('holdview.pricePerfRange', '1Y')")
+    page.locator('nav.tab-nav button[data-view="portfolio"]').click()
+    page.locator('.holdings-table .ticker-link', has_text="NVDA").first.click()
+    page.locator('.ws-subtabs button[data-tab="market"]').click()
+    card = page.locator(".price-perf")
+    # Sits above Key numbers and leads with price and how much it moved.
+    expect(card.locator(".pp-price-value")).to_have_text("$200.00")
+    expect(card.locator(".pp-change")).to_contain_text("past year")
+    expect(card.locator(".pp-change")).to_contain_text("+")
+    assert page.locator(".price-perf + .market-grid").count() == 1
+    expect(card.locator(".pp-stat", has_text="High")).to_contain_text("$200.00")
+    # Range buttons: 5Y has no history yet; 1M shows a smaller move.
+    expect(card.get_by_role("tab", name="5Y")).to_be_disabled()
+    card.get_by_role("tab", name="1M").click()
+    expect(card.locator(".pp-change")).to_contain_text("past month")
+    expect(card.get_by_role("tab", name="1M")).to_have_attribute("aria-selected", "true")
+    # Keyboard: arrows move a day at a time and the headline names the day.
+    card.locator(".pp-chart").focus()
+    page.keyboard.press("Home")
+    expect(card.locator(".pp-price-label")).to_contain_text("Close")
+    page.keyboard.press("Escape")
+    # Drag across the chart to measure a stretch.
+    card.locator(".pp-chart").scroll_into_view_if_needed()
+    expect(card.locator(".pp-hit")).to_be_visible()
+    box = card.locator(".pp-hit").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.2, box["y"] + 60)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.8, box["y"] + 60, steps=5)
+    expect(card.locator(".pp-band")).to_have_count(1)
+    expect(card.locator(".pp-when")).to_contain_text("–")
+    page.mouse.up()
+    # S&P 500 comparison switches to % change with a legend and a beat/lag line.
+    card.get_by_text("Compare with S&P 500").click()
+    expect(card.locator(".pp-line-spy")).to_have_count(1)
+    expect(card.locator(".pp-vs")).to_contain_text("beat it by")
+    expect(card.locator(".pp-legend")).to_contain_text("S&P 500 (SPY)")
+    expect(card.locator("details.pp-table table tr")).not_to_have_count(0)

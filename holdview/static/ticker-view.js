@@ -1,3 +1,4 @@
+import { mountPricePerformance } from "./price-performance.js";
 import { holdingFiles } from "./holding-files.js";
 import { freshnessNotice } from "./file-freshness.js";
 import { briefChangeCard } from "./brief-change-ui.js";
@@ -241,6 +242,8 @@ export function setupTickerView({
       const holding = state.data?.portfolio?.holdings?.find((h) => h.ticker === curTicker);
       const price = state.tickerQuotes?.[curTicker]?.price ?? holding?.quote?.price ?? holding?.price ?? null;
       target.innerHTML = renderTickerMarketPanel({ ticker: curTicker, newsData, fundData, price, esc, button });
+      const perf = target.querySelector("[data-price-perf]");
+      if (perf) mountPricePerformance(perf, { api, ticker: curTicker, holding, esc });
       wireNewsCardActions(target, { api, esc, modal, showError, toast });
       let loadedCount = Array.isArray(newsData.items) ? newsData.items.length : 0;
       const moreBtn = target.querySelector("#tickerNewsLoadMore");

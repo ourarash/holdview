@@ -1,3 +1,4 @@
+import { pricePerformanceSlot } from "./price-performance.js";
 /** Shared render helpers for Home Macro context, Brief summary line, Market tab panels, and skeletons. */
 import { filingButtons } from "./filing-reader.js";
 
@@ -1319,12 +1320,12 @@ function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
     `<div class="card-header"><div><h3>Key numbers</h3>` +
     `<p class="help key-freshness-row">${sourceFreshnessBadges(fundData, esc)}</p></div>` +
     `<div class="button-row">` +
-    `${button("Refresh", "refresh-ticker-fundamentals", `data-symbol="${esc(ticker)}" title="Refresh fundamentals"`)}` +
+    `${button(`Refresh ${esc(ticker)}`, "refresh-ticker-fundamentals", `data-symbol="${esc(ticker)}" aria-label="Refresh ${esc(ticker)} key numbers" title="Refresh ${esc(ticker)} key numbers only"`)}` +
     `${button("Ask agent", "ask-fundamentals", `data-symbol="${esc(ticker)}" aria-label="${esc(`Ask agent about ${ticker} key numbers`)}"`)}` +
     `</div></div>` +
     `${fundData.error ? `<p class="help" title="${esc(fundData.error)}">Some sources didn’t respond. Showing saved figures.</p>` : ""}` +
     (empty
-      ? `<p class="help">No company figures saved for ${esc(ticker)} yet. Click <strong>Refresh</strong> after adding your SEC contact or a data provider key.</p>`
+      ? `<p class="help">No company figures saved for ${esc(ticker)} yet. Click <strong>Refresh ${esc(ticker)}</strong> after adding your SEC contact or a data provider key.</p>`
       : body) +
     `</section>`
   );
@@ -1338,7 +1339,7 @@ export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, 
     `<section class="card market-card market-news-card">` +
     `<div class="card-header"><div><h3>Latest news</h3>` +
     `<p class="help">${stalenessBadge(newsData.fetched_at, newsData.stale, esc, newsData.provider || "")}</p></div>` +
-    `<div class="button-row">${button("Refresh", "refresh-ticker-news", `data-symbol="${esc(ticker)}" title="Refresh headlines"`)}</div></div>` +
+    `<div class="button-row">${button(`Refresh ${esc(ticker)}`, "refresh-ticker-news", `data-symbol="${esc(ticker)}" aria-label="Refresh ${esc(ticker)} news" title="Refresh ${esc(ticker)} headlines only"`)}</div></div>` +
     `${newsData.error ? `<p class="help" title="${esc(newsData.error)}">Some sources didn’t respond. Showing saved headlines.</p>` : ""}` +
     `${items.length
       ? `<ul class="news-feed-list" id="tickerMarketNewsList">${items
@@ -1350,7 +1351,9 @@ export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, 
 
   // Filled by following-ui.js (ticker-activity.js) once the page is on screen.
   const activityCard = `<section class="card market-card ticker-activity" data-ticker-activity="${esc(ticker)}" aria-label="${esc(`Insiders, funds and Congress trading ${ticker}`)}"></section>`;
-  return `<div class="market-grid">${fundCard}${newsCard}</div>${activityCard}`;
+  // Filled by price-performance.js once prices load.
+  const priceCard = pricePerformanceSlot(ticker, esc);
+  return `${priceCard}<div class="market-grid">${fundCard}${newsCard}</div>${activityCard}`;
 }
 
 // One shared hover/focus card for every chart mark carrying data-kn-tip (Key numbers card).
