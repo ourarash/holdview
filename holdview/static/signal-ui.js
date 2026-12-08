@@ -85,39 +85,51 @@ export function signalPanel(signal, esc) {
     `<aside class="signal-panel ` +
     "".concat(record?.no_edge ? "no-edge" : "") +
     `" aria-label="Trend gauge">
-    <div class="card-header"><h3>Price trend</h3><button` +
+    <div class="signal-panel-head">
+      <div class="card-header"><h3>Price trend</h3><button` +
     ` class="signal-info" data-signal-details="` +
     "".concat(esc(signal.ticker)) +
     `"
-      aria-label="Explain trend for ` +
+        aria-label="Explain trend for ` +
     "".concat(esc(signal.ticker)) +
     `">i</button></div>
-    <button class="dial-button" data-signal-details="` +
-    "".concat(esc(signal.ticker)) +
-    `">
-      ` +
-    "".concat(dial(signal)) +
-    `<strong>` +
-    "".concat(esc(signal.label)) +
-    `</strong></button>
-    <div class="dial-scale"><span>Weak</span><span>Mixed</span><span>Strong<` +
-    `/span></div>
-    <p class="help">` +
+      <p class="help signal-meta">` +
     "".concat(signal.available) +
     ` of 3 directional groups · ` +
     "".concat(signal.all_available) +
-    ` of 4 groups available</p>
-    <p class="help">` +
+    ` of 4 groups available · ` +
     "".concat(esc(signal.source)) +
     ` · ` +
     "".concat(esc(signal.interval)) +
     ` · closed candle ` +
     "".concat(esc(signal.bar_time || signal.bar_date || "unavailable")) +
-    `
-      ` +
     "".concat(signal.live_bars_excluded ? " · Live candle excluded" : "") +
     `</p>
-    <div class="signal-inputs">` +
+    </div>
+    <div class="signal-panel-grid">
+      <div class="signal-panel-gauge">
+        <button class="dial-button" data-signal-details="` +
+    "".concat(esc(signal.ticker)) +
+    `">
+          ` +
+    "".concat(dial(signal)) +
+    `<strong>` +
+    "".concat(esc(signal.label)) +
+    `</strong></button>
+        <div class="dial-scale"><span>Weak</span><span>Mixed</span><span>Strong</span></div>
+        <div class="dial-band-info">` +
+    "".concat(
+      colors
+        .map(
+          (c, i) => `<span><i class="band-swatch" style="background:${c};display:inline-block;width:7px;height:7px;border-radius:50%"></i>${["Weak", "Mixed", "Strong"][i]} <button class="signal-info" style="border-color:${c}" data-signal-band="${i}"
+      aria-label="Explain ${["terracotta", "graphite", "sage"][i]}">i</button></span>`,
+        )
+        .join(""),
+    ) +
+    `</div>
+      </div>
+      <div class="signal-panel-breakdown">
+        <div class="signal-inputs">` +
     "".concat(
       signal.inputs
         .map((input) => {
@@ -132,26 +144,18 @@ export function signalPanel(signal, esc) {
         .join(""),
     ) +
     `</div>
-    <p class="help">Stretch: ` +
+        <p class="help signal-stretch-note">Stretch: ` +
     "".concat(esc(signal.stretch_label)) +
     `. It does not move the needle.</p>
-    <div class="dial-band-info">` +
-    "".concat(
-      colors
-        .map(
-          (c, i) => `<span><i class="band-swatch" style="background:${c};display:inline-block;width:7px;height:7px;border-radius:50%"></i>${["Weak", "Mixed", "Strong"][i]} <button class="signal-info" style="border-color:${c}" data-signal-band="${i}"
-      aria-label="Explain ${["terracotta", "graphite", "sage"][i]}">i</button></span>`,
-        )
-        .join(""),
-    ) +
-    `</div>
-    ` +
+      </div>
+      <div class="signal-panel-actions">
+        ` +
     "".concat(actionPill(signal.action, esc)) +
     `
-    <p class="help signal-conflict">` +
+        <p class="help signal-conflict">` +
     "".concat(esc(signal.action.conflict)) +
     `</p>
-    <button class="text-button" data-signal-record="` +
+        <button class="text-button" data-signal-record="` +
     "".concat(esc(signal.ticker)) +
     `">` +
     "".concat(
@@ -174,10 +178,10 @@ export function signalPanel(signal, esc) {
         : "Track record: no completed outcomes yet",
     ) +
     `</button>
-    <button class="text-button" data-signal-ask="` +
+        <button class="text-button" data-signal-ask="` +
     "".concat(esc(signal.ticker)) +
     `">Ask about this signal</button>
-    <details class="signal-modules"><summary>Plot an enabled indicator</summary>` +
+        <details class="signal-modules"><summary>Plot an enabled indicator</summary>` +
     Object.entries(signal.modules)
       .map(
         ([name, module]) =>
@@ -185,9 +189,11 @@ export function signalPanel(signal, esc) {
       )
       .join("") +
     `</details>
-    <button class="text-button" data-signal-settings="` +
+        <button class="text-button" data-signal-settings="` +
     "".concat(esc(signal.ticker)) +
     `">Signal settings</button>
+      </div>
+    </div>
     </aside>`
   );
 }

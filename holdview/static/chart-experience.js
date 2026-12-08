@@ -99,7 +99,7 @@ export function chartExperience({
   eventCard.className = "chart-event-card";
   eventCard.hidden = true;
   eventCard.setAttribute("aria-label", "Chart event details");
-  mount.closest(".chart-with-signal").after(eventCard);
+  mount.after(eventCard);
   const value = (curve, row) => (curve.getValue ? curve.getValue(row) : row[curve.field]);
   const text = (v, curve) =>
     v == null || v === ""

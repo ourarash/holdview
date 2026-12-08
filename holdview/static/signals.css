@@ -7,25 +7,33 @@
 .signal-info:hover { border-color:var(--primary); color:var(--text-main); }
 .action-context .badge { white-space:normal; }
 .action-explanation li { margin-bottom:8px; }
-.chart-with-signal { display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:22px; align-items:start; }
-.signal-panel { border-left:1px solid var(--border); padding:0 0 12px 20px; font-size:13px; }
+.chart-with-signal { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-items:start; }
+.signal-panel { border-top:1px solid var(--border); border-bottom:1px solid var(--border); padding:18px 0; font-size:13px; }
 .signal-panel h3 { margin:0; font-size:15px; }
-.trend-dial { width:100%; max-width:210px; display:block; margin:0 auto; }
+.signal-panel-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 16px; margin-bottom:14px; }
+.signal-panel-head .card-header { margin:0; justify-content:flex-start; gap:8px; }
+.signal-meta { margin:0; }
+.signal-panel-grid { display:grid; grid-template-columns:minmax(185px,220px) minmax(240px,1.25fr) minmax(210px,1fr); gap:18px 28px; align-items:start; }
+.signal-panel-gauge, .signal-panel-breakdown, .signal-panel-actions { min-width:0; }
+.signal-conflict { margin:8px 0 10px; }
+.trend-dial { width:100%; max-width:190px; display:block; margin:0 auto; }
 .dial-needle { stroke:var(--text-main); stroke-width:2.5; stroke-linecap:round; }
 .dial-center { fill:var(--text-main); }
-.dial-button { display:block; border:0; background:none; width:100%; color:var(--text-main); padding:10px 0 0; }
+.dial-button { display:block; border:0; background:none; width:100%; color:var(--text-main); padding:2px 0 0; }
 .dial-button strong { display:block; margin-top:-5px; }
 .dial-scale { display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted); margin:6px 0; }
 .signal-input { display:grid; grid-template-columns:minmax(0,1fr) 18px; gap:6px; align-items:center; margin:12px 0; }
+.signal-input:first-child { margin-top:0; }
 .signal-input > button:first-child { background:transparent; border:0; color:var(--text-main); padding:0; text-align:left;
   display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; font:inherit; }
 .signal-track { position:relative; display:block; width:100%; height:6px; background:var(--border); border-radius:4px; }
 .signal-track:after { content:''; position:absolute; left:50%; top:0; bottom:0; border-left:1px solid var(--text-muted); }
 .signal-track i { position:absolute; height:100%; border-radius:4px; }
-.dial-band-info { display:flex; justify-content:space-around; margin-bottom:12px; }
+.signal-stretch-note { margin-bottom:0; }
+.dial-band-info { display:flex; justify-content:space-around; margin-top:10px; }
 .dial-band-info > span { display:inline-flex; align-items:center; gap:4px; color:var(--text-muted); font-size:11px; }
-.signal-panel > .text-button { display:block; text-align:left; padding-left:0; color:var(--text-soft); text-decoration:underline; text-decoration-color:var(--border-strong); text-underline-offset:3px; }
-.signal-panel > .text-button:hover { color:var(--primary); text-decoration-color:var(--primary); }
+.signal-panel .text-button { display:block; text-align:left; padding-left:0; color:var(--text-soft); text-decoration:underline; text-decoration-color:var(--border-strong); text-underline-offset:3px; }
+.signal-panel .text-button:hover { color:var(--primary); text-decoration-color:var(--primary); }
 .signal-breakdown { table-layout:fixed; width:100%; min-width:0; }
 .signal-breakdown th,.signal-breakdown td { white-space:normal; overflow-wrap:anywhere; vertical-align:top; }
 .signal-breakdown th:first-child { width:20%; }
@@ -38,10 +46,12 @@
 .no-edge .trend-dial { opacity:.45; }
 #signalSettingsForm details { margin:14px 0; }
 #signalSettingsForm fieldset { border:1px solid var(--border); border-radius:6px; margin:12px 0; padding:12px; }
-@media(max-width:1050px) {
- .chart-with-signal { grid-template-columns:minmax(0,1fr); }
- .signal-panel { border-left:0; border-top:1px solid var(--border); padding:20px 0 0; }
- .signal-inputs { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; }
+@container (max-width: 820px) {
+ .signal-panel-grid { grid-template-columns:minmax(180px,220px) minmax(0,1fr); }
+ .signal-panel-actions { grid-column:1 / -1; border-top:1px solid var(--border); padding-top:12px; }
+}
+@container (max-width: 560px) {
+ .signal-panel-grid { grid-template-columns:minmax(0,1fr); }
 }
 .signal-input { position:relative; }
 .signal-prompts .pill-btn { font-size:11px; padding:4px 7px; }

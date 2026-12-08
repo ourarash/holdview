@@ -528,11 +528,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       if (!mount) return;
       mount.replaceChildren();
       const pane = state.chartIndicator || "none";
-      const gauge = mount.parentElement.querySelector(".signal-panel");
-      const chartHeight = () => {
-        const beside = gauge && gauge.getBoundingClientRect().left >= mount.getBoundingClientRect().right;
-        return Math.max(450 + state.chartPanes.length * 115, beside ? Math.ceil(gauge.getBoundingClientRect().height) : 0);
-      };
+      const chartHeight = () => 450 + state.chartPanes.length * 115;
       const height = chartHeight();
       mount.style.height = height + "px";
       $(".indicator-settings > summary").textContent =
@@ -1055,7 +1051,6 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         requestAnimationFrame(() => experience.refresh());
       });
       state.chartObserver.observe(mount);
-      if (gauge) state.chartObserver.observe(gauge);
       requestAnimationFrame(drawCloud);
       requestAnimationFrame(() => experience.refresh());
     }

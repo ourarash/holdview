@@ -107,9 +107,14 @@ def test_chart_toolbar_gauge_wrapping_prices_and_unlabeled_signal_markers(browse
     box=page.locator('.chart-tools').bounding_box()
     page.screenshot(path='/tmp/holdview-walkthrough-chart.png',full_page=True)
     assert box['height']<=82,page.locator('.chart-tools').evaluate('''el => [...el.querySelectorAll('.chart-toolbar,.chart-secondary-toolbar,.chart-secondary-toolbar > *,.chart-control-group,.indicator-settings')].map(e=>({c:e.className,box:e.getBoundingClientRect().toJSON()}))''')
-    sizes=page.evaluate('''() => ({chart:document.querySelector('#chartMount').clientHeight,
-      gauge:document.querySelector('.signal-panel').getBoundingClientRect().height})''')
-    assert abs(sizes['chart']-sizes['gauge'])<3,sizes
+    layout=page.evaluate('''() => {
+      const wrap=document.querySelector('.chart-with-signal').getBoundingClientRect();
+      const chart=document.querySelector('#chartMount').getBoundingClientRect();
+      const gauge=document.querySelector('.signal-panel').getBoundingClientRect();
+      return {wrapWidth:wrap.width,chartWidth:chart.width,chartBottom:chart.bottom,gaugeTop:gauge.top};
+    }''')
+    assert abs(layout['wrapWidth']-layout['chartWidth'])<3,layout
+    assert layout['gaugeTop']>=layout['chartBottom'],layout
     for value in page.get_by_label('Price curve legend',exact=True).locator('.curve-value').all_text_contents():
         assert __import__('re').fullmatch(r'\$[\d,]+\.\d{2}',value),value
     expect(page.locator('.dial-band-info')).to_contain_text('Weak')
