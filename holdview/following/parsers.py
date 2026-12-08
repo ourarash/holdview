@@ -129,8 +129,10 @@ def form13f(cover_content, table_content, *, filed, source, accession):
         raise ValueError('This needs a calendar quarter-end 13F report')
     amendment = boolean(text(root, 'formData/coverPage/isAmendment', optional=True))
     amendment_type = text(root, 'formData/coverPage/amendmentInfo/amendmentType', optional=True)
-    if amendment and amendment_type != 'RESTATEMENT':
-        raise ValueError('This needs reconciliation of the 13F new-holdings amendment with its original report')
+    # A restatement replaces the quarter's report; a new-holdings amendment only adds positions to it,
+    # so the caller merges those into the original (see SEC.fund).
+    if amendment and amendment_type not in {'RESTATEMENT', 'NEW HOLDINGS'}:
+        raise ValueError('This needs reconciliation of the 13F amendment with its original report')
     confidential = boolean(text(root, 'formData/summaryPage/isConfidentialOmitted', optional=True))
     # An omitted flag is not silently treated as a complete public portfolio.
     complete = confidential is False
@@ -157,10 +159,21 @@ def form13f(cover_content, table_content, *, filed, source, accession):
         row['value'] += value*unit
     count = numeric(text(root, 'formData/summaryPage/tableEntryTotal'))
     reported_total = numeric(text(root, 'formData/summaryPage/tableValueTotal'))
-    if count != len(nodes) or reported_total != total:
+    # Each row's value is rounded on its own, so the reported total may differ by up to one unit per row.
+    if count != len(nodes) or abs(reported_total - total) > max(len(nodes), 1):
         raise ValueError('This needs all 13F information-table rows matching the reported entry count and value total')
+    # Since 2023 values are whole dollars, but some managers still file in thousands. Reported stock prices
+    # well under a dollar across the whole table give that away.
+    note = ''
+    if unit == 1:
+        prices = sorted(r['value']/r['shares'] for r in rows.values() if r['share_type'] == 'SH' and not r['put_call'] and r['shares'])
+        if prices and prices[len(prices)//2] < 1:
+            for r in rows.values():
+                r['value'] *= 1000
+            unit, note = Decimal(1000), 'Values were filed in thousands of dollars and are shown in dollars.'
     return {'manager': manager, 'quarter': quarter, 'disclosed': day(filed), 'complete': complete,
-            'positions': list(rows.values()), 'value_unit': str(unit), 'accession': accession, 'source_url': source,
+            'positions': list(rows.values()), 'value_unit': str(unit), 'value_note': note, 'accession': accession, 'source_url': source,
+            'amendment': amendment_type if amendment else '',
             'coverage': 'Public 13F long positions only; not total assets, cash or a trade-date record.'}
 
 

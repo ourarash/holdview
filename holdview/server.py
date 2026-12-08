@@ -215,7 +215,17 @@ class App:
             if route == '/api/following/refresh':
                 return following.refresh(s)
             if route == '/api/following/follow':
-                return following.follow(s, data.get('kind'), data.get('id'), remove=data.get('remove', False))
+                row = following.follow(s, data.get('kind'), data.get('id'), remove=data.get('remove', False))
+                if data.get('kind') == 'funds' and not data.get('remove'):
+                    from .following.funds import profile
+                    try:
+                        profile(s, row['id'])  # records its latest changes in the feed right away
+                    except ValueError:
+                        pass  # the next Refresh disclosures tries again
+                return row
+            if route == '/api/following/ticker/insiders':
+                from .following.by_ticker import refresh_insiders
+                return refresh_insiders(s, data.get('ticker', ''))
             if route == '/api/following/action':
                 return following.action(s, data.get('id'), data.get('operation'))
             if route == '/api/following/mapping':
@@ -223,6 +233,15 @@ class App:
             if route == '/api/following/seen':
                 following.save(s, 'seen', {'at': now()})
                 return {'saved': True}
+            if route == '/api/following/house/follow':
+                from .following.house import follow
+                return follow(s, str(data.get('id', '')), remove=bool(data.get('remove', False)))
+            if route == '/api/following/house/seen':
+                from .following.house import mark_seen
+                return mark_seen(s, str(data.get('id', '')), data.get('latest', ''))
+            if route == '/api/following/house/save':
+                from .following.house import save_report
+                return save_report(s, data.get('year'), data.get('doc_id'), data.get('name', ''), data.get('filed', ''))
             if route == '/api/following/congress/confirm':
                 from .following.congress import confirm
                 return confirm(s, data.get('id'), data.get('selected'))
@@ -623,6 +642,29 @@ def make_server(app, port=0, *, remote_only=False):
                                    if r['source_kind'] == 'congress' and query.casefold() in r['person'].casefold()}
                         return self.send({'results': list(members.values())})
                     return self.send({'results': SEC(app.store).search_managers(query, '4' if q.get('kind') == ['insiders'] else '13F-HR')})
+                if path.path == '/api/following/house/trades':
+                    from .following.house import report_trades
+                    return self.send(report_trades(app.store, q.get('year', [''])[0], q.get('doc', [''])[0]))
+                if path.path == '/api/following/house/profile':
+                    from .following.house_profile import profile
+                    held = [h['ticker'] for h in portfolio(app.store, raw=True).get('holdings', [])]
+                    return self.send(profile(app.store, q.get('id', [''])[0], held=held))
+                if path.path == '/api/following/funds':
+                    from .following.funds import funds
+                    return self.send(funds(app.store))
+                if path.path == '/api/following/funds/search':
+                    from .following.funds import search
+                    return self.send({'results': search(app.store, q.get('q', [''])[0])})
+                if path.path == '/api/following/funds/profile':
+                    from .following.funds import profile
+                    held = [h['ticker'] for h in portfolio(app.store, raw=True).get('holdings', [])]
+                    return self.send(profile(app.store, q.get('id', [''])[0], held=held))
+                if path.path == '/api/following/ticker':
+                    from .following.by_ticker import activity
+                    return self.send(activity(app.store, q.get('ticker', [''])[0], build=q.get('build', ['0'])[0] == '1'))
+                if path.path == '/api/following/house/members':
+                    from .following.house import members
+                    return self.send(members(app.store))
                 if path.path == '/api/following/overlap':
                     from .following.service import overlap
                     from .signals import exact_json
@@ -899,7 +941,7 @@ def make_server(app, port=0, *, remote_only=False):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("Request must be an object")
-                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/research/web/upload", "/api/files/reveal", '/api/following/congress/confirm'}):
+                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/research/web/upload", "/api/files/reveal", '/api/following/congress/confirm', '/api/following/house/save'}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
                 if remote_only and urlparse(self.path).path=='/api/jobs' and data.get('kind')=='chat':
                     from .chat_files import named_pdfs

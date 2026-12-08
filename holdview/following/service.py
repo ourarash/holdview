@@ -80,6 +80,10 @@ def follow(store, kind, ident, *, remove=False, client=None):
         forms = submission.get('filings', {}).get('recent', {}).get('form', [])
         if kind == 'funds' and not any(f in {'13F-HR', '13F-HR/A'} for f in forms):
             raise ValueError('This needs a manager CIK with SEC 13F holdings reports')
+    if kind == 'funds':
+        cfg = settings(store)
+        if not cfg['sources']['funds']:
+            save_settings(store, {**cfg, 'sources': {**cfg['sources'], 'funds': True}})
     row = {'kind': kind, 'id': ident, 'name': name, 'created': now()}
     rows = [r for r in rows if (r['kind'], r['id']) != (kind, ident)]+[row]
     save(store, 'people', rows)
@@ -101,10 +105,12 @@ def map_cusip(store, data):
 
 def items(store):
     mapping = load(store, 'cusips', {})
+    # Tickers looked up for fund profiles fill in where nobody confirmed a mapping by hand.
+    figi = {c: r for c, r in load(store, 'cusip-figi', {}).items() if r.get('ticker')}
     values = load(store, 'items', [])
     for row in values:
         if row['source_kind'] == 'funds':
-            matched = mapping.get(row['cusip'])
+            matched = mapping.get(row['cusip']) or figi.get(row['cusip'])
             row['ticker'] = matched['ticker'] if matched else None
             row['mapping_source'] = matched['source'] if matched else None
     return values
@@ -163,17 +169,22 @@ def refresh(store, *, p=None, client=None):
         for person in [r for r in people(store) if r['kind'] == 'funds']:
             def manager(person=person):
                 latest, previous = client.fund(person['id'])
-                rows = []
-                for row in fund_diff(latest, previous):
-                    rows.append({**row, 'id': digest(person['id']+latest['accession']+row['key']),
-                                 'source_kind': 'funds', 'manager_id': person['id'], 'person': person['name'],
-                                 'source_url': latest['source_url'], 'type': 'buy' if row['change'] in {'new', 'added'} else
-                                 'sell' if row['change'] in {'trimmed', 'exited'} else 'reported', 'routine': row['change'] == 'unchanged'})
-                retain(store, rows)
-                save(store, 'fund-'+person['id'], {'latest': latest, 'previous': previous})
-                return {'quarter': latest['quarter'], 'coverage': latest['coverage'], 'complete': latest['complete']}
+                return record_fund(store, person, latest, previous)
             run('funds:'+person['id'], manager)
     return {'statuses': statuses, 'message': 'Following refresh complete. Failures retain the last available data.'}
+
+
+def record_fund(store, person, latest, previous):
+    """Put a followed fund's quarter-over-quarter changes into the feed (Home and brief read them from there)."""
+    rows = []
+    for row in fund_diff(latest, previous):
+        rows.append({**row, 'id': digest(person['id']+latest['accession']+row['key']),
+                     'source_kind': 'funds', 'manager_id': person['id'], 'person': person['name'],
+                     'source_url': latest['source_url'], 'type': 'buy' if row['change'] in {'new', 'added'} else
+                     'sell' if row['change'] in {'trimmed', 'exited'} else 'reported', 'routine': row['change'] == 'unchanged'})
+    retain(store, rows)
+    save(store, 'fund-'+person['id'], {'latest': latest, 'previous': previous})
+    return {'quarter': latest['quarter'], 'coverage': latest['coverage'], 'complete': latest['complete']}
 
 
 def active_items(store):

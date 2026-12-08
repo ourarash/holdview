@@ -1,4 +1,6 @@
-import { titles } from "./following-view.js";
+import { titles, houseMembersHtml } from "./following-view.js";
+import { fundsHtml } from "./fund-profile-view.js";
+import { tickerActivityCard, tickerQuery } from "./ticker-activity.js";
 export { followingHome, followingPage, followingStrip } from "./following-view.js";
 
 export function setupFollowingUI({
@@ -167,6 +169,7 @@ export function setupFollowingUI({
           selected: new FormData(form).getAll("selected"),
         });
         $("#modal").close();
+        state.houseMembers = null; // reload the picker so the report shows its confirmed trades
         await reload();
         toast("Confirmed disclosed transactions saved");
       } catch (error) {
@@ -174,7 +177,7 @@ export function setupFollowingUI({
       }
     };
   }
-  function congressDialog() {
+  function congressDialog(preselect = "") {
     const sources = state.data.research;
     if (!sources.length)
       return modal(
@@ -213,6 +216,7 @@ export function setupFollowingUI({
         sources.find((r) => r.path === form.elements.path.value)?.source_url || "";
     };
     form.elements.path.onchange = prefill;
+    if (preselect) form.elements.path.value = preselect;
     prefill();
     form.onsubmit = async (e) => {
       e.preventDefault();
@@ -240,9 +244,391 @@ export function setupFollowingUI({
       }
     };
   }
+  // House member picker: load the list once the Congress tab shows it, filter in place so typing keeps focus.
+  // Trades read from a report's text, fetched once per report and kept in state so repaints don't refetch.
+  const loadTrades = (box) => {
+    const key = box.dataset.houseTrades;
+    state.houseTrades ||= {};
+    if (key in state.houseTrades) return;
+    state.houseTrades[key] = null;
+    api(box.dataset.src)
+      .then((r) => (state.houseTrades[key] = r))
+      .catch((error) => (state.houseTrades[key] = { error: error.message }))
+      .finally(paintHouse);
+  };
+  // A member's profile is built a slice at a time on the server; ask again until it reports done.
+  const loadProfile = (id) => {
+    state.houseProfiles ||= {};
+    state.houseProfileBusy ||= {};
+    if (state.houseProfileBusy[id] || state.houseProfiles[id]?.done) return;
+    state.houseProfileBusy[id] = true;
+    api(`/api/following/house/profile?id=${encodeURIComponent(id)}`)
+      .then((r) => (state.houseProfiles[id] = r))
+      .catch((error) => (state.houseProfiles[id] = { error: error.message }))
+      .finally(() => {
+        state.houseProfileBusy[id] = false;
+        paintHouse();
+        const p = state.houseProfiles[id];
+        if (p && !p.done && !p.error && state.houseOpen === id) setTimeout(() => loadProfile(id), 200);
+      });
+  };
+  const paintHouse = () => {
+    const box = $("#houseMembers");
+    if (!box) return;
+    // Keep open table views open across repaints.
+    const openTables = [...box.querySelectorAll("details[open]")].map((d) => d.querySelector("summary")?.textContent);
+    box.innerHTML = houseMembersHtml(state, esc);
+    box.querySelectorAll("details").forEach((d) => {
+      if (openTables.includes(d.querySelector("summary")?.textContent)) d.open = true;
+    });
+    const reported = box.querySelector("[data-house-trades]");
+    if (reported) loadTrades(reported);
+    if (state.houseOpen && (state.houseTab || "overview") !== "reports") loadProfile(state.houseOpen);
+  };
+  // Hover tips for chart marks: one floating label above the mark under the pointer or keyboard focus.
+  // Created on first use and removed when hidden, so pages without a chart carry no tooltip element.
+  let tip = null;
+  let tipFrom = null;
+  const showTip = (el) => {
+    tipFrom = el;
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "hp-tip";
+      tip.setAttribute("role", "tooltip");
+      document.body.append(tip);
+    }
+    tip.textContent = el.dataset.tip;
+    const r = el.getBoundingClientRect();
+    const w = tip.offsetWidth;
+    tip.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+    tip.style.top = `${Math.max(8, r.top - tip.offsetHeight - 8)}px`;
+  };
+  const hideTip = () => {
+    tip?.remove();
+    tip = null;
+    tipFrom = null;
+  };
+  const tipFor = (e) => {
+    const el = e.target.closest?.("#houseMembers [data-tip], #fundList [data-tip], [data-ticker-activity] [data-tip]");
+    if (el) showTip(el);
+    else hideTip();
+  };
+  document.addEventListener("pointerover", tipFor);
+  document.addEventListener("focusin", tipFor);
+  // On scroll the label follows its mark, and goes away once the mark is gone.
+  document.addEventListener("scroll", () => (tipFrom?.isConnected ? showTip(tipFrom) : hideTip()), true);
+  // Proposals an agent made but you haven't confirmed, so a chip can say "found N trades, review".
+  const loadProposals = () =>
+    api("/api/following/proposals")
+      .then((r) => {
+        state.houseProposals = r.proposals || [];
+        paintHouse();
+      })
+      .catch(() => {});
+  const loadHouse = () => {
+    if (state.houseMembers || state.houseLoading || !$("#houseMembers")) return;
+    state.houseLoading = true;
+    api("/api/following/house/members")
+      .then((r) => {
+        state.houseMembers = r;
+        loadProposals();
+      })
+      .catch((error) => (state.houseMembers = { error: error.message, members: [] }))
+      .finally(() => {
+        state.houseLoading = false;
+        paintHouse();
+      });
+  };
+  new MutationObserver(loadHouse).observe(document.body, { childList: true, subtree: true });
+  // Who else trades one stock: a card on each stock's Market tab, also used by the ticker filters.
+  // Fund reports not yet checked today load a few seconds at a time, so ask again until none are pending.
+  state.tickerActivity ||= {};
+  const paintActivity = () => {
+    for (const box of document.querySelectorAll("[data-ticker-activity]")) {
+      const ticker = box.dataset.tickerActivity;
+      const html = tickerActivityCard(ticker, state, esc);
+      if (box.dataset.painted !== html) {
+        box.innerHTML = html;
+        box.dataset.painted = html;
+      }
+    }
+    if (typeof state.paintTickerFilter === "function") state.paintTickerFilter();
+  };
+  const activityBusy = new Set();
+  const loadActivity = (ticker, { again = false } = {}) => {
+    const got = state.tickerActivity[ticker];
+    if (activityBusy.has(ticker) || (!again && got && !got.error && !got.funds_pending)) return;
+    activityBusy.add(ticker);
+    api(`/api/following/ticker?ticker=${encodeURIComponent(ticker)}&build=1`)
+      .then((r) => (state.tickerActivity[ticker] = r))
+      .catch((error) => (state.tickerActivity[ticker] = got && !got.error ? got : { error: error.message }))
+      .finally(() => {
+        activityBusy.delete(ticker);
+        paintActivity();
+        const now = state.tickerActivity[ticker];
+        const shown = document.querySelector(`[data-ticker-activity="${CSS.escape(ticker)}"]`) || state.tickerFilterFor === ticker;
+        if (now?.funds_pending && shown) setTimeout(() => loadActivity(ticker, { again: true }), 300);
+      });
+  };
+  state.loadTickerActivity = loadActivity;
+  new MutationObserver(() => {
+    for (const box of document.querySelectorAll("[data-ticker-activity]:not([data-painted])")) {
+      paintActivity();
+      loadActivity(box.dataset.tickerActivity);
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-ta-tab]");
+    if (tab) {
+      state.tickerActivityTab = tab.dataset.taTab;
+      paintActivity();
+      return document.querySelector(`[data-ta-tab="${state.tickerActivityTab}"]`)?.focus();
+    }
+    const refreshBtn = e.target.closest("[data-ta-refresh]");
+    if (refreshBtn) {
+      const ticker = refreshBtn.dataset.taRefresh;
+      state.tickerActivityRefreshing = ticker;
+      paintActivity();
+      api("/api/following/ticker/insiders", { ticker })
+        .then((r) => toast(`Read ${r.filings_read ?? 0} recent ${ticker} filings from the SEC`))
+        .catch(showError)
+        .finally(() => {
+          state.tickerActivityRefreshing = "";
+          loadActivity(ticker, { again: true });
+        });
+      return;
+    }
+    const fund = e.target.closest("[data-ta-fund]");
+    if (fund) {
+      state.followingTab = "funds";
+      state.fundOpen = fund.dataset.taFund;
+      state.fundTab = "holdings";
+      state.fundFilter = "";
+      navigate("research", "", "following");
+      setTimeout(() => {
+        loadFund(state.fundOpen);
+        document.querySelector(`[data-fund-open="${CSS.escape(state.fundOpen)}"]`)?.scrollIntoView({ block: "start" });
+      }, 300);
+      return;
+    }
+    const member = e.target.closest("[data-ta-member]");
+    if (member) {
+      state.followingTab = "congress";
+      state.houseOpen = member.dataset.taMember;
+      state.houseTab = "overview";
+      state.houseFilter = member.dataset.taName || "";
+      state.tickerFilterFor = "";
+      navigate("research", "", "following");
+      setTimeout(() => document.querySelector(`[data-house-member="${CSS.escape(state.houseOpen)}"]`)?.scrollIntoView({ block: "start" }), 600);
+    }
+  });
+
+  // Funds: the list loads once; a fund's profile loads when you open it (the server caches it until the fund files again).
+  const paintFunds = () => {
+    const box = $("#fundList");
+    if (!box) return;
+    const openTables = [...box.querySelectorAll("details[open]")].map((d) => d.querySelector("summary")?.textContent);
+    box.innerHTML = fundsHtml(state, esc);
+    box.querySelectorAll("details").forEach((d) => {
+      if (openTables.includes(d.querySelector("summary")?.textContent)) d.open = true;
+    });
+  };
+  const loadFunds = () => {
+    if (state.funds || state.fundsLoading || !$("#fundList")) return;
+    state.fundsLoading = true;
+    api("/api/following/funds")
+      .then((r) => (state.funds = r))
+      .catch((error) => (state.funds = { error: error.message, funds: [] }))
+      .finally(() => {
+        state.fundsLoading = false;
+        paintFunds();
+      });
+  };
+  new MutationObserver(loadFunds).observe(document.body, { childList: true, subtree: true });
+  const loadFund = (id) => {
+    state.fundProfiles ||= {};
+    const got = state.fundProfiles[id];
+    if (got && !got.error && !got.unmapped) return;
+    if (state.fundBusy === id) return;
+    state.fundBusy = id;
+    api(`/api/following/funds/profile?id=${encodeURIComponent(id)}`)
+      .then((r) => (state.fundProfiles[id] = r))
+      .catch((error) => (state.fundProfiles[id] = got && !got.error ? got : { error: error.message }))
+      .finally(() => {
+        state.fundBusy = "";
+        paintFunds();
+      });
+  };
+  const fundById = (id) => [...(state.funds?.funds || []), ...(state.fundResults || [])].find((f) => f.id === id);
+  // A ticker typed into the fund or member filter also shows who holds or traded that stock.
+  const watchTicker = (text) => {
+    state.tickerFilterFor = tickerQuery(state, text);
+    if (state.tickerFilterFor) loadActivity(state.tickerFilterFor);
+  };
+  state.paintTickerFilter = () => {
+    paintFunds();
+    if ($("#houseMembers") && state.tickerFilterFor) paintHouse();
+  };
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "fundFilter") return;
+    state.fundFilter = e.target.value;
+    watchTicker(e.target.value);
+    paintFunds();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.id === "fundFilter" && e.key === "Enter" && state.fundFilter?.trim()) $("[data-fund-search]")?.click();
+  });
+  document.addEventListener("click", (e) => {
+    const open = e.target.closest("[data-fund-open]");
+    if (open) {
+      const id = open.dataset.fundOpen;
+      state.fundOpen = state.fundOpen === id ? "" : id;
+      paintFunds();
+      $(`[data-fund-open="${CSS.escape(id)}"]`)?.focus();
+      if (state.fundOpen) loadFund(id);
+      return;
+    }
+    const tab = e.target.closest("[data-fund-tab]");
+    if (tab) {
+      state.fundTab = tab.dataset.fundTab;
+      paintFunds();
+      return $(`[data-fund-tab="${state.fundTab}"]`)?.focus();
+    }
+    const all = e.target.closest("[data-fund-all]");
+    if (all) {
+      state.fundAll = all.dataset.fundAll;
+      return paintFunds();
+    }
+    const search = e.target.closest("[data-fund-search]");
+    if (search) {
+      const q = state.fundFilter.trim();
+      state.fundSearching = true;
+      paintFunds();
+      api(`/api/following/funds/search?q=${encodeURIComponent(q)}`)
+        .then((r) => {
+          state.fundResults = r.results;
+          state.fundResultsFor = state.fundFilter;
+        })
+        .catch(showError)
+        .finally(() => {
+          state.fundSearching = false;
+          paintFunds();
+        });
+      return;
+    }
+    const follow = e.target.closest("[data-fund-follow]");
+    if (!follow) return;
+    const f = fundById(follow.dataset.fundFollow);
+    if (!f) return;
+    follow.disabled = true;
+    api("/api/following/follow", { kind: "funds", id: f.id, remove: !!f.followed })
+      .then(() => {
+        f.followed = !f.followed;
+        // A found fund that is now followed joins the main list.
+        if (f.followed && !state.funds.funds.some((x) => x.id === f.id)) state.funds.funds.push({ ...f });
+        state.funds.funds.forEach((x) => x.id === f.id && (x.followed = f.followed));
+        state.funds.funds.sort((a, b) => b.followed - a.followed);
+        toast(f.followed ? `Following ${f.name}` : `Stopped following ${f.name}`);
+        paintFunds();
+        $(`[data-fund-follow="${CSS.escape(f.id)}"]`)?.focus();
+      })
+      .catch((error) => {
+        toast(error.message);
+        follow.disabled = false;
+      });
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "houseMemberFilter") return;
+    state.houseFilter = e.target.value;
+    state.tickerFilterFor = tickerQuery(state, e.target.value);
+    if (state.tickerFilterFor) state.loadTickerActivity(state.tickerFilterFor);
+    paintHouse();
+  });
+  document.addEventListener("click", (e) => {
+    const member = e.target.closest("[data-house-member]");
+    if (member) {
+      state.houseOpen = state.houseOpen === member.dataset.houseMember ? "" : member.dataset.houseMember;
+      state.houseReport = "";
+      // Opening a followed member with new reports marks them seen.
+      const m = state.houseMembers?.members?.find((x) => x.id === state.houseOpen);
+      if (m?.new) {
+        m.new = 0;
+        api("/api/following/house/seen", { id: m.id, latest: m.latest }).catch(() => {});
+      }
+      return paintHouse();
+    }
+    const followBtn = e.target.closest("[data-house-follow]");
+    if (followBtn) {
+      const m = state.houseMembers?.members?.find((x) => x.id === followBtn.dataset.houseFollow);
+      if (!m) return;
+      followBtn.disabled = true;
+      api("/api/following/house/follow", { id: m.id, remove: m.followed })
+        .then(() => {
+          m.followed = !m.followed;
+          m.new = 0;
+          toast(m.followed ? `Following ${m.name}` : `Stopped following ${m.name}`);
+          paintHouse();
+          $(`[data-house-follow="${CSS.escape(m.id)}"]`)?.focus();
+        })
+        .catch((error) => {
+          toast(error.message);
+          followBtn.disabled = false;
+        });
+      return;
+    }
+    const proposal = e.target.closest("[data-house-proposal]");
+    if (proposal) {
+      const found = (state.houseProposals || []).find((p) => p.id === proposal.dataset.houseProposal);
+      if (found) proposalDialog(found);
+      return;
+    }
+    const profileTab = e.target.closest("[data-house-tab]");
+    if (profileTab) {
+      state.houseTab = profileTab.dataset.houseTab;
+      paintHouse();
+      return $(`[data-house-tab="${state.houseTab}"]`)?.focus();
+    }
+    const all = e.target.closest("[data-house-all]");
+    if (all) {
+      state.houseTradesAll = all.dataset.houseAll;
+      return paintHouse();
+    }
+    const pick = e.target.closest("[data-house-pick]");
+    if (pick) {
+      state.houseReport = pick.dataset.housePick;
+      paintHouse();
+      return $(`[data-house-pick="${CSS.escape(state.houseReport)}"]`)?.focus();
+    }
+    const read = e.target.closest("[data-house-read]");
+    if (!read) return;
+    read.disabled = true;
+    read.textContent = "Saving report…";
+    api("/api/following/house/save", {
+      year: read.dataset.year,
+      doc_id: read.dataset.houseRead,
+      name: read.dataset.name,
+      filed: read.dataset.filed,
+    })
+      .then((row) => {
+        state.data.research = state.data.research || [];
+        // Saving the same report twice returns the existing source; keep its official URL either way.
+        const known = state.data.research.find((r) => r.path === row.path);
+        if (known) Object.assign(known, row, { source_url: row.source_url || known.source_url });
+        else state.data.research.push(row);
+        paintHouse();
+        congressDialog(row.path);
+      })
+      .catch(showError)
+      .finally(() => {
+        if (read.isConnected) {
+          read.disabled = false;
+          read.textContent = "Read with AI";
+        }
+      });
+  });
   document.addEventListener("change", (e) => {
     if (e.target.dataset.followFilter) {
-      state[e.target.dataset.followFilter === "scope" ? "followingScope" : "followingType"] = e.target.value;
+      state[{ scope: "followingScope", type: "followingType", ticker: "followingTicker" }[e.target.dataset.followFilter]] = e.target.value;
       Promise.resolve(renderView()).then(bindFilters).catch(showError);
     }
   });

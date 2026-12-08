@@ -84,7 +84,7 @@ class SEC:
     def fund(self, ident):
         data = self.submissions(ident)
         selected = [r for r in recent(data) if r['form'] in {'13F-HR', '13F-HR/A'}]
-        reports = {}
+        reports, added = {}, {}
         for row in selected[:12]:
             cover, url = self.raw_filing(ident, row['accessionNumber'], row['primaryDocument'])
             folder = url.rsplit('/', 1)[0]+'/'
@@ -106,9 +106,17 @@ class SEC:
             if len(tables) != 1:
                 raise ValueError('This needs exactly one complete SEC 13F information table')
             report = form13f(cover, tables[0], filed=row['filingDate'], source=url, accession=row['accessionNumber'])
+            if report['amendment'] == 'NEW HOLDINGS':
+                added.setdefault(report['quarter'], []).append(report)  # Filed after the original, so seen first.
+                continue
             reports.setdefault(report['quarter'], report)  # Latest restatement wins.
             if len(reports) >= 2:
                 break
+        for quarter, extra in added.items():
+            if quarter in reports:
+                base = reports[quarter]
+                reports[quarter] = {**base, 'positions': base['positions'] + [p for r in extra for p in r['positions']],
+                                    'amended_by': [r['accession'] for r in extra]}
         quarters = sorted(reports, reverse=True)
         if len(quarters) < 2:
             raise ValueError('This needs two comparable SEC quarterly holdings reports')
@@ -131,16 +139,17 @@ class SEC:
             rows += [r for r in parsed if any(o['cik'] == cik(ident) for o in r['owners'])]
         return rows, {'filings_read': min(len(selected), limit), 'limited': len(selected) > limit, 'since': since}
 
-    def search_managers(self, query, form='13F-HR'):
+    def search_managers(self, query, form='13F-HR', listed=True):
         query = str(query).strip()
         if not query:
             return []
         if query.isdigit():
             value = self.submissions(query)
             return [{'cik': cik(query), 'name': value['name']}]
-        listed = [r for r in self.company() if query.casefold() in r['name'].casefold()]
-        if listed:
-            return [{'cik': cik(r['cik']), 'name': r['name']} for r in listed[:10]]
+        # Listed companies first (insiders), unless the caller wants 13F filers only (funds).
+        matches = [r for r in self.company() if query.casefold() in r['name'].casefold()] if listed else []
+        if matches:
+            return list({cik(r['cik']): {'cik': cik(r['cik']), 'name': r['name']} for r in matches}.values())[:10]
         if form not in {'13F-HR', '4'}:
             raise ValueError('This needs a fund or insider search')
         data = self.get('https://efts.sec.gov/LATEST/search-index?'+urlencode({'q': query, 'forms': form, 'from': 0, 'size': 30}))

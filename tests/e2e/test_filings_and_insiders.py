@@ -101,4 +101,4 @@ def test_who_else_line_on_review_rows_and_brief(browser_page, app):
     brief = page.locator('.brief-who-else')
     expect(brief).to_contain_text('Insiders bought $500K (2 people)')
     brief.get_by_role('button', name=re.compile('Funds you follow')).click()
-    expect(page.get_by_role('heading', name='Following', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name='Insiders, funds & Congress', exact=True)).to_be_visible()

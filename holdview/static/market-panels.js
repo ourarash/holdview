@@ -1348,7 +1348,9 @@ export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, 
       : `<p class="help">No dated headlines cached yet. Click <strong>Refresh</strong> above to fetch recent stories.</p>`}` +
     `</section>`;
 
-  return `<div class="market-grid">${fundCard}${newsCard}</div>`;
+  // Filled by following-ui.js (ticker-activity.js) once the page is on screen.
+  const activityCard = `<section class="card market-card ticker-activity" data-ticker-activity="${esc(ticker)}" aria-label="${esc(`Insiders, funds and Congress trading ${ticker}`)}"></section>`;
+  return `<div class="market-grid">${fundCard}${newsCard}</div>${activityCard}`;
 }
 
 // One shared hover/focus card for every chart mark carrying data-kn-tip (Key numbers card).

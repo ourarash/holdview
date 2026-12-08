@@ -120,7 +120,7 @@ export function insiderTradesCard(state, esc) {
     return `<li><span><button class="ticker-link" data-ticker="${esc(i.ticker)}">${esc(i.ticker)}</button> ` +
       `<span class="insider-type" data-type="${esc(i.type)}">${i.type === "buy" ? "Bought" : "Sold"}</span> ` +
       `${esc(Number(i.shares).toLocaleString())} shares${Number(i.amount) > 0 ? " · " + esc(dollars(i.amount)) : ""}${sinceTrade(i)} ` +
-      `<small><button type="button" class="link-btn" data-follow-open data-follow-item-id="${esc(i.id)}" title="Open in Following">${esc(i.person || "")}</button>` +
+      `<small><button type="button" class="link-btn" data-follow-open data-follow-item-id="${esc(i.id)}" title="Open in Insiders, funds &amp; Congress">${esc(i.person || "")}</button>` +
       `${insiderRole(i) ? ", " + esc(insiderRole(i)) : ""}${i.planned ? ` · <span title="Set up in advance under a 10b5-1 trading plan, so it says less about their view">pre-planned</span>` : ""}</small></span>` +
       `<small class="news-date-nowrap">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="Open the SEC filing">${date} ↗</a>` : date}</small></li>`;
   };

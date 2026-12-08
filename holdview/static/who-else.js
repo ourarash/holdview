@@ -78,7 +78,7 @@ export function whoElseHtml(ticker, following, esc, { plain = false, ...options 
       // Inside a clickable row (a button) the parts stay plain text: buttons cannot nest.
       return plain
         ? `<span class="who-else-part" data-stance="${p.stance}">${body}</span>`
-        : `<button type="button" class="who-else-part link-btn" data-stance="${p.stance}" data-follow-open data-follow-item-id="${esc(p.id || "")}" title="Open in Following">${body}</button>`;
+        : `<button type="button" class="who-else-part link-btn" data-stance="${p.stance}" data-follow-open data-follow-item-id="${esc(p.id || "")}" title="Open in Insiders, funds &amp; Congress">${body}</button>`;
     }).join(`<span class="who-else-sep"> · </span>`);
 }
 

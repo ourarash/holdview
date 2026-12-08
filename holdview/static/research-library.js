@@ -11,7 +11,7 @@ export function researchLibrary({ state, esc, button }) {
     ["briefs", "Briefs"],
     ["digests", "Digests"],
     ["investigations", "Investigations"],
-    ["following", "Following"],
+    ["following", "Insiders, funds & Congress"],
     ["claims", "Claim tracker"],
   ];
   const info = (path) => state.data.files.find((f) => f.path === path);
