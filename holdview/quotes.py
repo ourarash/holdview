@@ -100,7 +100,23 @@ def latest_quote(store, ticker, fallback=None):
     start, end = meta.get("regular_start"), meta.get("regular_end")
     current = datetime.now(timezone.utc).timestamp()
     best["market_status"] = ("Open" if int(start) <= current < int(end) else "Closed") if start and end else "Unknown"
+    best.update(_previous_close(store, ticker, best["as_of"]))
     return best
+
+
+def _previous_close(store, ticker, as_of):
+    """The last daily close before the quote's day, so the header can show the day's move."""
+    from .price_cache import active_base
+    if not as_of:
+        return {}
+    for row in reversed(store.rows(active_base(store, ticker) + ".csv")):
+        if row.get("date", "")[:10] < as_of[:10]:
+            try:
+                close = Decimal(str(row.get("close")))
+            except (InvalidOperation, TypeError):
+                return {}
+            return {"previous_close": str(close), "previous_date": row["date"][:10]} if close.is_finite() and close > 0 else {}
+    return {}
 
 
 def watchlist_view(store, queue):

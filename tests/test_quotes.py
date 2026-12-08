@@ -51,3 +51,15 @@ def test_older_quote_refresh_cannot_displace_newer_chart_trade(store,monkeypatch
     store.put_rows(base+'-source.csv',[dict(source='yahoo',quote_price='19.05',quote_timestamp='1796158803',fetched=now())])
     monkeypatch.setattr('holdview.market.fetch_json',lambda *args:{'chart':{'result':[{'meta':dict(regularMarketPrice=17.52,regularMarketTime=1796072403)}]}})
     assert refresh_quote(store,'TEST')['quote']['price']=='19.05'
+
+
+def test_quote_carries_the_previous_daily_close_for_the_days_move(store):
+    store.put_rows('prices/TEST.csv',[dict(date='2026-11-27',close='17.00'),dict(date='2026-11-30',close='17.52')])
+    stamp=int(datetime.fromisoformat('2026-12-01T20:30:00+00:00').timestamp())
+    store.put_rows('prices/quotes/TEST.csv',[dict(quote_price='19.05',quote_timestamp=str(stamp),source='yahoo')])
+    q=latest_quote(store,'TEST')
+    assert q['price']=='19.05' and q['previous_close']=='17.52' and q['previous_date']=='2026-11-30'
+    # When the newest price is a daily close, the move is measured from the close before it.
+    store.path('prices/quotes/TEST.csv').unlink()
+    q=latest_quote(store,'TEST')
+    assert q['as_of']=='2026-11-30' and q['previous_close']=='17.00'

@@ -23,8 +23,29 @@ export function rememberQuote(state,ticker,quote) {
   return state.tickerQuotes[ticker]=newestQuote(quote,state.tickerQuotes[ticker],q,h);
 }
 
+// The day's move against the previous daily close, green when up and red when down (with an arrow and a sign too).
+export function dayChange(quote) {
+  const price=Number(quote?.price),prev=Number(quote?.previous_close);
+  if(!(price>0) || !(prev>0))return null;
+  const abs=price-prev;
+  return {abs,pct:abs/prev*100,since:quote.previous_date || ''};
+}
+
+export function dayChangeHtml(quote,esc) {
+  const c=dayChange(quote);
+  if(!c)return '';
+  const dir=c.abs>0.00001?'up':c.abs<-0.00001?'down':'flat';
+  const sign=dir==='down'?'−':'+';
+  const short=d=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  const when=quote.as_of===new Date().toLocaleDateString('en-CA')?'today':'on '+short(quote.as_of);
+  const since=c.since?short(c.since):'previous';
+  const text=`${sign}$${Math.abs(c.abs).toFixed(2)} (${sign}${Math.abs(c.pct).toFixed(2)}%)`;
+  return `<span class="ticker-day-change is-${dir}" title="${esc(`Change from the ${since} close of $${Number(quote.previous_close).toFixed(2)}`)}">`+
+    `<span aria-hidden="true">${dir==='up'?'▲':dir==='down'?'▼':'■'}</span> ${esc(text)} <span class="ticker-day-when">${esc(when)}</span></span>`;
+}
+
 export function tickerPrice({quote,esc,money,error=''}) {
-  return `<span class="ticker-quote num">${quote?.price==null?'Price unavailable':esc(money(Number(quote.price),2))}</span><small class="ticker-quote-time" title="${esc(error || quoteStatus(quote,money))}">${esc(error?(quote?.price==null?'Latest price unavailable · retrying':'Update unavailable · showing saved price'):quote?.price==null?'Checking latest price…':(quote.kind==='Imported price'?'Imported · ':'As of ')+quoteDate(quote))}</small>`;
+  return `<span class="ticker-quote num">${quote?.price==null?'Price unavailable':esc(money(Number(quote.price),2))}</span>${quote?.price==null?'':dayChangeHtml(quote,esc)}<small class="ticker-quote-time" title="${esc(error || quoteStatus(quote,money))}">${esc(error?(quote?.price==null?'Latest price unavailable · retrying':'Update unavailable · showing saved price'):quote?.price==null?'Checking latest price…':(quote.kind==='Imported price'?'Imported · ':'As of ')+quoteDate(quote))}</small>`;
 }
 
 export function paintQuote({state,ticker,quote,esc,money,error=''}) {
