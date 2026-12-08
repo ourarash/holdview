@@ -231,6 +231,7 @@ def symbol_search(query):
 
 
 # Fixed, transparent SIC ranges; ambiguous and unmapped codes remain unclassified.
+# When ranges overlap, the narrowest one wins (e.g. 3711 cars inside 3700-3799 transportation equipment).
 SIC_SECTORS = [(100, 999, "Consumer Staples"), (1000, 1499, "Materials"), (1300, 1399, "Energy"),
                (1500, 1799, "Industrials"), (2000, 2199, "Consumer Staples"), (2200, 2399, "Consumer Discretionary"),
                (2800, 2829, "Materials"), (2830, 2839, "Healthcare"), (2900, 2999, "Energy"),
@@ -238,7 +239,39 @@ SIC_SECTORS = [(100, 999, "Consumer Staples"), (1000, 1499, "Materials"), (1300,
                (3840, 3859, "Healthcare"), (4000, 4799, "Industrials"), (4800, 4899, "Communication Services"),
                (4900, 4999, "Utilities"), (5000, 5199, "Industrials"), (5200, 5999, "Consumer Discretionary"),
                (6000, 6499, "Financials"), (6500, 6599, "Real Estate"), (6700, 6799, "Financials"),
-               (7000, 7299, "Consumer Discretionary"), (7370, 7379, "Technology"), (8000, 8099, "Healthcare")]
+               (7000, 7299, "Consumer Discretionary"), (7370, 7379, "Technology"), (8000, 8099, "Healthcare"),
+               # Added later; these only fill codes the ranges above left unclassified.
+               (2400, 2499, "Materials"), (2500, 2599, "Consumer Discretionary"), (2600, 2699, "Materials"),
+               (2700, 2799, "Communication Services"), (2840, 2849, "Consumer Staples"), (2850, 2899, "Materials"),
+               (3000, 3099, "Materials"), (3010, 3011, "Consumer Discretionary"), (3020, 3021, "Consumer Discretionary"),
+               (3100, 3199, "Consumer Discretionary"), (3200, 3399, "Materials"), (3400, 3499, "Industrials"),
+               (3600, 3649, "Industrials"), (3630, 3639, "Consumer Discretionary"), (3650, 3659, "Consumer Discretionary"),
+               (3700, 3799, "Industrials"), (3710, 3719, "Consumer Discretionary"), (3750, 3751, "Consumer Discretionary"),
+               (3800, 3839, "Technology"), (3810, 3812, "Industrials"), (3826, 3826, "Healthcare"),
+               (3860, 3869, "Technology"), (3870, 3879, "Consumer Discretionary"), (3900, 3999, "Consumer Discretionary"),
+               (7300, 7369, "Industrials"), (7310, 7319, "Communication Services"), (7380, 7399, "Industrials"),
+               (7500, 7699, "Industrials"), (7800, 7899, "Communication Services"), (7900, 7999, "Consumer Discretionary"),
+               (8100, 8199, "Industrials"), (8200, 8299, "Consumer Discretionary"), (8700, 8799, "Industrials"),
+               (8731, 8731, "Healthcare")]
+
+
+def sic_sector(sic, mapping=None):
+    """Broad sector for an SEC SIC code; the narrowest matching range wins."""
+    ranges = SIC_SECTORS if mapping is None else [(int(r["sic_from"]), int(r["sic_through"]), r["sector"]) for r in mapping]
+    matching = [(hi - lo, sector) for lo, hi, sector in ranges if lo <= sic <= hi]
+    return min(matching)[1] if matching else "unclassified"
+
+
+def _sic_mapping(store):
+    """The saved SIC ranges, plus any built-in range added since they were saved. Call with store.lock held."""
+    mapping = store.rows("sic-sectors.csv")
+    saved = {(r["sic_from"], r["sic_through"]) for r in mapping}
+    added = [{"sic_from": str(lo), "sic_through": str(hi), "sector": sector} for lo, hi, sector in SIC_SECTORS
+             if (str(lo), str(hi)) not in saved]
+    if added:
+        mapping = mapping + added
+        store.put_rows("sic-sectors.csv", mapping)
+    return mapping
 
 
 def refresh_filings(store, ticker, *, max_age_seconds=0):
@@ -259,6 +292,14 @@ def refresh_filings(store, ticker, *, max_age_seconds=0):
                     checked_dt = checked_dt.replace(tzinfo=timezone.utc)
                 age = (datetime.now(timezone.utc) - checked_dt.astimezone(timezone.utc)).total_seconds()
                 if 0 <= age <= max_age_seconds:
+                    if sector_row.get("sector", "unclassified") == "unclassified" and str(sector_row.get("sic", "")).isdigit():
+                        # A newer SIC table may cover this code now: re-derive locally, no SEC call needed.
+                        with store.lock:
+                            sector = sic_sector(int(sector_row["sic"]), _sic_mapping(store))
+                            if sector != "unclassified":
+                                sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
+                                sector_row = sectors[sector_row["ticker"]] = {**sector_row, "sector": sector, "as_of": store.today().isoformat()}
+                                store.put_rows("sectors.csv", list(sectors.values()))
                     return {
                         "ticker": ticker,
                         "filings": sum(r.get("ticker", "").upper() == sym for r in existing_events),
@@ -312,12 +353,7 @@ def refresh_filings(store, ticker, *, max_age_seconds=0):
         if events_changed:
             store.put_rows("filings/events.csv", [{**{"items": "", "report_date": ""}, **r} for r in sorted(old.values(), key=lambda r: r["date"])],
                            ["ticker", "date", "form", "accession", "url", "first_seen", "items", "report_date"])
-        mapping = store.rows("sic-sectors.csv")
-        if not mapping:
-            mapping = [{"sic_from": str(lo), "sic_through": str(hi), "sector": sector} for lo, hi, sector in SIC_SECTORS]
-            store.put_rows("sic-sectors.csv", mapping)
-        matching = [(int(r["sic_through"]) - int(r["sic_from"]), r["sector"]) for r in mapping if int(r["sic_from"]) <= sic <= int(r["sic_through"])]
-        sector = min(matching)[1] if matching else "unclassified"
+        sector = sic_sector(sic, _sic_mapping(store))
         sectors = {r["ticker"]: r for r in store.rows("sectors.csv")}
         sectors[sym] = {"ticker": sym, "sic": str(sic), "sector": sector, "source": "SEC EDGAR fixed SIC mapping", "as_of": store.today().isoformat()}
         store.put_rows("sectors.csv", list(sectors.values()))
