@@ -249,16 +249,18 @@ export function homeDashboard({
   const docsRequested = Number(String(evidence || "").match(/Documents to add or update · (\d+)/)?.[1] || 0);
   const todoCount = filesWaiting + docsRequested;
   const labels = {
-    today: ["Today", flagged ? `${flagged} to review` : ""],
-    news: ["News", newsCount ? `${newsCount} new` : ""],
-    todo: ["To do", todoCount ? String(todoCount) : ""],
+    today: ["Today", flagged, `${flagged} holding${flagged === 1 ? "" : "s"} to review`],
+    news: ["News", newsCount, `${newsCount} new since your last visit`],
+    todo: ["To do", todoCount, `${todoCount} item${todoCount === 1 ? "" : "s"} to do`],
   };
   const nav =
     `<nav class="ws-subtabs home-tabs" aria-label="Home sections">` +
     HOME_TABS.map((key) => {
-      const [label, count] = labels[key];
+      const [label, count, meaning] = labels[key];
+      // A bare number badge next to the name, so the count never reads as a second tab.
       return `<button data-action="home-tab" data-mode="${key}" class="${key === tab ? "active" : ""}"` +
-        ` aria-current="${key === tab ? "page" : "false"}">${label}${count ? `<small>${esc(count)}</small>` : ""}</button>`;
+        ` aria-current="${key === tab ? "page" : "false"}"${count ? ` title="${esc(meaning)}"` : ""}>${label}` +
+        `${count ? `<small class="home-tab-count" aria-label="${esc(meaning)}">${esc(String(count))}</small>` : ""}</button>`;
     }).join("") +
     `</nav>`;
   const todoParts =

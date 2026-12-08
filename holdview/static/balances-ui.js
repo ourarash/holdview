@@ -206,13 +206,13 @@ export function balanceViews({ state, esc, money, percent, button }) {
             const weight = basis === "total" ? h.weight_total : h.weight_stocks;
             const cap = basis === "total" && h.asset_type === "stock" ? p.settings.position_cap_pct : null;
             return (
-              `<tr><td><button class="ticker-link ticker-pill" data-ticker="` +
+              `<tr><td class="h-ticker"><button class="ticker-link ticker-pill" data-ticker="` +
               "".concat(esc(h.ticker)) +
               `">` +
               "".concat(esc(h.ticker)) +
               `</button><small class="asset-label">` +
               "".concat(esc(h.asset_type)) +
-              `</small></td><td><div class="placement-pills">` +
+              `</small></td><td class="h-placement" data-label="Account"><div class="placement-pills">` +
               "".concat(
                 [...new Set(h.accounts.map((a) => a.account_type))]
                   .map(
@@ -221,13 +221,13 @@ export function balanceViews({ state, esc, money, percent, button }) {
                   )
                   .join(""),
               ) +
-              `</div></td><td class="num">` +
+              `</div></td><td class="num h-shares" data-label="Shares">` +
               "".concat(h.shares.toLocaleString()) +
-              `</td><td class="num">` +
+              `</td><td class="num h-value">` +
               "".concat(money(h.value, 2)) +
               `</td>` +
-              "".concat(byAccount ? `<td class="num">${percent(h.weight_scope)}</td>` : "") +
-              `<td><div class="exposure-label num">` +
+              "".concat(byAccount ? `<td class="num h-scope" data-label="Of account">${percent(h.weight_scope)}</td>` : "") +
+              `<td class="h-weight"><div class="exposure-label num">` +
               "".concat(percent(weight)) +
               `</div><div class="exposure-track"><span style="width:` +
               "".concat(Math.max(0, Math.min(100, weight || 0))) +
@@ -239,11 +239,11 @@ export function balanceViews({ state, esc, money, percent, button }) {
                   ? `<i class="cap-marker" style="left:${cap}%" title="${cap}% position threshold"></i>`
                   : "",
               ) +
-              `</div></td><td class="num ` +
+              `</div></td><td data-label="Gain" class="num h-gain ` +
               "".concat(h.gain > 0 ? "text-success" : h.gain < 0 ? "text-danger" : "") +
               `">` +
               "".concat(money(h.gain, 2)) +
-              `</td><td>` +
+              `</td><td class="h-action">` +
               actionPill(state.data.actions?.[h.ticker], esc) +
               (["cash", "money_market"].includes(h.asset_type)
                 ? ""
