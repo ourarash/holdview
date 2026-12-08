@@ -68,7 +68,7 @@ def test_workflow_defaults_are_compact_and_scorecard_is_a_journal_tab(browser_pa
 def test_weekly_batch_reviews_show_individual_results_and_refresh_status(browser_page, app):
     page = browser_page
     page.route('**/api/refresh/start', lambda route: route.fulfill(json={'id':'weekly-refresh-test','status':'complete','finished_at':'2026-11-30T17:05:00+00:00','summary':{'prices_updated':1,'filings_updated':0,'sec_contact_needed':True},'tickers':{'NVDA':{'prices':'updated','filings':'skipped: set SEC contact'}}}))
-    page.get_by_role('button', name='Refresh prices and filings', exact=True).click()
+    page.get_by_role('button', name='Refresh all stocks', exact=True).click()
     expect(page.locator('#dataRefreshStrip')).to_contain_text('SEC filings skipped (optional)')
     expect(page.locator('#modal')).to_be_visible()
     expect(page.locator('#modalBody')).to_contain_text('Optional filing checks were skipped')

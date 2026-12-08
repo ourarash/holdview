@@ -2,10 +2,17 @@
 export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView, showError }) {
   const strip = document.querySelector('#dataRefreshStrip');
   const button = document.querySelector('#refreshDataButton');
-  let current, timer, checking = false, requestIsManual = false, queuedManual = false, ready = false, checkedDay = '', finished = '';
+  let current, timer, checking = false, polling = null, requestVersion = 0, requestIsManual = false, queuedManual = false, ready = false, checkedDay = '', finished = '';
   const localDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: state.data?.portfolio?.settings?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone, year:'numeric',month:'2-digit',day:'2-digit' }).format(new Date());
   const time = value => value ? new Date(value).toLocaleString(undefined, { timeZone: current?.timezone || state.data?.portfolio?.settings?.timezone, month:'short', day:'numeric', hour:'numeric', minute:'2-digit' }) : 'Not checked yet';
   const running = () => current?.status === 'running';
+  const checks = () => ({prices:'price checks',filings:'SEC filing checks',signals:'trend calculations',news:'news checks',fundamentals:'fundamental checks',calendar:'calendar checks',following:'disclosure checks'}[current?.phase] || 'checks');
+  function elapsed() {
+    const start=Date.parse(current?.started_at),end=current?.finished_at?Date.parse(current.finished_at):Date.now();
+    if(!Number.isFinite(start) || !Number.isFinite(end) || end<start)return '';
+    const seconds=Math.floor((end-start)/1000),minutes=Math.floor(seconds/60);
+    return minutes?minutes+'m '+String(seconds%60).padStart(2,'0')+'s':seconds+'s';
+  }
   function paint() {
     if (!current || !strip) return;
     const issue = ['partial','failed','interrupted'].includes(current.status);
@@ -13,13 +20,13 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
     if(current.summary?.tickers_with_errors)reasons.push(current.summary.tickers_with_errors+(current.summary.tickers_with_errors===1?' stock could not update':' stocks could not update'));
     button.classList.toggle('is-refreshing', running());
     button.setAttribute('aria-busy', String(running()));
-    button.querySelector('span').textContent = running() ? 'Refreshing…' : 'Refresh data';
-    button.setAttribute('aria-label', running() ? 'View refresh progress' : 'Refresh prices and filings');
+    button.querySelector('span').textContent = running() ? 'Refreshing…' : 'Refresh all stocks';
+    button.setAttribute('aria-label', running() ? 'View refresh progress' : 'Refresh all stocks');
     const optionalIssues = Number(Boolean(current?.summary?.news_unavailable)) + Number(Boolean(current?.summary?.fundamentals_unavailable));
     const optSuffix = optionalIssues ? ' · ' + optionalIssues + ' source' + (optionalIssues === 1 ? ' needs' : 's need') + ' attention' : '';
-    const message = running() ? current.stage : current.status === 'disabled' ? current.stage : current.status === 'failed' ? 'Refresh could not finish · ' + current.stage : current.finished_at ? (!issue && optionalIssues ? 'Refreshed ' + time(current.finished_at) + optSuffix + (current.summary?.sec_contact_needed ? ' · SEC filings skipped (optional)' : '') : (issue ? '' : 'Refresh complete · ') + (current.summary?.sec_contact_needed ? 'Prices checked ' : 'Prices and filings checked ') + time(current.finished_at) + (issue ? ' · ' + (reasons.join(' · ') || 'Some sources need attention') : '') + (current.summary?.sec_contact_needed ? ' · SEC filings skipped (optional)' : '') + optSuffix) : current.status === 'interrupted' ? 'The last refresh was interrupted. Retry when you’re ready.' : 'Prices and filings check automatically when you open Holdview each day.';
-    const progress = running() ? '<progress class="data-refresh-bar" '+(current.total>0?'max="'+Number(current.total)+'" value="'+Number(current.completed || 0)+'" aria-label="SEC filing checks completed"':'aria-label="Data refresh in progress"')+'></progress>' : '';
-    strip.innerHTML = '<span class="data-refresh-summary"><span class="data-refresh-message"><i class="refresh-dot '+(running()?'running':issue?'attention':current.finished_at?'complete':'')+'" aria-hidden="true"></i><span class="'+(running()?'shimmer-text':'')+'">'+esc(message)+'</span></span>'+progress+'</span><span class="refresh-strip-actions"><button class="pill-btn refresh-strip-button" data-action="daily-refresh" aria-label="'+(running()?'View refresh progress':'Refresh prices and filings')+'">'+(running()?'<span class="shimmer-text">Refreshing…</span>':'Refresh data')+'</button><button class="text-button" data-action="refresh-details">Details</button></span>';
+    const message = running() ? current.stage+(elapsed()?' · '+elapsed()+' elapsed':'') : current.status === 'disabled' ? current.stage : current.status === 'failed' ? 'Refresh could not finish · ' + current.stage : current.finished_at ? (!issue && optionalIssues ? 'Refreshed ' + time(current.finished_at) + optSuffix + (current.summary?.sec_contact_needed ? ' · SEC filings skipped (optional)' : '') : (issue ? '' : 'Refresh complete · ') + (current.summary?.sec_contact_needed ? 'Prices checked ' : 'Prices and filings checked ') + time(current.finished_at) + (issue ? ' · ' + (reasons.join(' · ') || 'Some sources need attention') : '') + (current.summary?.sec_contact_needed ? ' · SEC filings skipped (optional)' : '') + optSuffix) : current.status === 'interrupted' ? 'The last refresh was interrupted. Retry when you’re ready.' : 'Prices and filings check automatically when you open Holdview each day.';
+    const progress = running() ? '<progress class="data-refresh-bar" '+(current.total>0?'max="'+Number(current.total)+'" value="'+Number(current.completed || 0)+'" aria-label="'+esc(checks()+' completed')+'"':'aria-label="Data refresh in progress"')+'></progress>' : '';
+    strip.innerHTML = '<span class="data-refresh-summary"><span class="data-refresh-message"><i class="refresh-dot '+(running()?'running':issue?'attention':current.finished_at?'complete':'')+'" aria-hidden="true"></i><span class="'+(running()?'shimmer-text':'')+'">'+esc(message)+'</span></span>'+progress+'</span><span class="refresh-strip-actions"><button class="pill-btn refresh-strip-button" data-action="daily-refresh" aria-label="'+(running()?'View refresh progress':'Refresh all stocks')+'">'+(running()?'<span class="shimmer-text">Refreshing…</span>':'Refresh all stocks')+'</button><button class="text-button" data-action="refresh-details">Details</button></span>';
     const detail = document.querySelector('#marketRefreshDetail');
     if (detail) detail.innerHTML = details();
   }
@@ -30,8 +37,9 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
     const label = (ticker,row) => row.name && row.name !== ticker ? row.name+' ('+ticker+')' : ticker;
     const active = running(), terminal = ['complete','partial'].includes(current?.status);
     const heading = active ? 'Refreshing market data…' : current?.status === 'partial' ? 'Refresh finished · '+failures.length+(failures.length===1?' source unavailable':' sources unavailable') : current?.status === 'complete' ? 'Refresh complete' : current?.status === 'failed' ? 'Refresh could not finish' : 'Market data status';
-    const count = active && current.total > 0 ? Number(current.completed || 0)+' of '+Number(current.total)+' filing checks finished' : active ? 'Working in the background' : terminal ? 'Check finished' : '';
-    const progress = active || terminal ? '<div class="refresh-progress-panel '+(current?.status === 'partial'?'has-issues':'')+'"><div class="refresh-progress-caption"><strong class="'+(active?'shimmer-text':'')+'">'+esc(heading)+'</strong><span class="'+(active?'shimmer-text':'')+'">'+esc(count)+'</span></div><progress class="refresh-dialog-bar" '+(active?(current.total>0?'max="'+Number(current.total)+'" value="'+Number(current.completed || 0)+'"':''):'max="1" value="1"')+' aria-label="'+(active?'Refresh progress':'Refresh finished')+'"></progress><p class="refresh-current-stage'+(active?' shimmer-text':'')+'">'+esc(active?current.stage:'Finished '+time(current.finished_at))+'</p></div>' : '<h3>'+esc(heading)+'</h3>';
+    const count = active && current.total > 0 ? Number(current.completed || 0)+' of '+Number(current.total)+' '+checks()+' finished' : active ? 'Working in the background' : terminal ? 'Check finished' : '';
+    const duration=elapsed();
+    const progress = active || terminal ? '<div class="refresh-progress-panel '+(current?.status === 'partial'?'has-issues':'')+'"><div class="refresh-progress-caption"><strong class="'+(active?'shimmer-text':'')+'">'+esc(heading)+'</strong><span class="'+(active?'shimmer-text':'')+'">'+esc(count)+'</span></div><progress class="refresh-dialog-bar" '+(active?(current.total>0?'max="'+Number(current.total)+'" value="'+Number(current.completed || 0)+'"':''):'max="1" value="1"')+' aria-label="'+(active?'Refresh progress':'Refresh finished')+'"></progress><p class="refresh-current-stage'+(active?' shimmer-text':'')+'">'+esc((active?current.stage:'Finished '+time(current.finished_at))+(duration?' · '+(active?duration+' elapsed':'Took '+duration):''))+'</p></div>' : '<h3>'+esc(heading)+'</h3>';
     const describe = (row, type) => {
       const error = row[type === 'prices' ? 'price_error' : 'filing_error'];
       if (error) return '<span class="refresh-source-error">Could not update</span><small>'+esc(error)+'</small>';
@@ -66,14 +74,29 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
     }
   }
   async function poll() {
-    try { await accept(await api('/api/refresh/status')); }
-    catch { strip.querySelector('.data-refresh-message span').textContent = 'Connection interrupted. Showing saved data; retrying…'; timer = setTimeout(poll, 8000); }
+    const version=requestVersion;
+    if(polling===version || checking)return;
+    clearTimeout(timer);
+    polling=version;
+    try {
+      const value=await api('/api/refresh/status');
+      if(version===requestVersion)await accept(value);
+    }
+    catch {
+      if(version!==requestVersion)return;
+      const message=strip?.querySelector('.data-refresh-message span');
+      if(message)message.textContent = 'Connection interrupted. Showing saved data; retrying…';
+      timer = setTimeout(poll, 8000);
+    }
+    finally {if(polling===version)polling=null;}
   }
   async function start(force = false) {
     if (checking) { if(force){inspect();if(!requestIsManual)queuedManual=true;} return; }
     if (!force && (running() || checkedDay === localDay())) return;
-    if (force && running()) { inspect(); return; }
+    if (force && running()) { inspect(); poll(); return; }
     checking = true;
+    requestVersion++; // An older status response must not replace this new run.
+    clearTimeout(timer);
     checkedDay = localDay();
     requestIsManual = force;
     current = {timezone:current?.timezone, status:'running', phase:'starting', stage:'Starting price and filing checks…', completed:null, total:null};
@@ -85,12 +108,22 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
   }
   function opened() {
     ready = true;
+    requestVersion++;
     current = state.data?.market_refresh || {status:'idle'};
     finished = current.finished_at ? current.id : '';
     paint();
-    start();
+    // A page may open halfway through a refresh started by another tab. Join
+    // its status stream; start() deliberately does nothing while it is running.
+    if(running()) {
+      if(current.day===localDay())checkedDay=current.day;
+      poll();
+    } else start();
   }
-  const returned = () => { if (ready && !document.hidden && state.data && checkedDay !== localDay()) start(); };
+  const returned = () => {
+    if(!ready || document.hidden || !state.data)return;
+    if(!running() && checkedDay!==localDay())start();
+    else poll(); // Resync even on the same day after a tab/browser suspension.
+  };
   document.addEventListener('visibilitychange', returned);
   window.addEventListener('focus', returned);
   return { opened, start: () => start(true), inspect };

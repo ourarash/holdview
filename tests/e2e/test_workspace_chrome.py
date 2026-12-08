@@ -41,7 +41,7 @@ def test_workspace_controls_fit_and_agents_remain_reachable(browser_page, width,
     page.set_viewport_size({'width': width, 'height': height})
     launcher = page.get_by_role('button', name='Toggle agents', exact=True)
     expect(launcher).to_be_in_viewport()
-    expect(page.get_by_role('button', name='Refresh prices and filings', exact=True)).to_be_in_viewport()
+    expect(page.get_by_role('button', name='Refresh all stocks', exact=True)).to_be_in_viewport()
     assert page.locator('body').evaluate('(el) => el.scrollWidth <= innerWidth + 1')
     page.screenshot(path=str(tmp_path / f'header-{width}.png'))
     assert page.locator('.workspace-header').bounding_box()['height'] < 115

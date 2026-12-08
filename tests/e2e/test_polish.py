@@ -59,7 +59,7 @@ def test_home_actions_stay_visible_and_stepper_keeps_portfolio_filter(browser_pa
     page=browser_page
     page.set_viewport_size({'width':1440,'height':900})
     expect(page.get_by_role('region',name='Weekly session')).to_be_visible()
-    refresh=page.get_by_role('button',name='Refresh prices and filings',exact=True)
+    refresh=page.get_by_role('button',name='Refresh all stocks',exact=True)
     expect(page.get_by_role('heading',name='Portfolio snapshot',exact=True)).to_be_in_viewport()
     snapshot=page.get_by_role('heading',name='Portfolio snapshot',exact=True)
     expect(refresh).to_be_in_viewport()
@@ -67,7 +67,7 @@ def test_home_actions_stay_visible_and_stepper_keeps_portfolio_filter(browser_pa
     expect(page.get_by_role('button',name='Refresh all',exact=True)).to_have_count(0)
     expect(page.locator('.wf-strip')).to_have_count(0)
     page.get_by_role('button',name='Portfolio',exact=True).click()
-    expect(page.get_by_role('button',name='Refresh prices and filings',exact=True)).to_have_count(1)
+    expect(page.get_by_role('button',name='Refresh all stocks',exact=True)).to_have_count(1)
     expect(page.get_by_role('button',name='Refresh all',exact=True)).to_have_count(0)
     page.get_by_role('button',name='Single stocks',exact=True).click()
     rows=page.locator('.holdings-table .ticker-link')
