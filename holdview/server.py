@@ -342,9 +342,11 @@ class App:
                 res['macro'] = refresh_macro_fundamentals(s)
             return res
         if route == '/api/collect/merrill':
-            return self.merrill_batch.start(data.get('tickers'), capture_story=data.get('capture_story', True))
+            return self.merrill_batch.start(data.get('tickers'), capture_story=data.get('capture_story', True), prompt=data.get('prompt', ''))
         if route == '/api/collect/merrill/stop':
-            return self.merrill_batch.stop()
+            return self.merrill_batch.stop(data.get('id'))
+        if route == '/api/collect/merrill/resume':
+            return self.merrill_batch.resume(data.get('id'))
         if route == '/api/collect/merrill/browser':
             from .merrill_research import open_research_browser
             ticker = str(data.get('ticker') or '').strip().upper()

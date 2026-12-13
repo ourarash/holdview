@@ -2,6 +2,7 @@ import { freshnessBadge } from "./file-freshness.js";
 import { sourceLibrary } from "./source-prep.js";
 import { reviewerSummary } from "./reviewer-info.js";
 import { followingPage } from "./following-ui.js";
+import { merrillStatus } from "./merrill-collect-ui.js";
 
 export function researchLibrary({ state, esc, button }) {
   const mode = state.researchMode || "sources";
@@ -108,25 +109,16 @@ export function researchLibrary({ state, esc, button }) {
     );
   };
   const mb = state.data.merrill_batch || {};
-  const mbRunning = mb.status === "running";
-  const mbStatus = mb.status && mb.status !== "idle"
-    ? `<p class="help" style="margin-top:8px">${
-        mbRunning
-          ? `<span class="shimmer-text">Collecting Merrill research: ${esc(mb.current_ticker || "")} (${mb.completed || 0}/${mb.total || 0})…</span>`
-          : mb.status === "login_required"
-            ? `<strong>Merrill login needed:</strong> ${esc(mb.error || "Sign in inside the separate Chrome window, then click Collect Merrill PDFs again.")}`
-            : `Last Merrill batch: ${esc(mb.status)} (${mb.completed || 0}/${mb.total || 0} tickers${mb.error ? " · " + esc(mb.error) : ""})`
-      }</p>`
-    : "";
+  const mbRunning = ["running", "stopping"].includes(mb.status);
   const fastCollectCard =
     `<section class="card" aria-label="Fast Collect"><div class="card-header"><div><h2>Fast Collect</h2>` +
     `<p class="card-subtitle">Pull dated Yahoo Finance news, refresh prices &amp; SEC filings, or batch-collect Merrill PDFs &amp; Stock Story captures in Chrome.</p></div>` +
     `<div class="button-row">` +
     `${button("Refresh prices & SEC", "refresh-all")}` +
     `${button("Fetch dated news", "fast-collect-news")}` +
-    `${mbRunning ? button("Stop Merrill batch", "fast-collect-merrill-stop") : button("Collect Merrill PDFs + Story", "fast-collect-merrill", "", true)}` +
+    `${!mbRunning ? button("Collect Merrill research…", "fast-collect-merrill", "", true) : ""}` +
     `${button("Open Merrill browser", "merrill-browser")}` +
-    `</div></div>${mbStatus}</section>`;
+    `</div></div>${merrillStatus(mb, esc)}</section>`;
   return (
     nav +
     fastCollectCard +

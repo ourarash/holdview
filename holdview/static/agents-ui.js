@@ -5,6 +5,7 @@ import {setupChatContext} from "./chat-context-ui.js";
 import { sizeText } from "./ui-format.js";
 import { renderChatModelOptions } from "./proseview-model-picker.js";
 import {setupResearchThreads} from "./research-threads.js";
+import {setupMerrillCollect} from "./merrill-collect-ui.js";
 
 // Proseview's dock, composer, model controls and Group surfaces, wired to
 // Holdview's file-backed research jobs rather than manuscript editing.
@@ -41,6 +42,7 @@ export function setupAgentUI(host) {
     catalogRequests = {};
   const panel = $(".agent-dock");
   let researchThreads;
+  let merrillCollect;
   const current = () => (active === "group" ? group : chats[active]);
   function hidePopovers() {
     for (const id of ["discussModelPicker", "discussSendMenu", "discussContextPicker"])
@@ -73,7 +75,7 @@ export function setupAgentUI(host) {
     );
   }
   function renderChat() {
-    if (researchThreads?.isOpen) return;
+    if (researchThreads?.isOpen || merrillCollect?.isOpen) return;
     const conversation = chats[active];
     if (!conversation) return;
     state.discussionOrigin=conversation.origin;
@@ -145,6 +147,7 @@ export function setupAgentUI(host) {
   }
   function switchTab(agent) {
     if (![...Object.keys(names), "group"].includes(agent)) return;
+    merrillCollect?.close();
     if (!researchThreads?.isOpen) {
       if (active === "group") group.draft = $("#groupInput").value;
       else {chats[active].draft = $("#chatInput").value;chats[active].attachments=state.attachments;}
@@ -373,7 +376,7 @@ export function setupAgentUI(host) {
     );
   }
   function renderGroup() {
-    if (researchThreads?.isOpen) return;
+    if (researchThreads?.isOpen || merrillCollect?.isOpen) return;
     const scroll=captureScroll($("#groupBody"),group.id,group.messages.map(m=>m.text).join("").length+":"+group.messages.length);
     const target = $("#groupTargetSelect"),
       previous = target.value;
@@ -660,6 +663,7 @@ export function setupAgentUI(host) {
     group.draft = $("#groupInput").value;
   }
   function newConversation() {
+    merrillCollect?.close();
     if (researchThreads?.isOpen) leaveResearch();
     const session = current();
     if (session.busy) {
@@ -684,6 +688,7 @@ export function setupAgentUI(host) {
     }
   }
   async function historyDialog() {
+    if (merrillCollect?.isOpen) switchTab(active);
     if (researchThreads?.isOpen) return researchThreads.history();
     const kind = active === "group" ? "group" : "chat",
       agent = active;
@@ -974,11 +979,20 @@ export function setupAgentUI(host) {
   researchThreads = setupResearchThreads({
     ...host, selectTab:switchTab, leave:leaveResearch, onComplete:host.onResearchComplete,
     beforeOpen() {
+      merrillCollect?.close();
       if (researchThreads.isOpen) return;
       if (active === "group") group.draft = $("#groupInput").value;
       else {chats[active].draft = $("#chatInput").value;chats[active].attachments=state.attachments;}
       hidePopovers();
     },
+  });
+  merrillCollect = setupMerrillCollect({
+    ...host,
+    beforeCollectionOpen() {
+      if (researchThreads.isOpen) leaveResearch();
+      switchTab("codex");
+    },
+    afterCollectionClose() {switchTab("codex");},
   });
   panel.querySelector('[role="tablist"]').addEventListener("keydown", event => {
     if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
@@ -990,6 +1004,9 @@ export function setupAgentUI(host) {
   return {
     openGroup,
     inspectContext,
+    collectMerrill(ticker = "") {merrillCollect.choose({ticker});},
+    openMerrill() {return merrillCollect.open();},
+    stopMerrill() {return merrillCollect.open().then(() => merrillCollect.stop());},
     openResearch(job) {
       researchThreads.open(job);
     },
@@ -1016,6 +1033,7 @@ export function setupAgentUI(host) {
     },
     switchTab,
     compose(text, options = {}) {
+      if (merrillCollect?.isOpen) switchTab(active);
       if (researchThreads.isOpen) leaveResearch();
       const targetTicker = options?.ticker ? String(options.ticker).toUpperCase() : "";
       if (active === "group") {
@@ -1059,6 +1077,7 @@ export function setupAgentUI(host) {
         if (active !== "group") renderChat();
       } catch {}
       if (!researchThreads.isOpen) await researchThreads.restore();
+      merrillCollect.restore();
     },
   };
 }

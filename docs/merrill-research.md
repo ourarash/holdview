@@ -1,8 +1,43 @@
-# Merrill research Chrome pilot
+# Merrill research in Chrome
 
-Collect one stock's latest linked BofA, Morningstar and CFRA PDFs from Merrill
-Stock Story and import the original bytes into Holdview. This is a manual pilot;
-it does not schedule runs or update investment briefs.
+Collect stocks' latest linked BofA, Morningstar and CFRA PDFs from Merrill
+Stock Story and import the original bytes into Holdview. Collection does not
+schedule runs or update investment briefs.
+
+In Holdview, open **Research → Sources & PDFs → Collect Merrill research…**.
+The ticker picker preselects the five largest stock holdings by market value.
+Change the selection, search holdings and the watchlist, or add a ticker. Choose
+whether to include Stock Story, then **Draft in chat**. Nothing starts until
+you send the drafted request.
+
+From a stock's page, use **⋯ → Collect Merrill research…** beside **Log decision**.
+The same picker opens with only that ticker selected, then drafts its collection
+request in the side chat. Send starts collection while the stock page stays open.
+
+Each stock page shows its last successful Merrill collection, including whether
+Stock Story was included. The picker shows the same history and the exact local
+date and time for a selected stock. A later stopped, failed or partial attempt
+does not replace the last success. Existing per-stock collection receipts,
+including CLI runs, supply this history. A check that finds only duplicate PDFs
+still counts as a successful collection.
+
+Use **Skip collected today** to deselect stocks already successfully collected
+today in your portfolio's timezone. With **Save Stock Story too** selected, it
+skips only stocks whose PDFs and Story were both collected successfully today.
+
+The collection chat shows actual browser activity and links to imported PDFs.
+**Stop** interrupts navigation, scrolling or a PDF fetch. **Continue collection**
+retries unfinished stocks, skips completed stocks, and reuses duplicate PDFs.
+If login expires, use **Open Chrome**, sign in, and Continue. The saved collection
+transcript survives reloading Holdview; **Open collection chat** returns to it.
+An interrupted app restart leaves the batch stopped until you Continue.
+
+Questions go to Codex with the collection receipt. While a turn is running,
+**Queue** waits for it to finish; **Send now** stops it before sending the queued
+message. Stop leaves queued messages paused. Report contents are not automatically
+attached to these status questions; open or attach the saved PDFs for analysis.
+
+The CLI remains available for collecting a single ticker.
 
 Install the optional browser dependency and open a dedicated Chrome window:
 
@@ -27,8 +62,10 @@ dedicated Chrome window ends the connection; reopen it with `--open` when needed
 No passwords or browser cookies are included in agent prompts or collection logs.
 
 The collector follows only the three exact named report links on the requested
-ticker's Stock Story page. It scrolls through the analyst section to load the
-report cards and handles Merrill's changing chapter URL. It retrieves original
+ticker's Stock Story page. It scrolls through the whole page in stages, including
+visible scroll containers, and waits for lazy content and report links to settle
+before any download. A page that never settles needs attention and does not
+proceed to downloads. It handles Merrill's changing chapter URL and retrieves original
 PDFs through Merrill's report-viewer URLs using Chrome's signed-in session,
 without following document redirects. Before
 import, it checks for an original readable PDF, the expected publisher and a

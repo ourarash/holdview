@@ -25,7 +25,12 @@ def upload_pdf(store, name, data, report_date="", *, tickers=None, source_url=""
     checksum=digest(data)
     with store.lock:
         existing=next((r for r in store.rows('research/index.csv') if r['hash']==checksum),None)
-        if existing:return {**existing,'duplicate':True}
+        if existing:
+            existing_path=store.path(existing['path'])
+            if existing_path.is_file():return {**existing,'duplicate':True}
+            existing_path.parent.mkdir(parents=True,exist_ok=True)
+            existing_path.write_bytes(data)
+            return {**existing,'duplicate':False}
         proposed=prepare_pdf(store,name,data)
         values={k:proposed[k] for k in ('tickers','report_date','provider','report_type')}
         if tickers:values['tickers']=tickers

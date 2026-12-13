@@ -43,6 +43,7 @@ export function holdingFiles({ files, ticker, esc, button }) {
     `<section class="card"><div class="card-header"><h2>Files for ` +
     `${esc(ticker)}` +
     `</h2><div class="button-row">` +
+    `${button("Collect Merrill research…", "fast-collect-merrill", `data-symbol="${esc(ticker)}"`, true)}` +
     `${button("Upload .mhtml / .html", "upload-web", `data-symbol="${esc(ticker)}"`)}` +
     `${button("Upload PDFs", "upload-pdf", `data-symbol="${esc(ticker)}"`)}` +
     `${button("Manage all research", "research-sources")}` +

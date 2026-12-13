@@ -5,6 +5,7 @@ import { rememberQuote, tickerPrice } from './ticker-quotes.js';
 import { actionPill, actionContext } from "./action-ui.js";
 import { homeDashboard } from "./home-dashboard.js";
 import { followingStrip } from "./following-ui.js";
+import { tickerCollectionFreshness } from "./merrill-freshness.js";
 
 // Holdview data in the visual components of the supplied mock.
 export function workspaceViews({
@@ -296,12 +297,14 @@ export function workspaceViews({
       `</div><div class="ticker-actions">` +
       `${button("Log decision", "journal", `data-symbol="${esc(state.ticker)}"`, true)}` +
       `<details class="ticker-more"><summary aria-label="More ticker actions">⋯</summary><div class="ticker-more-menu">` +
+      `${button("Collect Merrill research…", "fast-collect-merrill", `data-symbol="${esc(state.ticker)}"`)}` +
       `${button(state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`)?"Update brief":"Create brief","brief",`data-symbol="${esc(state.ticker)}"`)}` +
       `${state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`) ? button("Delete brief & start fresh…","fresh-brief",`data-symbol="${esc(state.ticker)}"`) : ""}` +
       `${state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`) ? button("Delete brief…","delete-brief",`data-symbol="${esc(state.ticker)}"`) : ""}` +
       `${button("Pre-trade check","pretrade",`data-symbol="${esc(state.ticker)}"`)}` +
       `${button("Refresh SEC filings","filings",`data-symbol="${esc(state.ticker)}"`)}</div></details>` +
       `</div></div>` +
+      `<div class="merrill-ticker-freshness" data-merrill-freshness data-ticker="${esc(state.ticker)}">${tickerCollectionFreshness(state, esc)}</div>` +
       actionContext(state.data.actions?.[state.ticker], esc) +
       followingStrip(state,state.ticker,esc) +
       `${journal?.invalidation ? `<div class="invalidation-bar"><span class="eyebrow">What would change my` +

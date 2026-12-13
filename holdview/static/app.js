@@ -44,6 +44,7 @@ import { inboxBanner, setupInboxUI } from "./inbox-ui.js";
 import { evidencePanel, evidenceHelp } from "./evidence-ui.js";
 import { claimHelp } from "./claim-help.js";
 import { researchLibrary } from "./research-library.js";
+import { updateTickerCollectionFreshness } from "./merrill-freshness.js";
 import { rememberBriefPosition } from './brief-position.js';
 const $ = (s) => document.querySelector(s),
   $$ = (s) => [...document.querySelectorAll(s)];
@@ -1291,25 +1292,11 @@ document.addEventListener("click", async (e) => {
         targetTicker && targetTicker !== "MACRO" ? { ticker: targetTicker } : undefined,
       );
     } else if (a === "fast-collect-merrill") {
-      await api("/api/collect/merrill", { capture_story: true });
-      await refresh(false);
-      renderView();
-      toast("Merrill PDF + Stock Story batch started");
-      (async function pollBatch() {
-        const b = await api("/api/collect/merrill/status");
-        if (state.data) state.data.merrill_batch = b;
-        if (state.view === "research") renderView();
-        if (b.status === "running") setTimeout(pollBatch, 1500);
-        else {
-          await refresh(false);
-          if (state.view === "research") renderView();
-        }
-      })();
+      agentUI.collectMerrill(t.dataset.symbol || "");
+    } else if (a === "merrill-chat") {
+      await agentUI.openMerrill();
     } else if (a === "fast-collect-merrill-stop") {
-      await api("/api/collect/merrill/stop", {});
-      await refresh(false);
-      renderView();
-      toast("Stopping Merrill batch after current ticker");
+      await agentUI.stopMerrill();
     } else if (a === "merrill-browser") {
       await api("/api/collect/merrill/browser", { ticker: symbol || "" });
       toast("Opened Merrill Chrome window; complete login there before running batch");
@@ -1698,6 +1685,10 @@ const agentUI = setupAgentUI({
   refresh,
   pollJob,
   renderContexts, openFile,
+  onCollectionChange: () => {
+    if (state.view === "research" && (state.researchMode || "sources") === "sources") renderView();
+    if (state.view === "ticker") updateTickerCollectionFreshness(state, esc);
+  },
   onResearchComplete: job => {
     if (
       state.view === "ticker" &&

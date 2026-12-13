@@ -35,6 +35,23 @@ REPORT_LABELS = {
 MAX_PDF_BYTES = 30 * 1024 * 1024
 
 
+class CollectionStopped(Exception):
+    """Cooperative cancellation; already imported evidence remains saved."""
+
+
+def _check_stop(should_stop):
+    if should_stop and should_stop():
+        raise CollectionStopped()
+
+
+def _stop_loading(page):
+    session = page.context.new_cdp_session(page)
+    try:
+        session.send('Page.stopLoading')
+    finally:
+        session.detach()
+
+
 def ticker_symbol(value):
     symbol = str(value or '').strip().upper()
     if not re.fullmatch(r'[A-Z][A-Z0-9.-]{0,14}', symbol):
@@ -121,26 +138,54 @@ def research_browser(store, *, launch=False):
         yield browser.contexts[0]
 
 
-def _navigate(page, url, *, refresh=False):
-    from playwright.sync_api import Error
+def _navigate(page, url, *, refresh=False, should_stop=None):
+    from playwright.sync_api import Error, TimeoutError
+    loaded = []
+    def ready():
+        loaded.append(True)
+    if should_stop:
+        page.on('domcontentloaded', ready)
     try:
-        if refresh:
-            page.reload(wait_until='domcontentloaded', timeout=30_000)
-        else:
-            page.goto(url, wait_until='domcontentloaded', timeout=30_000)
+        _check_stop(should_stop)
+        deadline = time.monotonic() + 30
+        try:
+            options = {'wait_until': 'domcontentloaded', 'timeout': 250 if should_stop else 30_000}
+            if refresh:
+                page.reload(**options)
+            else:
+                page.goto(url, **options)
+        except TimeoutError:
+            if not should_stop:
+                raise
+            # Navigation continues after the short Playwright wait times out.
+            # Pump events on this worker thread so Stop can interrupt it.
+            while not loaded and time.monotonic() < deadline:
+                _check_stop(should_stop)
+                page.wait_for_timeout(100)
+            _check_stop(should_stop)
+            if not loaded:
+                _stop_loading(page)
+                raise
+        _check_stop(should_stop)
+    except CollectionStopped:
+        _stop_loading(page)
+        raise
     except Error:
         if not site_problem(page):
             raise ValueError('Chrome could not finish loading Merrill. Its window is still open; check the connection or login and retry.') from None
+    finally:
+        if should_stop:
+            page.remove_listener('domcontentloaded', ready)
 
 
-def _story_page(context, ticker):
+def _story_page(context, ticker, *, should_stop=None):
     target = story_url(ticker)
     page = next((p for p in context.pages if is_story_page(p.url, ticker)), None)
     if page is None:
         page = context.new_page()
-        _navigate(page, target)
+        _navigate(page, target, should_stop=should_stop)
     else:
-        _navigate(page, target, refresh=True)
+        _navigate(page, target, refresh=True, should_stop=should_stop)
     return page
 
 
@@ -210,28 +255,59 @@ def report_links(page, ticker):
     return list(reports.values())
 
 
-def load_report_section(page, ticker):
-    """Merrill loads analyst cards on scroll and updates the chapter fragment."""
-    heading = page.locator('h1,h2,h3').filter(has_text=f'What do analysts say about {ticker}?').first
-    heading.scroll_into_view_if_needed(timeout=15_000)
-    links = page.get_by_role('link', name=re.compile(
-        r'^Read Full (?:BofA Global Research|Morningstar|CFRA) Report PDF$'))
-    for _ in range(8):
-        if links.count() >= len(REPORT_LABELS):
-            break
-        page.mouse.wheel(0, 500)
-        page.wait_for_timeout(600)
-    links.first.wait_for(timeout=15_000)
+def load_report_section(page, ticker, *, should_stop=None):
+    """Visit the whole Story in small steps, then wait for lazy content to settle.
+
+    Stock Story can scroll inside an app container instead of the document.
+    Include visible scroll containers and re-discover them as chapters load.
+    Finding three report links alone does not mean the Story is fully loaded.
+    """
+    scroll = '''({reset, labels}) => {
+        const root = document.scrollingElement;
+        const nodes = [...new Set([root, ...document.querySelectorAll('body *')])].filter(el => {
+            if (!el) return false;
+            const box = el.getBoundingClientRect();
+            return el === root || (box.width > 200 && box.height > 150 &&
+                box.bottom > 0 && box.top < innerHeight &&
+                /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 4);
+        });
+        for (const el of nodes) el.scrollTo({top: reset ? 0 :
+            Math.min(el.scrollTop + Math.max(150, el.clientHeight * .75), el.scrollHeight), behavior: 'instant'});
+        const links = [...document.querySelectorAll('a')].filter(a =>
+            labels.includes(a.innerText.replace(/\\s+/g, ' ').trim()));
+        return {
+            bottom: nodes.every(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 4),
+            signature: JSON.stringify([nodes.map(el => [el.scrollHeight, el.clientHeight, Math.round(el.scrollTop)]),
+                document.body.innerText.length, links.map(a => a.href)]),
+            providers: new Set(links.map(a => a.innerText.replace(/\\s+/g, ' ').trim())).size
+        };
+    }'''
+    _check_stop(should_stop)
+    page.evaluate(scroll, {'reset': True, 'labels': list(REPORT_LABELS)})
+    previous = None
+    settled = 0
+    for _ in range(120):  # Bounded even if a page keeps growing or never finishes loading.
+        _check_stop(should_stop)
+        snapshot = page.evaluate(scroll, {'reset': False, 'labels': list(REPORT_LABELS)})
+        settled = settled + 1 if snapshot['bottom'] and snapshot['signature'] == previous else 0
+        previous = snapshot['signature']
+        # Absent providers may be legitimate. Give late cards eight seconds at
+        # the bottom, record missing providers, and keep the collection partial.
+        if settled >= (6 if snapshot['providers'] >= len(REPORT_LABELS) else 16):
+            return
+        for _ in range(5):
+            _check_stop(should_stop)
+            page.wait_for_timeout(100)
+    raise ValueError('The Merrill Stock Story page did not finish loading after scrolling. Check Chrome and retry; no PDFs were downloaded.')
 
 
-def download_pdf(page, url):
+def download_pdf(page, url, *, should_stop=None):
     """Read the linked PDF through Chrome itself, preserving its network session."""
     # The viewer URL returns the original application/pdf response. Its server
     # supplies access the underlying document endpoint does not grant directly.
     # Revalidate the complete viewer link at the network boundary.
     document_url(url)
-    result = page.evaluate('''async ({url, maxBytes}) => {
-        const controller = new AbortController();
+    fetch_pdf = '''async ({url, maxBytes}, controller) => {
         const timeout = setTimeout(() => controller.abort(), 30000);
         try {
             const response = await fetch(url, {
@@ -260,7 +336,34 @@ def download_pdf(page, url):
         } finally {
             clearTimeout(timeout);
         }
-    }''', {'url': url, 'maxBytes': MAX_PDF_BYTES})
+    }'''
+    args = {'url': url, 'maxBytes': MAX_PDF_BYTES}
+    _check_stop(should_stop)
+    if not should_stop:
+        result = page.evaluate(f'args => ({fetch_pdf})(args, new AbortController())', args)
+    else:
+        key = '__holdviewMerrill_' + uid()
+        page.evaluate('''({key, args}) => {
+            const task = {controller: new AbortController(), result: null};
+            window[key] = task;
+            (''' + fetch_pdf + ''')(args, task.controller).then(
+                result => {task.result = result;}, () => {task.result = {error: "network"};});
+        }''', {'key': key, 'args': args})
+        try:
+            deadline = time.monotonic() + 32
+            result = None
+            while result is None and time.monotonic() < deadline:
+                _check_stop(should_stop)
+                result = page.evaluate('key => window[key]?.result || null', key)
+                if result is None:
+                    page.wait_for_timeout(150)
+            _check_stop(should_stop)
+            result = result or {'error': 'network'}
+        finally:
+            try:
+                page.evaluate('key => {window[key]?.controller.abort(); delete window[key];}', key)
+            except Exception:
+                pass  # A closed/navigated tab must not mask cancellation.
     if result.get('error') == 'http':
         raise ValueError(f"Merrill returned HTTP {result['status']}; login or report access may need attention")
     if result.get('error') == 'size':
@@ -338,6 +441,33 @@ def import_report(store, ticker, report, data, *, captured=None):
                       source_url=report['source_url'], captured=captured, details=details)
 
 
+def _document_path(url):
+    return urlparse(document_url(url)).path
+
+
+def _cached_report(store, ticker, report):
+    """Return an intact, already-imported report matching this Merrill document URL."""
+    try:
+        target_doc = _document_path(report['source_url'])
+    except ValueError:
+        return None
+    for row in reversed(store.rows('research/index.csv')):
+        tickers = {t.strip().upper() for t in (row.get('tickers') or '').split(',') if t.strip()}
+        if ticker not in tickers or row.get('provider') != report['provider']:
+            continue
+        source = row.get('source_url') or ''
+        try:
+            same_doc = bool(source) and _document_path(source) == target_doc
+        except ValueError:
+            same_doc = source == report['source_url']
+        if not same_doc or not row.get('path'):
+            continue
+        file_path = store.path(row['path'])
+        if file_path.is_file() and (not row.get('hash') or digest(file_path.read_bytes()) == row['hash']):
+            return row
+    return None
+
+
 def _finish_collection(store, result):
     import json
     result['finished'] = now()
@@ -346,57 +476,98 @@ def _finish_collection(store, result):
     return result
 
 
-def collect_reports(store, ticker, *, capture_story=False):
+def collect_reports(store, ticker, *, capture_story=False, incremental=True, should_stop=None, on_progress=None):
     ticker = ticker_symbol(ticker)
-    result = {'ticker': ticker, 'started': now(), 'status': 'running', 'reports': [], 'missing': []}
-    with research_browser(store) as context:
-        try:
-            page = _story_page(context, ticker)
-        except ValueError as exc:
-            result.update(status='needs_attention', error=str(exc))
-            return _finish_collection(store, result)
-        problem = site_problem(page)
-        if problem:
-            result.update(status='site_unavailable', error=problem)
-            return _finish_collection(store, result)
-        if not is_story_page(page.url, ticker):
-            result.update(status='login_required', error='Complete Merrill login in the separate Chrome window, then retry collection.')
-            page.bring_to_front()
-            return _finish_collection(store, result)
-        try:
-            load_report_section(page, ticker)
-        except Exception:
-            pass  # report_links distinguishes a login wall from available providers.
-        try:
-            reports = report_links(page, ticker)
-        except ValueError as exc:
-            result.update(status='needs_attention', error=str(exc))
-            return _finish_collection(store, result)
-        result['missing'] = sorted(set(REPORT_LABELS.values()) - {r['provider'] for r in reports})
-        for report in reports:
+    result = {'ticker': ticker, 'started': now(), 'status': 'running', 'reports': [], 'missing': [],
+              'capture_story': bool(capture_story)}
+    cancel = {'should_stop': should_stop} if should_stop else {}
+    def progress(text):
+        _check_stop(should_stop)
+        if on_progress:
+            on_progress(text)
+    try:
+        progress(f'Opening {ticker} Stock Story in Chrome')
+        with research_browser(store) as context:
             try:
-                saved = import_report(store, ticker, report, download_pdf(page, report['source_url']))
-                result['reports'].append({'provider': report['provider'], 'source_url': report['source_url'],
-                                          'status': 'unchanged' if saved['duplicate'] else 'imported',
-                                          **{k: saved[k] for k in ('path', 'hash', 'report_date')}})
+                page = _story_page(context, ticker, **cancel)
+            except ValueError as exc:
+                result.update(status='needs_attention', error=str(exc))
+                return _finish_collection(store, result)
+            _check_stop(should_stop)
+            problem = site_problem(page)
+            if problem:
+                result.update(status='site_unavailable', error=problem)
+                return _finish_collection(store, result)
+            if not is_story_page(page.url, ticker):
+                result.update(status='login_required', error='Complete Merrill login in the separate Chrome window, then Continue in chat.')
+                page.bring_to_front()
+                return _finish_collection(store, result)
+            progress(f'Scrolling through {ticker} and waiting for all chapters and report links to load')
+            # Failure to finish the scroll is a real incomplete collection, not
+            # a reason to download whatever happens to be visible already.
+            try:
+                load_report_section(page, ticker, **cancel)
+            except CollectionStopped:
+                raise
             except Exception as exc:
-                # Browser error strings can contain request headers or URL tokens.
-                message = str(exc) if isinstance(exc, ValueError) else 'The report could not be downloaded or parsed; check Chrome and retry'
-                result['reports'].append({'provider': report['provider'], 'source_url': report['source_url'],
-                                          'status': 'error', 'error': message})
-        if capture_story:
-            try:
-                from .web_capture import upload_web_capture
-                session = context.new_cdp_session(page)
+                message = str(exc) if isinstance(exc, ValueError) else 'Chrome could not finish loading the Stock Story page; check Chrome and retry'
+                result.update(status='needs_attention', error=message)
+                return _finish_collection(store, result)
+            _check_stop(should_stop)
+            reports = report_links(page, ticker)
+            result['missing'] = sorted(set(REPORT_LABELS.values()) - {r['provider'] for r in reports})
+            for report in reports:
+                cached = _cached_report(store, ticker, report) if incremental else None
+                if cached:
+                    result['reports'].append({
+                        'provider': report['provider'], 'source_url': report['source_url'],
+                        'status': 'unchanged', 'path': cached['path'],
+                        'hash': cached.get('hash', ''), 'report_date': cached.get('report_date', ''),
+                    })
+                    progress(f"{ticker} · {report['provider']}: cached (no update)")
+                    continue
+                progress(f"Downloading {ticker} · {report['provider']} PDF")
                 try:
-                    data = session.send('Page.captureSnapshot', {'format': 'mhtml'})['data'].encode()
-                finally:
-                    session.detach()
-                saved = upload_web_capture(store, f'{ticker} Stock Story.mhtml', data, ticker=ticker,
-                                           source_url=story_url(ticker), captured=now())
-                result['story'] = {k: saved[k] for k in ('archive', 'context', 'hash', 'duplicate')}
-            except Exception:
-                result['story'] = {'error': 'Chrome could not archive the Stock Story page; downloaded PDF results are preserved'}
+                    data = download_pdf(page, report['source_url'], **cancel)
+                    _check_stop(should_stop)
+                    saved = import_report(store, ticker, report, data)
+                    result['reports'].append({'provider': report['provider'], 'source_url': report['source_url'],
+                                              'status': 'unchanged' if saved['duplicate'] else 'imported',
+                                              **{k: saved[k] for k in ('path', 'hash', 'report_date')}})
+                    progress(f"{ticker} · {report['provider']}: {'already saved' if saved['duplicate'] else 'imported'}")
+                except CollectionStopped:
+                    raise
+                except Exception as exc:
+                    # Browser error strings can contain request headers or URL tokens.
+                    message = str(exc) if isinstance(exc, ValueError) else 'The report could not be downloaded or parsed; check Chrome and retry'
+                    result['reports'].append({'provider': report['provider'], 'source_url': report['source_url'],
+                                              'status': 'error', 'error': message})
+                    progress(f"{ticker} · {report['provider']}: {message}")
+            if capture_story:
+                progress(f'Checking {ticker} Stock Story (.mhtml)')
+                try:
+                    from .web_capture import upload_web_capture
+                    session = context.new_cdp_session(page)
+                    try:
+                        data = session.send('Page.captureSnapshot', {'format': 'mhtml'})['data'].encode()
+                    finally:
+                        session.detach()
+                    _check_stop(should_stop)
+                    saved = upload_web_capture(store, f'{ticker} Stock Story.mhtml', data, ticker=ticker,
+                                               source_url=story_url(ticker), captured=now(), dedupe_text=incremental)
+                    result['story'] = {k: saved[k] for k in ('archive', 'context', 'hash', 'duplicate')}
+                    progress(f"{ticker} · Stock Story: {'cached (no update)' if saved['duplicate'] else 'saved'}")
+                except CollectionStopped:
+                    raise
+                except Exception:
+                    result['story'] = {'error': 'Chrome could not archive the Stock Story page; downloaded PDF results are preserved'}
+        _check_stop(should_stop)
+    except CollectionStopped:
+        result.update(status='stopped')
+        return _finish_collection(store, result)
+    except ValueError as exc:
+        result.update(status='needs_attention', error=str(exc))
+        return _finish_collection(store, result)
     result['status'] = 'partial' if (result['missing'] or any(r['status'] == 'error' for r in result['reports'])
                                      or result.get('story', {}).get('error')) else 'completed'
     return _finish_collection(store, result)
