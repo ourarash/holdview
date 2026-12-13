@@ -91,7 +91,7 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
     finally {if(polling===version)polling=null;}
   }
   async function start(force = false) {
-    if (checking) { if(force){inspect();if(!requestIsManual)queuedManual=true;} return; }
+    if (checking) { if(force){inspect();if(!requestIsManual || !running())queuedManual=true;} return; }
     if (!force && (running() || checkedDay === localDay())) return;
     if (force && running()) { inspect(); poll(); return; }
     checking = true;

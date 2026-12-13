@@ -142,13 +142,16 @@ def test_daily_update_leaves_cached_dashboard_visible_and_progress_is_inspectabl
 
 
 def test_manual_refresh_opens_progress_and_keeps_partial_results_visible_for_retry(browser_page):
-    page=browser_page;manual=[]
+    page=browser_page;manual=[];pending=[]
     def start(route):
         force=route.request.post_data_json['force']
         if not force:return route.fulfill(json={'status':'disabled','stage':'Demo workspace uses saved data.'})
         manual.append(1)
         route.fulfill(json={'id':'manual-'+str(len(manual)),'status':'partial' if len(manual)==1 else 'complete','finished_at':'2026-11-30T17:05:00+00:00','timezone':'America/Los_Angeles','summary':{'sec_contact_needed':True},'tickers':{'NVDA':{'prices':'error' if len(manual)==1 else 'updated','price_error':'Provider unavailable' if len(manual)==1 else '', 'filings':'skipped: set SEC contact to fetch filings and sectors'}}})
     page.route('**/api/refresh/start',start)
+    # Hold the dashboard reload after the partial result. Retry must queue
+    # while that first manual request is still completing its UI refresh.
+    page.route('**/api/state',lambda route:pending.append(route),times=1)
     page.get_by_role('button',name='Refresh all stocks',exact=True).click()
     expect(page.locator('#dataRefreshStrip')).to_contain_text('SEC filings skipped (optional)')
     expect(page.locator('#modal')).to_be_visible()
@@ -157,7 +160,10 @@ def test_manual_refresh_opens_progress_and_keeps_partial_results_visible_for_ret
     expect(page.locator('#modalBody')).to_contain_text('Provider unavailable')
     expect(page.locator('#modalBody')).to_contain_text('Optional filing checks were skipped')
     expect(page.get_by_role('button',name='Enable filing checks (optional)',exact=True)).to_be_visible()
+    assert len(pending)==1
     page.get_by_role('button',name='Retry refresh',exact=True).click()
+    assert len(manual)==1
+    pending[0].continue_()
     expect(page.locator('#modalBody')).to_contain_text('Checked successfully')
     assert len(manual)==2
 
