@@ -172,6 +172,9 @@ def test_home_macro_strip_what_changed_and_ticker_market_tab(browser_page, app):
     # Dedicated News page reachable from top nav with search, topic filter, thumbnails/monograms & cross-ticker dedupe
     page.locator('nav.tab-nav button[data-view="news"]').click()
     expect(page.locator(".news-page-header")).to_contain_text("Market & portfolio news")
+    # News opens on Focus (direct, last 24h, holdings >=2%); macro stories live under Show all.
+    expect(page.locator(".news-result-count")).to_contain_text("Focus: direct stories")
+    page.locator("#newsShowAll").click()
     expect(page.locator(".news-page-list")).to_contain_text("FOMC minutes signal steady policy rate path")
     expect(page.locator(".news-page-list")).to_contain_text("NVDA unveils rack-scale AI platform update")
     expect(page.locator(".news-page-list img.news-thumb")).to_have_attribute("src", "https://cdn.example.com/nvda.jpg")
@@ -187,6 +190,7 @@ def test_home_macro_strip_what_changed_and_ticker_market_tab(browser_page, app):
 
     # Reset filters, then sort by weight and search NVDA
     page.locator("#newsResetFilters").click()
+    page.locator("#newsShowAll").click()
     page.locator("#newsSortSelect").select_option("weight")
     page.locator("#newsSearchInput").fill("rack-scale")
     expect(page.locator(".news-page-list")).to_contain_text("NVDA unveils rack-scale AI platform update")
@@ -464,7 +468,7 @@ def test_reader_modal_open_html_paywall_fallback_and_full_text_save(browser_page
     page.route("**/api/news/reader?**", mock_reader)
     page.locator('nav.tab-nav button[data-view="news"]').click()
 
-    page.locator('button[data-news-reader="finnhub:open01"]').click(force=True)
+    page.locator('.news-title-btn[data-news-reader="finnhub:open01"]').click(force=True)
     expect(page.locator("#modalBody")).to_contain_text("Clean sanitized article body prose for in-app reading.")
     page.locator("#newsReaderSaveFull").click()
     expect(page.locator("#newsReaderSaveFull")).to_have_text("Saved full text ✓")
@@ -472,7 +476,7 @@ def test_reader_modal_open_html_paywall_fallback_and_full_text_save(browser_page
     assert saved_res["items"][0]["evidence_kind"] == "full_text"
     page.locator('#modal button[data-action="close-modal"], #modal button.close-modal, #modal button[aria-label="Close"]').first.click()
 
-    page.locator('button[data-news-reader="finnhub:wall01"]').click(force=True)
+    page.locator('.news-title-btn[data-news-reader="finnhub:wall01"]').click(force=True)
     expect(page.locator("#modalBody")).to_contain_text("Subscriber-only or protected article")
     expect(page.locator('#modalBody a[href="https://www.wsj.com/nvda-wall01"]')).to_be_visible()
     page.locator('#modal button[data-action="close-modal"], #modal button.close-modal, #modal button[aria-label="Close"]').first.click()

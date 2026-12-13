@@ -3,23 +3,26 @@
 import { renderNewsCardRow, renderNewsPageSkeleton, wireNewsCardActions } from "./market-panels.js";
 
 const PAGE_SIZE = 25;
+const ALL_PRESET = {
+  query: "", scope: "all", source: "", topic: "all", directOnly: false, unreadOnly: false,
+  newOnly: false, hideSubscriber: false, days: "all", sort: "newest",
+};
+// Daily reading default: direct stories from the last 24h about holdings of 2% or more, no SEC filings.
+const FOCUS_PRESET = { ...ALL_PRESET, scope: "focus", directOnly: true, days: "1" };
+// "Hide paywalled" is a standing preference, not part of a view, so it never knocks you out of Focus.
+const matchesPreset = (ui, preset) => Object.keys(preset).every((k) => k === "hideSubscriber" || ui[k] === preset[k]);
+const HIDE_PAYWALLED_KEY = "holdview.news.hidePaywalled";
+const loadHidePaywalled = () => {
+  try { return localStorage.getItem(HIDE_PAYWALLED_KEY) === "1"; } catch { return false; }
+};
+const saveHidePaywalled = (on) => {
+  try { localStorage.setItem(HIDE_PAYWALLED_KEY, on ? "1" : "0"); } catch { /* private mode */ }
+};
 
 export async function mountNewsPage(container, { state, api, esc, button, toast, showError, modal }) {
   container.innerHTML = renderNewsPageSkeleton();
 
-  const ui = (state._newsUi ||= {
-    query: "",
-    scope: "all",
-    source: "",
-    topic: "all",
-    directOnly: false,
-    unreadOnly: false,
-    newOnly: false,
-    hideSubscriber: false,
-    days: "all",
-    sort: "newest",
-    filtersOpen: false,
-  });
+  const ui = (state._newsUi ||= { ...FOCUS_PRESET, hideSubscriber: loadHidePaywalled(), filtersOpen: false });
 
   let reqSeq = 0;
   let searchTimer = null;
@@ -87,6 +90,7 @@ export async function mountNewsPage(container, { state, api, esc, button, toast,
     if (scopeEl) {
       const totalLabel = Number(feedState.total || 0).toLocaleString();
       scopeEl.innerHTML =
+        `<option value="focus"${ui.scope === "focus" ? " selected" : ""}>Focus: holdings ≥2%, no filings</option>` +
         `<option value="all"${ui.scope === "all" ? " selected" : ""}>Scope: All (${totalLabel})</option>` +
         `<option value="holdings"${ui.scope === "holdings" ? " selected" : ""}>Portfolio holdings only</option>` +
         `<option value="sec"${ui.scope === "sec" ? " selected" : ""}>SEC filings only</option>` +
@@ -170,7 +174,6 @@ export async function mountNewsPage(container, { state, api, esc, button, toast,
     const rows = feedState.items || [];
     const total = Number(feedState.total || 0);
     const matching = Number(feedState.total_matching ?? rows.length);
-    const hasFilter = Boolean(ui.query.trim()) || activeControlCount() > 0;
 
     const countSummary =
       feedState.has_more
@@ -188,37 +191,32 @@ export async function mountNewsPage(container, { state, api, esc, button, toast,
 
     mount.innerHTML =
       `<div class="news-count-bar"><span class="news-result-count">${countSummary}` +
-      `${hasFilter ? ` · <button type="button" class="link-btn" id="newsResetFilters">Reset filters</button>` : ""}</span></div>` +
+      `${matchesPreset(ui, FOCUS_PRESET)
+        ? ` · Focus: direct stories, last 24h, holdings ≥2% · <button type="button" class="link-btn" id="newsShowAll">Show all news</button>`
+        : ` · <button type="button" class="link-btn" id="newsResetFilters">Back to Focus</button>`}</span></div>` +
       `${staleHtml}` +
       `<section class="card">` +
       `${rows.length
         ? `<ul class="news-feed-list news-page-list" id="newsFeedList">${rows
             .map((item) => renderNewsCardRow(item, { esc, isMacro: item.ticker === "MACRO", includeDirect: true }))
             .join("")}</ul>${footerHtml}`
-        : `<p class="help">No cached headlines match the current filters.</p>`}` +
+        : `<p class="help">${matchesPreset(ui, FOCUS_PRESET)
+            ? "Nothing new about your larger holdings in the last 24 hours."
+            : "No cached headlines match the current filters."}</p>`}` +
       `</section>`;
 
-    mount.querySelector("#newsResetFilters")?.addEventListener("click", () => {
-      Object.assign(ui, {
-        query: "",
-        scope: "all",
-        source: "",
-        topic: "all",
-        directOnly: false,
-        unreadOnly: false,
-        newOnly: false,
-        hideSubscriber: false,
-        days: "all",
-        sort: "newest",
-      });
+    const applyPreset = (preset) => {
+      Object.assign(ui, { ...preset, hideSubscriber: ui.hideSubscriber });
       const searchEl = container.querySelector("#newsSearchInput");
       if (searchEl) searchEl.value = "";
       const daysEl = container.querySelector("#newsDaysSelect");
-      if (daysEl) daysEl.value = "all";
+      if (daysEl) daysEl.value = preset.days;
       const sortEl = container.querySelector("#newsSortSelect");
-      if (sortEl) sortEl.value = "newest";
+      if (sortEl) sortEl.value = preset.sort;
       loadPage(false).catch(showError);
-    });
+    };
+    mount.querySelector("#newsResetFilters")?.addEventListener("click", () => applyPreset(FOCUS_PRESET));
+    mount.querySelector("#newsShowAll")?.addEventListener("click", () => applyPreset(ALL_PRESET));
 
     mount.querySelector("#newsReloadFresh")?.addEventListener("click", () => {
       loadPage(false).catch(showError);
@@ -324,7 +322,7 @@ export async function mountNewsPage(container, { state, api, esc, button, toast,
     `<button type="button" class="filter-pill${ui.directOnly ? " active" : ""}" id="newsDirectToggle" aria-pressed="${ui.directOnly ? "true" : "false"}" title="Only direct stories where the holding is the main subject">Direct</button>` +
     `<button type="button" class="filter-pill${ui.unreadOnly ? " active" : ""}" id="newsUnreadToggle" aria-pressed="${ui.unreadOnly ? "true" : "false"}" title="Only unread articles">Unread</button>` +
     `<button type="button" class="filter-pill${ui.newOnly ? " active" : ""}" id="newsNewToggle" aria-pressed="${ui.newOnly ? "true" : "false"}" title="Stories added since your previous News visit">New</button>` +
-    `<button type="button" class="filter-pill${ui.hideSubscriber ? " active" : ""}" id="newsHideSubscriberToggle" aria-pressed="${ui.hideSubscriber ? "true" : "false"}" title="Hide known subscriber-only sources">Hide paywalled</button>` +
+    `<button type="button" class="filter-pill${ui.hideSubscriber ? " active" : ""}" id="newsHideSubscriberToggle" aria-pressed="${ui.hideSubscriber ? "true" : "false"}" title="Hide stories from subscriber-only sites, and stories Holdview found behind a paywall">Hide paywalled</button>` +
     `</div></div></div>` +
     `</section>` +
     `<div id="newsResultsMount"></div>`;
@@ -417,6 +415,7 @@ export async function mountNewsPage(container, { state, api, esc, button, toast,
   });
   container.querySelector("#newsHideSubscriberToggle")?.addEventListener("click", () => {
     ui.hideSubscriber = !ui.hideSubscriber;
+    saveHidePaywalled(ui.hideSubscriber);
     loadPage(false).catch(showError);
   });
   container.querySelector("#newsTopicPills")?.addEventListener("click", (e) => {

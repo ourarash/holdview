@@ -6,10 +6,11 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import socket
 import ssl
 import threading
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from .news import (
     _merge_news_items,
@@ -194,6 +195,7 @@ def safe_fetch(
     read_body: bool = True,
     resolver=None,
     connection_factory=None,
+    body: bytes | None = None,
 ) -> dict:
     """Fetch an external http(s) URL with DNS-rebinding defense, hop-by-hop redirect validation, and size caps."""
     cur_url = str(url or "").strip()
@@ -225,7 +227,10 @@ def safe_fetch(
             else:
                 conn = _PinnedHTTPConnection(host, port=port, timeout=timeout, pinned_ip=chosen_ip)
 
-            conn.request(cur_method, path, headers=req_headers)
+            if cur_method == "POST" and body is not None:
+                conn.request(cur_method, path, body=body, headers=req_headers)
+            else:
+                conn.request(cur_method, path, headers=req_headers)
             resp = conn.getresponse()
             status = int(resp.status)
             resp_headers = {k.lower(): v for k, v in resp.getheaders()}
@@ -237,7 +242,7 @@ def safe_fetch(
                 if hop >= max_redirects:
                     raise SafeFetchError(f"Exceeded maximum redirects ({max_redirects})")
                 cur_url = urljoin(cur_url, location)
-                if status == 303:
+                if status == 303 or (status in {301, 302} and cur_method == "POST"):
                     cur_method = "GET"
                 continue
 
@@ -315,6 +320,56 @@ def _cache_entry_valid(entry: dict | None, *, current_dt: datetime) -> bool:
     return retry_at is not None and current_dt < retry_at
 
 
+_GN_BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
+_GN_DECODE_ENDPOINT = "https://news.google.com/_/DotsSplashUi/data/batchexecute"
+
+
+def decode_google_news_url(url: str, *, fetch=None) -> str:
+    """Ask Google News for the publisher link behind a news.google.com article link.
+
+    Google forwards readers with in-page script, so a plain redirect probe never sees the publisher.
+    Only the Google article id is sent. Returns "" when Google does not give a usable link.
+    """
+    fetch = fetch or safe_fetch
+    parts = urlsplit(str(url or "").strip())
+    if (parts.hostname or "").lower() != _GOOGLE_NEWS_HOST or "/articles/" not in (parts.path or ""):
+        return ""
+    article_id = parts.path.rstrip("/").split("/")[-1]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{10,}", article_id):
+        return ""
+    headers = {"User-Agent": _GN_BROWSER_UA}
+    page = fetch(f"https://news.google.com/articles/{article_id}", headers=headers, max_bytes=2_000_000)
+    text = bytes(page.get("body") or b"").decode("utf-8", "replace")
+    sig = re.search(r'data-n-a-sg="([^"]+)"', text)
+    stamp = re.search(r'data-n-a-ts="(\d+)"', text)
+    if not sig or not stamp:
+        return ""
+    inner = json.dumps(
+        ["garturlreq", [["X", "X", ["X", "X"], None, None, 1, 1, "US:en", None, 1, None, None, None, None, None, 0, 1],
+                        "X", "X", 1, [1, 1, 1], 1, 1, None, 0, 0, None, 0],
+         article_id, int(stamp.group(1)), sig.group(1)],
+        separators=(",", ":"),
+    )
+    form = urlencode({"f.req": json.dumps([[["Fbv4je", inner, None, "generic"]]])}).encode()
+    res = fetch(
+        _GN_DECODE_ENDPOINT,
+        method="POST",
+        body=form,
+        headers={**headers, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"},
+        max_bytes=200_000,
+    )
+    raw = bytes(res.get("body") or b"").decode("utf-8", "replace")
+    try:
+        payload = json.loads(raw.split("\n\n", 1)[1])
+        decoded = json.loads(payload[0][2])[1]
+    except (IndexError, ValueError, TypeError):
+        return ""
+    decoded = sanitize_url(decoded) if isinstance(decoded, str) else ""
+    if not decoded or extract_domain(decoded) in {"", _GOOGLE_NEWS_HOST}:
+        return ""
+    return decoded
+
+
 def _probe_redirect(url: str, *, fetcher=None, resolver=None, connection_factory=None) -> dict:
     if fetcher is not None:
         return fetcher(url)
@@ -347,6 +402,7 @@ def resolve_url(
     resolver=None,
     connection_factory=None,
     now_dt: datetime | None = None,
+    google_decoder=None,
 ) -> dict:
     """Resolve a redirect URL with SSRF safety, long positive/short negative TTL caching, and coalescing."""
     cleaned_raw = str(raw_url or "").strip()
@@ -381,6 +437,14 @@ def resolve_url(
             final_url = sanitize_url(res.get("final_url") or cleaned_raw) or cleaned_raw
             domain = extract_domain(final_url)
             status = int(res.get("status") or 200)
+            if domain == _GOOGLE_NEWS_HOST and extract_domain(cleaned_raw) == _GOOGLE_NEWS_HOST:
+                decoder = google_decoder or (decode_google_news_url if fetcher is None and connection_factory is None else None)
+                try:
+                    decoded = decoder(cleaned_raw) if decoder else ""
+                except Exception:
+                    decoded = ""
+                if decoded:
+                    final_url, domain = decoded, extract_domain(decoded)
             if domain == _GOOGLE_NEWS_HOST and extract_domain(cleaned_raw) == _GOOGLE_NEWS_HOST:
                 entry = {
                     "raw_url": cleaned_raw,

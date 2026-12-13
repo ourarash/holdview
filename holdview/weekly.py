@@ -142,6 +142,12 @@ def refresh_all(store, *, progress=None):
     macro_result = refresh_macro_news(store, max_age_seconds=3600)
     from .news_net import resolve_recent_feed_urls
     url_resolve_result = resolve_recent_feed_urls(store, max_items=25)
+    from .news_reader import prefetch_leads
+    notify('news', 'Preparing clean reads of today\'s top stories…')
+    try:
+        reader_result = prefetch_leads(store)
+    except (ValueError, OSError) as exc:
+        reader_result = {'attempted': 0, 'readable': 0, 'error': str(exc)}
     from .fundamentals import refresh_fundamentals, refresh_macro_fundamentals, sync_earnings_calendar
     notify('fundamentals', f'Updating SEC XBRL & fundamentals ({len(top_stocks)} stocks)…', 0, max(1, len(top_stocks)))
     fund_result = refresh_fundamentals(
@@ -162,7 +168,7 @@ def refresh_all(store, *, progress=None):
     if claim_tickers:
         score_all(store,persist=True)
     notify('following', 'Checking enabled disclosure sources…')
-    return {'tickers': statuses, 'signals': signals, 'news': news_result, 'macro_news': macro_result,
+    return {'tickers': statuses, 'signals': signals, 'news': news_result, 'macro_news': macro_result, 'reader': reader_result,
             'fundamentals': fund_result, 'calendar': cal_result, 'macro_fundamentals': macro_fund_result,
             'following': refresh_following(store, p=p), **prices}
 

@@ -730,6 +730,8 @@ def make_server(app, port=0, *, remote_only=False):
                             limit=int(q.get("limit", ["10"])[0] or 10),
                             since=since_vals[0] if since_vals is not None else None,
                         )
+                        from .news_reader import attach_leads
+                        feed_res["items"] = attach_leads(app.store, feed_res.get("items"))
                         return self.send(out({"ticker": ticker, **{k: v for k, v in rec.items() if k != "items"}, **feed_res}))
                     return self.send({"ticker": ticker, **rec})
                 if path.path == "/api/news/all":
@@ -739,9 +741,10 @@ def make_server(app, port=0, *, remote_only=False):
                     p_raw = portfolio(app.store, raw=True)
                     if paginated:
                         since_vals = parse_qs(path.query, keep_blank_values=True).get("since")
+                        from .news_reader import attach_leads
                         return self.send(
                             out(
-                                query_news_feed(
+                                (lambda res: {**res, "items": attach_leads(app.store, res.get("items"))})(query_news_feed(
                                     app.store,
                                     position_state=p_raw,
                                     q=q.get("q", [""])[0],
@@ -757,7 +760,7 @@ def make_server(app, port=0, *, remote_only=False):
                                     cursor=q.get("cursor", [""])[0],
                                     limit=int(q.get("limit", ["25"])[0] or 25),
                                     since=since_vals[0] if since_vals is not None else None,
-                                )
+                                ))
                             )
                         )
                     return self.send(out({**all_news_view(app.store, p_raw), "generation_id": current_generation_id(app.store)}))
@@ -771,7 +774,16 @@ def make_server(app, port=0, *, remote_only=False):
                     if not aid:
                         raise ValueError("This needs an article id")
                     force = q.get("force", ["0"])[0] in {"1", "true"}
-                    return self.send(out(read_article_content(app.store, aid, force=force)))
+                    result = read_article_content(app.store, aid, force=force)
+                    if not result.get("ok") and not result.get("lead"):
+                        # No clean copy: still give the feed's own summary instead of a dead end.
+                        from .news_reader import _find_cached_article
+                        from .news import useful_summary
+                        item = _find_cached_article(app.store, aid) or {}
+                        summary = useful_summary(item.get("summary"), item.get("title"), item.get("source"))
+                        if summary:
+                            result = {**result, "lead": summary, "lead_source": "feed"}
+                    return self.send(out(result))
                 if path.path == "/api/filing/reader":
                     import os
                     from .filing_facts import find_filing, read_filing

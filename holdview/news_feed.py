@@ -26,6 +26,17 @@ from .portfolio import portfolio
 from .store import now
 
 SEEN_PATH = "research/news/_seen.json"
+NEWS_SCOPES = {"all", "macro", "holdings", "sec", "focus"}
+# "Focus" is the daily-reading default: stories about holdings big enough to act on, no SEC filings.
+FOCUS_MIN_WEIGHT_PCT = 2.0
+
+
+def _in_focus(item) -> bool:
+    if item.get("is_sec") or item.get("topic") == "filing" or item.get("provider") == "sec":
+        return False
+    entries = item.get("tickers") or [{"ticker": item.get("ticker"), "scope": item.get("scope"), "weight_total": item.get("weight_total")}]
+    return any(t.get("scope", item.get("scope")) == "holding" and float(t.get("weight_total") or 0) >= FOCUS_MIN_WEIGHT_PCT
+               for t in entries)
 SAVED_PATH = "research/news/saved.json"
 META_PATH = "research/news/_meta.json"
 
@@ -59,7 +70,32 @@ KNOWN_SUBSCRIBER_DOMAINS = {
     "economist.com",
     "theinformation.com",
     "investors.com",
+    "nytimes.com",
+    "washingtonpost.com",
+    "businessinsider.com",
+    "fortune.com",
+    "theatlantic.com",
+    "newyorker.com",
+    "latimes.com",
+    "thetimes.co.uk",
+    "telegraph.co.uk",
+    "nikkei.com",
+    "asia.nikkei.com",
 }
+
+GATED_INDEX_PATH = "research/news/articles/_gated.json"
+
+
+def load_gated_index(store) -> dict:
+    """Stories and sites that Holdview's clean read found behind a paywall or login wall."""
+    path = store.path(GATED_INDEX_PATH)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        raw = {}
+    ids = raw.get("ids") if isinstance(raw.get("ids"), dict) else {}
+    domains = raw.get("domains") if isinstance(raw.get("domains"), dict) else {}
+    return {"ids": ids, "domains": domains}
 
 KNOWN_SUBSCRIBER_SOURCES = {
     "wsj",
@@ -480,8 +516,15 @@ def _extract_host(url: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
-def classify_access(card: dict, url_cache_entries: dict | None = None) -> tuple[str, str]:
+PAYWALLED_SITE_MIN_HITS = 2
+
+
+def classify_access(card: dict, url_cache_entries: dict | None = None, gated: dict | None = None) -> tuple[str, str]:
     """Classify article access as ('known_subscriber' | 'unknown', resolved_or_source_domain)."""
+    if gated:
+        ids = {str(card.get("article_id") or ""), *(str(a) for a in (card.get("aliases") or []))}
+        if ids & set(gated.get("ids") or {}):
+            return "known_subscriber", str(card.get("domain") or "")
     domain = str(card.get("domain") or "").strip().lower()
     raw_url = str(card.get("url") or "").strip()
     final_url = str(card.get("final_url") or "").strip()
@@ -497,6 +540,9 @@ def classify_access(card: dict, url_cache_entries: dict | None = None) -> tuple[
             domain = host
 
     if domain and any(domain == d or domain.endswith(f".{d}") for d in KNOWN_SUBSCRIBER_DOMAINS):
+        return "known_subscriber", domain
+    # Sites where clean reads keep hitting a paywall are treated as paywalled for every story.
+    if domain and gated and int((gated.get("domains") or {}).get(domain) or 0) >= PAYWALLED_SITE_MIN_HITS:
         return "known_subscriber", domain
 
     src_l = " ".join(str(card.get("source") or "").lower().split())
@@ -633,6 +679,7 @@ def _annotate_freshness(
     url_cache_entries: dict | None = None,
     *,
     last_visit_override: str | None = None,
+    gated: dict | None = None,
 ) -> list[dict]:
     seen_ids = set((seen_state.get("seen_ids") or {}).keys())
     last_visit = str(seen_state.get("last_visit_at") or "") if last_visit_override is None else str(last_visit_override)
@@ -644,7 +691,7 @@ def _annotate_freshness(
         is_read = bool(all_ids & seen_ids)
         first_seen = str(c.get("first_seen_at") or c.get("fetched_at") or "")
         is_new = bool(last_visit and first_seen and first_seen > last_visit)
-        access, domain = classify_access(c, url_cache_entries)
+        access, domain = classify_access(c, url_cache_entries, gated)
         c["access"] = access
         if domain and not c.get("domain"):
             c["domain"] = domain
@@ -707,6 +754,7 @@ def _merged_feed_cards(
         seen_state,
         saved_ids,
         url_cache_entries,
+        gated=load_gated_index(store),
         last_visit_override=last_visit_override,
     )
     annotated.sort(key=lambda r: (r["published_at"] or r["published"], r["weight_total"]), reverse=True)
@@ -770,7 +818,9 @@ def _item_matches_filters(
             return False
         elif scope == "sec" and not (item.get("is_sec") or item.get("topic") == "filing" or item.get("provider") == "sec"):
             return False
-        elif scope not in {"all", "macro", "holdings", "sec"}:
+        elif scope == "focus" and not _in_focus(item):
+            return False
+        elif scope not in NEWS_SCOPES:
             t_list = item.get("tickers") or [{"ticker": item.get("ticker")}]
             if item.get("ticker") != scope and not any(t.get("ticker") == scope for t in t_list):
                 return False
@@ -785,7 +835,7 @@ def _item_matches_filters(
             return False
 
     if direct_only:
-        if scope not in {"all", "macro", "holdings", "sec"} and "scope" not in skip_dims:
+        if scope not in NEWS_SCOPES and "scope" not in skip_dims:
             t_list = item.get("tickers") or [{"ticker": item.get("ticker"), "relevance": item.get("relevance")}]
             t_entry = next((t for t in t_list if str(t.get("ticker") or "").upper() == scope), None)
             rel_for_scope = t_entry.get("relevance") if t_entry is not None else None
@@ -1176,7 +1226,7 @@ def query_news_feed(
     cur_dt = (now_dt or datetime.now(timezone.utc)).astimezone(timezone.utc)
     clean_q = str(q or "").strip().lower()
     clean_scope = str(ticker_scope or scope or "all").strip()
-    if clean_scope not in {"all", "macro", "holdings", "sec"}:
+    if clean_scope not in NEWS_SCOPES:
         clean_scope = clean_scope.upper()
     clean_sources = {s.strip().lower() for s in str(source or "").split(",") if s.strip()}
     clean_topic = str(topic or "all").strip().lower() or "all"

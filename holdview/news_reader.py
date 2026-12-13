@@ -39,6 +39,109 @@ _PAYWALL_ATTR_RE = re.compile(
 )
 
 
+# Paragraphs that are ads, sponsor notices, share widgets, bylines or credits rather than reporting.
+_BOILERPLATE_RE = re.compile(
+    r"(?:subscribe|sign up|newsletter|\d+% off|cyber monday|black friday|promo code|special offer|"
+    r"sponsor|affiliate|may contain links|preferred source|download (?:the|our) app|follow us|"
+    r"all rights reserved|click here|advertisement|read more\b|related:|recommended stories|"
+    r"discover the stocks|stocks we'?re buying|beating the s&p 500 by|motley fool has positions|"
+    r"has no position in any|see the \d+ stocks|our ai stock|exclusive for .* readers|"
+    r"image source|getty images|shutterstock|reuters/|photo:|^©|^\(c\) |"
+    r"join (?:thousands|millions) of|^disclaimer\b|\b\d+\s?(?:mo|min|h|d|w|y)\s+ago\b|"
+    r"start your free trial|try it free|create a free account|log in to|already a subscriber)",
+    re.IGNORECASE,
+)
+_BYLINE_RE = re.compile(
+    r"^(?:by\s|published\b|updated\b|\w{3}, \w+ \d{1,2}, \d{4})|\bmin(?:ute)? read\b|reviewed by|last updated|"
+    r"fact[- ]checked by|\bvia (?:canva|getty|unsplash|pixabay)\b|\bpixabay\b|\bunsplash\b|©|\bphoto by\b|\bimage by\b",
+    re.IGNORECASE,
+)
+LEAD_MAX_CHARS = 420
+
+
+def _is_boilerplate(text: str, title: str = "") -> bool:
+    t = " ".join(str(text or "").split())
+    if not t:
+        return True
+    if title and t.lower().rstrip(".") == " ".join(str(title).split()).lower().rstrip("."):
+        return True
+    if _BOILERPLATE_RE.search(t):
+        return True
+    if len(t) < 200 and _BYLINE_RE.search(t):
+        return True
+    # A header block that repeats the headline alongside a byline or photo credit.
+    head = " ".join(str(title or "").split()).lower()
+    if head and head in t.lower() and _BYLINE_RE.search(t) and len(t) < len(head) + 300:
+        return True
+    # Lone words and icon rows ("Investing", "𝕏 f") are navigation, not prose.
+    return len(t) < 25 and not t.endswith((".", "?", "!", ":"))
+
+
+_BLOCK_RE = re.compile(r"<(p|li|blockquote|h[1-6])\b[^>]*>(.*?)</\1>", re.IGNORECASE | re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+_STRUCTURE_TAG_RE = re.compile(r"</?(?:ul|ol|div|section|article|figure|table|thead|tbody|tr|td|th)\b[^>]*>", re.IGNORECASE)
+_ANCHOR_OPEN_RE = re.compile(r"<a\b", re.IGNORECASE)
+_ANCHOR_CLOSE_RE = re.compile(r"</a\s*>", re.IGNORECASE)
+
+
+def _clean_reader_html(html_in: str, title: str = "") -> str:
+    """Keep reporting paragraphs; drop bylines, ads, loose link rows and 'related story' cards."""
+    out, pos, open_links = [], 0, 0
+    for match in _BLOCK_RE.finditer(html_in):
+        gap = html_in[pos:match.start()]
+        pos = match.end()
+        gap_text = _clean_text(_TAG_RE.sub(" ", gap), 4000)
+        if len(gap_text) >= 200 and not _is_boilerplate(gap_text, title):
+            out.append(f"<p>{_TAG_RE.sub('', gap).strip()}</p>")  # Real prose that the page forgot to wrap.
+        out.extend(_STRUCTURE_TAG_RE.findall(gap))
+        open_links += len(_ANCHOR_OPEN_RE.findall(gap)) - len(_ANCHOR_CLOSE_RE.findall(gap))
+        open_links = max(open_links, 0)
+        if open_links:
+            continue  # A paragraph inside a link is a teaser for another story.
+        inner = _clean_text(_TAG_RE.sub(" ", match.group(2)), 2000)
+        if not _is_boilerplate(inner, title):
+            out.append(match.group(0))
+    out.extend(_STRUCTURE_TAG_RE.findall(html_in[pos:]))
+    # Pages often end with a list of other headlines; trim short lines that aren't sentences off the end.
+    end = len(out)
+    while end:
+        piece = out[end - 1]
+        text = _clean_text(_TAG_RE.sub(" ", piece), 400)
+        if _STRUCTURE_TAG_RE.fullmatch(piece) or (text and len(text) < 160 and not re.search(r"[.!?:][\"'”’)]?$", text)):
+            end -= 1
+            continue
+        break
+    kept = out[:end] + [t for t in out[end:] if _STRUCTURE_TAG_RE.fullmatch(t)]
+    return "".join(kept)
+
+
+def tidy_article(entry: dict) -> dict:
+    """Drop ad/sponsor/byline paragraphs from an extracted article and add a short lead."""
+    if not entry.get("ok"):
+        return entry
+    title = entry.get("title") or entry.get("page_title") or ""
+    paragraphs = [p for p in str(entry.get("text") or "").split("\n\n") if not _is_boilerplate(p, title)]
+
+    html_out = _clean_reader_html(str(entry.get("html") or ""), title)
+    return {**entry, "text": "\n\n".join(paragraphs), "html": html_out, "lead": article_lead(paragraphs)}
+
+
+def article_lead(paragraphs) -> str:
+    """The opening two or three sentences of reporting, for an at-a-glance summary."""
+    prose = [" ".join(p.split()) for p in paragraphs if len(p) >= 80 and re.search(r"[.!?][\"')\]]?$", p.strip())]
+    out = ""
+    for para in prose[:3]:
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z\"'(])", para):
+            if out and len(out) + len(sentence) + 1 > LEAD_MAX_CHARS:
+                return out
+            out = (out + " " + sentence).strip()
+            if out.count(". ") >= 2 and len(out) >= 200:
+                return out
+    return out[:LEAD_MAX_CHARS]
+
+
 def _article_cache_path(article_id: str) -> str:
     slug = re.sub(r"[^A-Za-z0-9._-]", "_", str(article_id or "").strip())[:96] or "unknown"
     return f"research/news/articles/{slug}.json"
@@ -314,8 +417,17 @@ def read_article_content(
             cached = read_cached_article(store, canon_id)
             if isinstance(cached, dict):
                 exp = _parse_iso_dt(cached.get("expires_at") or cached.get("next_retry_at"))
-                if exp is not None and cur_dt < exp:
-                    return {**cached, "cached": True}
+                # Google-link failures from before decoding existed should not block a fresh try.
+                stale_wrapper = not cached.get("ok") and cached.get("domain") == "news.google.com"
+                if exp is not None and cur_dt < exp and not stale_wrapper:
+                    return {**tidy_article(cached), "cached": True}
+
+    if fetcher is None and extract_domain(target_url) == "news.google.com":
+        from .news_net import resolve_url
+        resolved = resolve_url(store, str(item.get("url") or target_url), force=True)
+        decoded = sanitize_url(resolved.get("final_url") or "")
+        if decoded and extract_domain(decoded) != "news.google.com":
+            target_url = decoded
 
     try:
         if fetcher is not None:
@@ -383,6 +495,7 @@ def read_article_content(
         }
         with _news_write_lock(store):
             store.write(cache_rel, json.dumps(entry, indent=2, ensure_ascii=False))
+        _record_gated(store, entry)
         return {**entry, "cached": False}
 
     extracted = extract_readable_article(res.get("body") or b"", content_type=headers.get("content-type", ""))
@@ -406,6 +519,7 @@ def read_article_content(
         }
         with _news_write_lock(store):
             store.write(cache_rel, json.dumps(entry, indent=2, ensure_ascii=False))
+        _record_gated(store, entry)
         return {**entry, "cached": False}
 
     entry = {
@@ -427,6 +541,82 @@ def read_article_content(
         "fetched_at": now_iso,
         "expires_at": (cur_dt + timedelta(seconds=READER_POSITIVE_TTL_SECONDS)).isoformat(),
     }
+    entry = tidy_article(entry)
     with _news_write_lock(store):
         store.write(cache_rel, json.dumps(entry, indent=2, ensure_ascii=False))
     return {**entry, "cached": False}
+
+
+def _is_unreadable_wrapper(item: dict) -> bool:
+    """Links with no fetchable address. Google News links are decoded to the publisher on demand."""
+    return not str(item.get("final_url") or item.get("url") or "").startswith(("http://", "https://"))
+
+
+def attach_leads(store, items: list[dict]) -> list[dict]:
+    """Add the cached "In brief" lead and readability to feed cards (one small cache read per card)."""
+    out = []
+    for item in items or []:
+        card = dict(item)
+        ids = [str(card.get("article_id") or ""), *(str(a) for a in (card.get("aliases") or []))]
+        for ident in [i for i in ids if i]:
+            path = store.path(_article_cache_path(ident))
+            if not path.is_file():
+                continue
+            try:
+                cached = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(cached, dict) and cached.get("ok"):
+                lead = cached.get("lead") or tidy_article(cached).get("lead")
+                if lead:
+                    card["lead"] = lead
+                break
+        card["readable"] = not _is_unreadable_wrapper(card)
+        out.append(card)
+    return out
+
+
+PREFETCH_MAX_ITEMS = 20
+
+
+def prefetch_leads(store, *, max_items: int = PREFETCH_MAX_ITEMS, workers: int = 4) -> dict:
+    """Read today's Focus stories ahead of time so cards show an "In brief" without a click."""
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+    from .news_feed import query_news_feed
+    if store.path("DEMO.md").exists() or os.environ.get("HOLDVIEW_E2E") == "1":
+        return {"attempted": 0, "readable": 0, "skipped": "demo_or_e2e"}
+    feed = query_news_feed(store, scope="focus", direct_only=True, days="1", limit=max_items)
+    todo = [i for i in feed.get("items") or []
+            if i.get("article_id") and not _is_unreadable_wrapper(i) and read_cached_article(store, i["article_id"]) is None]
+
+    def read(item):
+        try:
+            return bool(read_article_content(store, item["article_id"]).get("ok"))
+        except (ValueError, OSError):
+            return False
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(read, todo))
+    return {"attempted": len(todo), "readable": sum(results)}
+
+
+GATED_REASONS = {"paywall_marker", "http_401", "http_402"}
+
+
+def _record_gated(store, entry: dict) -> None:
+    """Remember a story (and count its site) when the clean read finds a paywall or login wall."""
+    if entry.get("reason") not in GATED_REASONS:
+        return
+    from .news_feed import GATED_INDEX_PATH, bump_news_generation, load_gated_index
+    with _news_write_lock(store):
+        idx = load_gated_index(store)
+        aid = str(entry.get("article_id") or "")
+        if not aid or aid in idx["ids"]:
+            return
+        domain = str(entry.get("domain") or "")
+        idx["ids"][aid] = domain
+        if domain and domain != "news.google.com":
+            idx["domains"][domain] = int(idx["domains"].get(domain) or 0) + 1
+        store.write(GATED_INDEX_PATH, json.dumps(idx, indent=2))
+    bump_news_generation(store)

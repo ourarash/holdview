@@ -88,9 +88,9 @@ export function sourceMonogram(source) {
 
 export function renderNewsBadges(item, esc, { includeDirect = false } = {}) {
   const parts = [];
-  if (item?.is_new) parts.push(`<span class="badge badge-info news-new-badge">New</span>`);
+  if (item?.is_new) parts.push(`<span class="badge badge-info news-new-badge" title="Arrived since your last visit to News">New</span>`);
   if (item?.topic === "filing" || item?.is_sec) parts.push(`<span class="badge badge-neutral">SEC Filing</span>`);
-  if (includeDirect && item?.relevance === "direct") parts.push(`<span class="badge badge-ok">Direct</span>`);
+  if (includeDirect && item?.relevance === "direct") parts.push(`<span class="badge badge-ok" title="The story is mainly about this company, not a roundup that only mentions it">Direct</span>`);
   if (item?.access === "known_subscriber") parts.push(`<span class="badge badge-neutral news-subscriber-badge" title="Known subscriber site">Subscriber</span>`);
   return parts.join("");
 }
@@ -172,8 +172,11 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
       }
       return;
     }
-    const readerBtn = e.target.closest("button[data-news-reader]");
+    const readerBtn = e.target.closest("[data-news-reader]");
+    // Cmd/Ctrl/middle-click on a headline still opens the original in a new tab.
+    if (readerBtn && readerBtn.tagName === "A" && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return;
     if (readerBtn && api && modal) {
+      e.preventDefault();
       const aid = readerBtn.dataset.newsReader || "";
       const title = readerBtn.dataset.title || "Article reader";
       const sym = readerBtn.dataset.symbol || "";
@@ -194,8 +197,11 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
         if (!res.ok || res.gated) {
           bodyEl.innerHTML =
             `<div class="news-reader-gated">` +
-            `<p class="news-reader-meta">${safeEsc(res.source || "")}${res.domain ? ` · ${safeEsc(res.domain)}` : ""}</p>` +
-            `<p>${safeEsc(res.message || "Subscriber-only or protected article — open in your browser ↗")}</p>` +
+            `<p class="news-reader-meta">${safeEsc(res.source || "")}${res.domain && res.domain !== "news.google.com" ? ` · ${safeEsc(res.domain)}` : ""}</p>` +
+            `${res.lead ? `<aside class="news-reader-brief"><strong>In brief · from the news feed</strong><p>${safeEsc(res.lead)}</p></aside>` : ""}` +
+            `<p class="help">${safeEsc(res.domain === "news.google.com"
+              ? "The full article isn't available here: Google News only reveals the publisher's link inside a browser."
+              : res.message || "Subscriber-only or protected article — open in your browser ↗")}</p>` +
             `<div class="button-row news-reader-actions">` +
             `${extUrl ? `<a class="primary-pill" href="${safeEsc(extUrl)}" target="_blank" rel="noopener">Open in browser ↗</a>` : ""}` +
             `<button type="button" class="pill-btn" data-action="ask-news-item" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(title)}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
@@ -214,6 +220,7 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
           `${extUrl ? `<a class="pill-btn" href="${safeEsc(extUrl)}" target="_blank" rel="noopener">Open original ↗</a>` : ""}` +
           `<button type="button" class="pill-btn" data-action="ask-news-item" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
           `</div>` +
+          `${res.lead ? `<aside class="news-reader-brief"><strong>In brief</strong><p>${safeEsc(res.lead)}</p></aside>` : ""}` +
           `<article class="news-reader-article">${res.html || ""}</article>`;
 
         const saveFullBtn = bodyEl.querySelector("#newsReaderSaveFull");
@@ -309,6 +316,8 @@ export function renderNewsThumb(item, esc) {
   return `<span class="news-thumb-wrap"><span class="news-thumb news-monogram" aria-hidden="true">${esc(monogram)}</span></span>`;
 }
 
+const TOPIC_LABELS = { macro: "Macro", rates: "Rates", policy: "Policy", geopolitics: "Geopolitics", earnings: "Earnings" };
+
 export function renderNewsCardRow(item, { esc, contextTicker = "", isMacro = false, includeDirect = true } = {}) {
   const href = safeExternalUrl(item.url);
   const ts = formatNewsTimestamp(item.published_at, item.published);
@@ -318,42 +327,59 @@ export function renderNewsCardRow(item, { esc, contextTicker = "", isMacro = fal
     Array.isArray(item.tickers) && item.tickers.length
       ? item.tickers
       : [{ ticker: item.ticker || contextTicker, weight_total: item.weight_total }];
-  const tickerBadges = isMacro
-    ? `<span class="badge badge-neutral">MACRO</span>`
-    : contextTicker
-      ? ""
-      : tickerList
-          .filter((t) => t.ticker && t.ticker !== "MACRO")
-          .map(
-            (t) =>
-              `<button type="button" class="ticker-link" data-ticker="${esc(t.ticker)}" data-tab="market">${esc(t.ticker)}</button>` +
-              `${t.weight_total ? `<span class="badge badge-neutral">${Number(t.weight_total).toFixed(1)}%</span>` : ""}`,
-          )
-          .join("");
+  const tickerChips = isMacro || contextTicker
+    ? ""
+    : tickerList
+        .filter((t) => t.ticker && t.ticker !== "MACRO")
+        .map((t) => {
+          const pct = t.weight_total ? Number(t.weight_total).toFixed(1) : "";
+          return (
+            `<button type="button" class="ticker-link news-ticker-chip" data-ticker="${esc(t.ticker)}" data-tab="market"` +
+            ` title="${esc(t.ticker)}${pct ? ` is ${pct}% of your portfolio` : ""}. Open its page.">` +
+            `${esc(t.ticker)}${pct ? `<span class="news-ticker-weight">${pct}%</span>` : ""}</button>`
+          );
+        })
+        .join("");
   const askSym = contextTicker || item.ticker || "";
   const isFiling = item.topic === "filing" && Boolean(item.accession);
   const saved = Boolean(item.is_saved);
   const readCls = item.is_unread === false ? " is-read" : "";
+  const canRead = item.readable !== false;
+  const topicLabel = isMacro && item.topic === "macro" ? "" : TOPIC_LABELS[item.topic] || "";
+  const roundup = includeDirect && !isMacro && !isFiling && item.relevance && item.relevance !== "direct";
+  const metaBits = [
+    esc(item.source || "News"),
+    `<span title="${esc(ts.full)}">${esc(ts.label)}</span>`,
+    topicLabel ? esc(topicLabel) : "",
+    roundup ? `<span title="This story covers several companies; it only mentions this one">Roundup</span>` : "",
+  ].filter(Boolean);
+  const titleHtml =
+    href && aid && canRead && !isFiling
+      ? `<a class="news-title-btn" href="${esc(href)}" data-news-reader="${esc(aid)}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}" title="Read it here, without ads">${esc(item.title)}</a>` +
+        `<a class="news-ext-link" href="${esc(href)}" target="_blank" rel="noopener" data-news-open="${esc(aid)}" aria-label="Open original on the publisher's site" title="Open original">↗</a>`
+      : href
+        ? `<a href="${esc(href)}" target="_blank" rel="noopener" data-news-open="${esc(aid)}">${esc(item.title)}<span class="news-ext-link" aria-hidden="true">↗</span></a>`
+        : esc(item.title);
+  const brief = item.lead
+    ? `<p class="news-feed-lead">${esc(item.lead)}</p>`
+    : renderExpandableSummary(item.summary, esc);
+  const actions = isFiling
+    ? filingButtons({ accession: item.accession, ticker: item.ticker, label: item.filing_label, form: item.form }, esc)
+    : `${aid ? `<button type="button" class="news-action-btn news-save-btn${saved ? " is-saved" : ""}" data-news-save="${esc(aid)}" data-saved="${saved ? "1" : "0"}" data-title="${esc(item.title)}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}" data-symbol="${esc(askSym)}">${saved ? "Saved ✓" : "Save"}</button>` : ""}` +
+      `<button type="button" class="news-action-btn" aria-label="${esc(ariaAsk)}" data-action="${isMacro ? "ask-macro-item" : "ask-news-item"}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button>`;
   return (
-    `<li class="news-feed-item${readCls}" data-article-id="${esc(aid)}">` +
+    `<li class="news-feed-item news-card${readCls}" data-article-id="${esc(aid)}">` +
     `${renderNewsThumb(item, esc)}` +
     `<div class="news-feed-main">` +
     `<div class="news-feed-meta">` +
-    `${tickerBadges}` +
-    `${renderNewsBadges(item, esc, { includeDirect: !isMacro && includeDirect })}` +
-    `${isMacro && item.topic === "macro" ? "" : !contextTicker && item.topic && item.topic !== "filing" ? `<span class="badge badge-neutral">${esc(item.topic)}</span>` : ""}` +
-    `<small class="news-date-nowrap" title="${esc(ts.full)}">${esc(item.source || "News")} · ${esc(ts.label)}</small>` +
+    `${tickerChips}${isMacro ? `<span class="news-topic-tag">Macro</span>` : ""}` +
+    `${renderNewsBadges(item, esc, { includeDirect: false })}` +
+    `<small class="news-card-source">${metaBits.join(" · ")}</small>` +
     `</div>` +
-    `<div class="news-feed-title">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" data-news-open="${esc(aid)}">${esc(item.title)} ↗</a>` : esc(item.title)}</div>` +
-    `${renderExpandableSummary(item.summary, esc)}` +
+    `<div class="news-feed-title">${titleHtml}</div>` +
+    brief +
     `${renderNewsClusterSources(item, esc)}` +
-    `</div>` +
-    `<div class="news-feed-actions news-row-ask">` +
-    (isFiling
-      ? filingButtons({ accession: item.accession, ticker: item.ticker, label: item.filing_label, form: item.form }, esc)
-      : `${aid && href ? `<button type="button" class="pill-btn news-reader-btn" data-news-reader="${esc(aid)}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}">Reader</button>` : ""}` +
-    `${aid ? `<button type="button" class="pill-btn news-save-btn${saved ? " is-saved" : ""}" data-news-save="${esc(aid)}" data-saved="${saved ? "1" : "0"}" data-title="${esc(item.title)}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}" data-symbol="${esc(askSym)}">${saved ? "Saved ✓" : "Save"}</button>` : ""}` +
-    `<button type="button" class="pill-btn" aria-label="${esc(ariaAsk)}" data-action="${isMacro ? "ask-macro-item" : "ask-news-item"}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button>`) +
+    `<div class="news-feed-actions">${actions}</div>` +
     `</div>` +
     `</li>`
   );

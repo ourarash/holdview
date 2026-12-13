@@ -12,6 +12,7 @@ from hashlib import sha1
 import inspect
 import json
 import os
+import html
 import re
 import threading
 import time
@@ -283,7 +284,56 @@ def _call_fetcher(fetcher, url, *, headers=None):
 
 
 def _clean_text(text, max_len):
-    return " ".join(str(text or "").split())[:max_len]
+    raw = str(text or "")
+    if "&" in raw:
+        # RSS descriptions arrive entity-encoded (e.g. "&nbsp;&nbsp;"); display needs plain text.
+        raw = html.unescape(raw)
+    return " ".join(raw.split())[:max_len]
+
+
+# Yahoo quote, chart and options-contract pages that search feeds return as "news".
+_QUOTE_PAGE_RE = re.compile(
+    r"\((?:[A-Z.]{1,6})\d{6}[CP]\d{8}\)"  # option contract symbol, e.g. (ZS261211C00330000)
+    r"|stock (?:price, news, quote (?:&|and) history|historical prices (?:&|and) data)"
+    r"|interactive stock chart|\boption chain\b",
+    re.IGNORECASE,
+)
+
+
+def is_quote_page(title):
+    """True for price-quote and options-chain pages that carry no news."""
+    return bool(_QUOTE_PAGE_RE.search(str(title or "")))
+
+
+def useful_summary(summary, title, source=""):
+    """Plain-text summary, or "" when it only repeats the headline (and source)."""
+    text = _clean_text(summary, SUMMARY_MAX_CHARS)
+    # Some feeds glue a section label onto the first sentence ("Key TakeawaysMeta stock rose…").
+    text = re.sub(r"^(?:key takeaways|key points|highlights|summary)\s*:?\s*", "", text, flags=re.IGNORECASE)
+    head = _clean_text(title, 260)
+    if not text or not head:
+        return text
+    rest = text
+    if rest.lower().startswith(head.lower()):
+        rest = rest[len(head):]
+    src = _clean_text(source, 80)
+    rest = rest.strip(" -–—|·:")
+    if src and rest.lower().rstrip(". ") in {src.lower().rstrip(". "), ""}:
+        return ""
+    if not rest.strip(" -–—|·:."):
+        return ""
+    return _whole_sentences(text)
+
+
+def _whole_sentences(text):
+    """Drop a trailing fragment that a fixed-length feed summary cut mid-sentence."""
+    if re.search(r"[.!?][\"'”’)]?$", text) and not re.search(r"\b[A-Z][a-z]{1,3}\.$", text):
+        return text
+    sentences = re.findall(r".+?[.!?][\"'”’)]?(?=\s+[A-Z“\"']|$)", text)
+    kept = [x.strip() for x in sentences if not re.search(r"\b[A-Z][a-z]{1,3}\.$", x.strip())]
+    whole = " ".join(kept)
+    # Keep the cut text when no complete sentence survives; a partial summary beats none.
+    return whole if len(whole) >= 60 else text
 
 
 @contextmanager
@@ -675,9 +725,10 @@ def parse_rss(
             guid = (node.findtext("guid") or "").strip()
             pub_raw = (node.findtext("pubDate") or "").strip()
             summary = _clean_text(re.sub(r"<[^>]+>", " ", node.findtext("description") or ""), SUMMARY_MAX_CHARS)
-        if not title or title in seen:
+        if not title or title in seen or is_quote_page(title):
             continue
         seen.add(title)
+        summary = useful_summary(summary, title, item_source)
         if not pub_domain and url:
             host = (urlsplit(url).hostname or "").lower()
             if host and host not in {"news.google.com", "finnhub.io"}:
@@ -1238,6 +1289,20 @@ def fetch_ticker_news(ticker, *, limit=DEFAULT_FETCH_LIMIT, fetcher=None, today=
     return items
 
 
+def _readable_items(rows):
+    """Saved items minus quote pages, with summaries that add something beyond the headline."""
+    items = []
+    for row in rows:
+        if not isinstance(row, dict) or is_quote_page(row.get("title")):
+            continue
+        row = _ensure_item_identity(row)
+        if row.get("summary"):
+            summary = useful_summary(row["summary"], row.get("title"), row.get("source"))
+            row = {**row, "summary": summary} if summary else {k: v for k, v in row.items() if k != "summary"}
+        items.append(row)
+    return items
+
+
 def load_news_record(store, key):
     """Load news envelope for a ticker or MACRO, supporting legacy list-only files."""
     symbol = str(key or "").strip().upper()
@@ -1252,11 +1317,11 @@ def load_news_record(store, key):
     except (OSError, ValueError):
         return empty
     if isinstance(raw, list):
-        items = [_ensure_item_identity(r) for r in raw if isinstance(r, dict)]
+        items = _readable_items(raw)
         return {**empty, "provider": items[0].get("provider", "") if items else "", "stale": False if items else True, "items": items}
     if isinstance(raw, dict):
         raw_items = raw.get("items")
-        items = [_ensure_item_identity(r) for r in raw_items if isinstance(r, dict)] if isinstance(raw_items, list) else []
+        items = _readable_items(raw_items) if isinstance(raw_items, list) else []
         fetched_at = str(raw.get("fetched_at") or "")
         return {
             "fetched_at": fetched_at,
