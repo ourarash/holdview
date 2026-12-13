@@ -864,7 +864,7 @@ def make_server(app, port=0, *, remote_only=False):
                         from html import escape
                         info = next((f for f in file_catalog(app.store) if f['path'] == source['context']), None)
                         notice = f'<aside>{escape(info["freshness_reason"])}</aside>' if info and info['freshness_label'] else ''
-                        return self.send(web_original.wrapper(source, archive, notice), content_type='text/html; charset=utf-8',
+                        return self.send(web_original.wrapper(source, archive, notice, timezone=app.store.settings()['timezone']), content_type='text/html; charset=utf-8',
                                          headers={'Content-Security-Policy': web_original.WRAPPER_CSP})
                     capture = web_original.load(app.store.path(archive))
                     if path.path.endswith('/page'):

@@ -83,7 +83,16 @@ def catalog(store):
     timezone=store.settings()["timezone"]
     day_of=lambda value:_day(value,timezone)
     files=store.files();reports={r['path']:r for r in store.rows('research/index.csv')}
-    captures={r['context']:r for r in saved_web_sources(store)}
+    sources=saved_web_sources(store)
+    captures={r['context']:r for r in sources}
+    archives={r['archive']:r for r in sources}
+    known_paths={f['path'] for f in files}
+    for path,source in archives.items():
+        target=store.path(path)
+        if source['available'] and path not in known_paths:
+            files.append({'path':path,'location':str(target.relative_to(store.root)),
+                          'name':target.name,'size':target.stat().st_size,'type':target.suffix[1:].lower(),
+                          'editable':False,'renameable':False,'report':False})
     edits_path=store.path('briefs/edits.json')
     edits=json.loads(edits_path.read_text()) if edits_path.exists() else {}
     from .evidence_matches import confirmed_sources
@@ -123,6 +132,7 @@ def catalog(store):
         if path in {'CLAUDE.md','setup.md','session.md','DEMO.md'}: role='data'
         if path in reports: role='pdf';meta=reports[path]
         if path in captures: role='capture';meta=captures[path]
+        if path in archives: role='capture_archive';meta=archives[path]
         raw=meta.get('tickers') or meta.get('ticker') or list(confirmed.get(path,[]) or associated.get(path,[]))
         tickers=raw.split(',') if isinstance(raw,str) else raw if isinstance(raw,list) else []
         tickers=sorted({t.strip().upper() for t in tickers if isinstance(t,str) and re.fullmatch(r'[A-Za-z0-9.^-]{1,25}',t.strip())})
@@ -131,18 +141,23 @@ def catalog(store):
             if re.fullmatch(r'[A-Z0-9.^-]{1,25}',symbol):tickers=[symbol]
         created=meta.get('updated') or meta.get('created') or ''
         report_date=meta.get('report_date','')
-        when=meta.get('captured','') if role=='capture' else report_date if role=='pdf' else created
+        when=meta.get('captured','') if role in {'capture','capture_archive'} else report_date if role=='pdf' else created
         names={'policy':'Investment policy','settings':'Settings','playbook':PurePosixPath(path).stem.title(),
                'review':'Review','overview':'Portfolio overview','digest':'Digest','brief':'Brief',
                'investigation':'Investigation','signal':'Signal research','brief_proposal':'Proposed brief','brief_history':'Previous brief','file_history':'Previous edit','weekly_batch':'Weekly reviews','claim_evaluate':'Claim check','claim_extract':'Internal claim extraction'}
-        title=meta.get('name') if role in {'pdf','capture'} else names.get(role)
+        title=meta.get('name') if role in {'pdf','capture','capture_archive'} else names.get(role)
         if not title: title=PurePosixPath(path).name
         if role in {'review','overview','digest','investigation','signal','weekly_batch','claim_evaluate'} and when:title+=' · '+_analysis_date(when,timezone)
         if role=='pdf' and report_date and report_date not in title:title+=' · '+_short(report_date,timezone)
-        if role=='capture' and when:title+=' · '+_short(when,timezone)
+        if role in {'capture','capture_archive'}:
+            title+=' · '+('Original page' if role=='capture_archive' else 'Extracted text')
+            if when:title+=' · '+_analysis_date(when,timezone)
         group='policy' if role in {'policy','settings','playbook'} else 'data' if role in {'data','evidence','file_history','brief_history','claim_extract'} or folder=='chats' else 'company' if len(tickers)==1 else 'research'
         row={**f,'role':role,'tickers':tickers,'title':title,'group':group,'sort_date':str(when),'freshness':'current',
              'description':meta.get('focus') or meta.get('description') or meta.get('report_type') or '', 'freshness_label':'','freshness_reason':'','older':role in {'brief_history','file_history'}}
+        if role in {'capture','capture_archive'}:
+            row.update(capture_context=meta['context'],capture_archive=meta['archive'],source_url=meta['source_url'],
+                       description='Original saved webpage with embedded assets.' if role=='capture_archive' else 'Text extracted from the saved webpage for briefs; not an agent-written summary.')
         rows.append(row)
     by_path={r['path']:r for r in rows}
     def mark(row,state,label,reason,latest=''):
@@ -169,8 +184,8 @@ def catalog(store):
             report=reports[row['path']]
             if len(row['tickers'])==1 and report.get('provider') and report.get('report_type') and day_of(report.get('report_date')):
                 key=(role,row['tickers'][0],report['provider'].strip().casefold(),report['report_type'].strip().casefold())
-        elif role=='capture':
-            source=captures[row['path']];key=(role,source['ticker'],source['kind'],source['source_url'])
+        elif role in {'capture','capture_archive'}:
+            source=(archives if role=='capture_archive' else captures)[row['path']];key=(role,source['ticker'],source['kind'],source['source_url'])
         if key and row['sort_date']:groups.setdefault(key,[]).append(row)
     for group in groups.values():
         latest=max(group,key=lambda r:r['sort_date'])
@@ -187,12 +202,12 @@ def catalog(store):
     for row in rows:
         if row['freshness']=='superseded':continue
         role=row['role'];meta=metadata[row['path']];day=day_of(row['sort_date'])
-        if role in {'pdf','capture'}:
+        if role in {'pdf','capture','capture_archive'}:
             if not day:
                 mark(row,'unknown','Date unknown','Report date not recorded — not inferred from upload date.');continue
             age=(today-day).days
             if age<0:mark(row,'unknown','Date needs checking',f"Recorded document date {day} is after today {today}; age is unavailable.")
-            elif age>180:mark(row,'stale' if age>365 else 'aging',f'{age//30}m old',f"{'Captured' if role=='capture' else 'Report dated'} {day}; {age} days old as of {today}.")
+            elif age>180:mark(row,'stale' if age>365 else 'aging',f'{age//30}m old',f"{'Report dated' if role=='pdf' else 'Captured'} {day}; {age} days old as of {today}.")
             continue
         if role not in {'brief','review','overview','digest'}:continue
         if not day:mark(row,'unknown','Date unknown','Saved date not recorded; freshness cannot be established.')

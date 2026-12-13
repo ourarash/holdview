@@ -15,6 +15,25 @@ def entry(store,path):
     return next(r for r in catalog(store) if r['path']==path)
 
 
+def test_registered_web_archives_are_company_files_with_separate_text_versions(store):
+    from test_web_original import save_capture
+    older=save_capture(store,stamp='2026-11-29')
+    newer=save_capture(store,stamp='2026-11-30')
+    before=store.path(newer['archive']).read_bytes()
+    files={row['path']:row for row in catalog(store)}
+    original=files[newer['archive']];text=files[newer['context']]
+    assert original['role']=='capture_archive' and original['type']=='mhtml'
+    assert original['group']=='company' and original['tickers']==['NVDA']
+    assert 'Original page' in original['title'] and 'Extracted text' in text['title']
+    assert original['capture_context']==newer['context'] and text['capture_archive']==newer['archive']
+    assert not original['editable'] and not original['renameable']
+    assert files[older['archive']]['latest_path']==newer['archive']
+    assert files[older['context']]['latest_path']==newer['context']
+    assert store.path(newer['archive']).read_bytes()==before
+    store.path(newer['archive']).unlink()
+    assert newer['archive'] not in {row['path'] for row in catalog(store)}
+
+
 def test_legacy_run_shortcuts_stay_in_data_without_hiding_user_notes(store):
     store.write('notes/orcl-review-run.md','# Review\n\nJob: 20261128T152216195741Z-685d4e9e\n')
     store.write('notes/morning-run.md','# Notes from my morning run\n\nRead the new report.')

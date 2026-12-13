@@ -10,6 +10,21 @@ from holdview.web_sources import saved_web_sources
 from holdview.workflows import Jobs
 
 
+@pytest.mark.parametrize('stamp,expected', [
+    ('2026-12-11T14:57:53.939197+00:00','Dec 11, 2026 at 6:57 AM PST'),
+    ('2026-07-11T14:57:53+00:00','Jul 11, 2026 at 7:57 AM PDT'),
+    ('2026-12-11T01:57:53Z','Dec 10, 2026 at 5:57 PM PST'),
+])
+def test_new_capture_markdown_contains_readable_workspace_time(store,stamp,expected):
+    import json
+    saved=upload_web_capture(store,'NVDA Story.html',b'<html><title>NVDA Story</title><body>NVDA company research.</body></html>',
+                             ticker='NVDA',captured=stamp)
+    assert f'Captured: {expected}\n' in store.path(saved['context']).read_text()
+    assert f'Captured {expected}' in store.path(saved['reader']).read_text()
+    metadata=json.loads(store.path(saved['context'].replace('-context.md','-metadata.json')).read_text())
+    assert metadata['captured']==stamp
+
+
 @pytest.mark.parametrize('url,title,expected', [
     ('https://olui2.fs.ml.com/RIStocksUI/RIStocksFundamentals.aspx', 'Merrill Edge - Profile: NCLH - Fundamentals', 'merrill_fundamentals'),
     ('https://olui2.fs.ml.com/RIStocksUI/RIStocksNews.aspx', 'Merrill Edge - Profile: NCLH - News', 'web_capture'),
@@ -78,6 +93,17 @@ def test_mhtml_and_html_archive_import_sanitizes_and_dedupes(tmp_path):
     dup = upload_web_capture(store, "NVDA Story copy.mhtml", raw, ticker="NVDA")
     assert dup["duplicate"] is True
     assert len(saved_web_sources(store)) == 1
+
+    # Incremental Stock Story capture with new MHTML envelope bytes but identical extracted text dedupes when dedupe_text=True.
+    rebuilt = b"Date: Mon, 14 Dec 2026 00:00:00 +0000\n" + raw
+    assert rebuilt != raw
+    same_text = upload_web_capture(store, "NVDA Story.mhtml", rebuilt, ticker="NVDA", dedupe_text=True)
+    assert same_text["duplicate"] is True
+    assert same_text["archive"] == saved["archive"]
+    assert len(saved_web_sources(store)) == 1
+    updated = upload_web_capture(store, "NVDA Story.mhtml", raw.replace(b"Quarterly datacenter", b"Updated datacenter"), ticker="NVDA", dedupe_text=True)
+    assert updated["duplicate"] is False
+    assert len(saved_web_sources(store)) == 2
 
     # Single-file Chrome HTML with saved-from-url comment + CLI import
     html_file = tmp_path / "aapl-capture.html"

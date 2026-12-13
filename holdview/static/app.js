@@ -451,6 +451,9 @@ function manualImportDialog(...args) {
 function uploadDialog(...args) {
   return setupDataDialogsInstance.uploadDialog(...args);
 }
+function uploadWebDialog(...args) {
+  return setupDataDialogsInstance.uploadWebDialog(...args);
+}
 function watchDialog(...args) {
   return setupDataDialogsInstance.watchDialog(...args);
 }
@@ -622,6 +625,15 @@ async function openFile(path) {
   state.navSeq = (state.navSeq || 0) + 1;
   clearTimeout(state._tickerJobTimer);
   state.file = path;
+  const savedPage = state.data.web_sources?.find((source) => source.archive === path);
+  if (savedPage) {
+    state.view = "file";
+    charts.stop();
+    router.write({ view: "file", path });
+    $(".main-area").scrollTop = 0;
+    $("#mainContent").innerHTML = `<iframe title="Saved page viewer" src="/api/research/original?path=${encodeURIComponent(path)}" style="display:block;width:100%;height:calc(100dvh - 150px);min-height:480px;border:0" referrerpolicy="no-referrer"></iframe>`;
+    return;
+  }
   if (path.endsWith(".pdf")) return openPdf(path, 1);
   if (path.startsWith("briefs/"))
     return navigate("ticker", path.split("/").pop().replace(".md", ""), "brief");
@@ -1019,6 +1031,7 @@ document.addEventListener("click", async (e) => {
       }
     } else if (a === "import") importDialog();
     else if (a === "upload-pdf") uploadDialog();
+    else if (a === "upload-web") uploadWebDialog(symbol);
     else if (a === "research") navigate("research");
     else if (a === "policy") await editFile("AGENTS.md");
     else if (a === "new-note") filesUI.newNote();

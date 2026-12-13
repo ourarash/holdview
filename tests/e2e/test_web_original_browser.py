@@ -43,7 +43,7 @@ def test_brief_citation_opens_the_styled_original(browser_page, app):
     with page.expect_popup() as popup:
         link.click()
     viewer = popup.value
-    expect(viewer.get_by_text('Captured 2026-11-29 21:14 UTC')).to_be_visible()
+    expect(viewer.get_by_text('Captured Nov 29, 2026 at 1:14 PM PST',exact=False)).to_be_visible()
     expect(viewer.get_by_role('link', name='Text version')).to_be_visible()
     frame = viewer.frame_locator('iframe[title="Saved original page"]')
     heading = frame.get_by_role('heading', name='Synthetic Stock Story')
@@ -53,3 +53,34 @@ def test_brief_citation_opens_the_styled_original(browser_page, app):
     assert frame.get_by_role('img', name='logo').evaluate('image => image.complete && image.naturalWidth') == 1
     assert frame.locator('script').count() == 0
     viewer.close()
+
+
+@pytest.mark.e2e_browser
+def test_explorer_opens_and_downloads_original_archive_without_changing_markdown(browser_page,app):
+    page=browser_page
+    source=save_capture(app['store'])
+    original=app['store'].path(source['archive']).read_bytes()
+    markdown=app['store'].path(source['context']).read_text()
+    page.reload()
+    company=page.locator('details[data-tree-key="company:NVDA"]')
+    company.wait_for()
+    company.evaluate('node=>node.open=true')
+    archive=page.locator(f'#fileTree [data-file="{source["archive"]}"]')
+    expect(archive.locator('.tree-tag')).to_have_text('MHTML')
+    expect(archive).to_contain_text('Original page')
+    text=page.locator(f'#fileTree [data-file="{source["context"]}"]')
+    expect(text).to_contain_text('Extracted text')
+    archive.click()
+    viewer=page.frame_locator('iframe[title="Saved page viewer"]')
+    expect(viewer.get_by_text('Captured Nov 29, 2026 at 1:14 PM PST',exact=False)).to_be_visible()
+    expect(viewer.frame_locator('iframe[title="Saved original page"]').get_by_role('heading',name='Synthetic Stock Story')).to_be_visible()
+    page.locator(f'#fileTree [data-file-menu="{source["archive"]}"]').click()
+    expect(page.get_by_role('menuitem',name='Duplicate as note…')).to_have_count(0)
+    with page.expect_download() as downloaded:
+        page.get_by_role('menuitem',name='Download',exact=True).click()
+    assert downloaded.value.path().read_bytes()==original
+    page.locator(f'#fileTree [data-file-menu="{source["archive"]}"]').click()
+    page.get_by_role('menuitem',name='Read extracted text').click()
+    expect(page.get_by_role('heading',name='Prepared source note')).to_be_visible()
+    assert app['store'].path(source['context']).read_text()==markdown
+    assert app['store'].path(source['archive']).read_bytes()==original

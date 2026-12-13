@@ -6,7 +6,7 @@ import { followingPage } from "./following-ui.js";
 export function researchLibrary({ state, esc, button }) {
   const mode = state.researchMode || "sources";
   const tabs = [
-    ["sources", "Sources & PDFs"],
+    ["sources", "Sources & files"],
     ["reviews", "Reviews"],
     ["briefs", "Briefs"],
     ["digests", "Digests"],
@@ -134,10 +134,11 @@ export function researchLibrary({ state, esc, button }) {
     (`<section class="card"><div class="card-header"><div><h2>Research library</h2><p` +
       ` class="card-subtitle">Original reports and saved reading summaries.</p></div><div` +
       ` class="button-row">` +
+      `${button("Upload .mhtml / .html", "upload-web")}` +
       `${button("Upload PDFs", "upload-pdf")}` +
       `${button("Digest selected reports", "digest")}` +
       `</div></div><div class="file-list">` +
-      `${folded(state.data.research, pdf, "reports") || '<p class="muted">Add an original research PDF to read and cite.</p>'}` +
+      `${folded(state.data.research, pdf, "reports") || '<p class="muted">Add an original research PDF or .mhtml web capture to read and cite.</p>'}` +
       `</div></section>`)
   );
 }

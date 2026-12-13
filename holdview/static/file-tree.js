@@ -30,7 +30,7 @@ export function fileTree({ files, state, esc }) {
       `${["policy", "settings"].includes(file.role) ? `aria-label="${esc(fullName)}"` : !raw ? `aria-label="${esc(fullName)}${file.type === "md" ? " document" : ""}"` : ""}` +
       `><span class="tree-file-caption"><span class="tree-file-name">` +
       `${esc(name)}` +
-      `</span>${detail ? `<span class="tree-file-detail">${esc(detail)}</span>` : ""}</span>${raw || file.type !== "md" ? `<span class="tree-tag">${esc(file.type.toUpperCase())}</span>` : ""}</button>` +
+      `</span>${detail ? `<span class="tree-file-detail">${esc(detail)}</span>` : ""}</span>${raw || file.type !== "md" || file.role === "capture" ? `<span class="tree-tag">${esc(file.type.toUpperCase())}</span>` : ""}</button>` +
       `${freshnessBadge(file, esc)}` +
       `<button class="sidebar-file-info" data-file-info="${esc(file.path)}" aria-label="About ${esc(fullName)}">i</button>` +
       `<button type="button" class="sidebar-row-more" data-file-menu="` +
@@ -111,7 +111,7 @@ export function fileTree({ files, state, esc }) {
     if (!companies.has(symbol)) companies.set(symbol, []);
     companies.get(symbol).push(f);
   }
-  const order = { brief: 0, review: 1, brief_proposal: 2, pdf: 3, capture: 4 };
+  const order = { brief: 0, review: 1, brief_proposal: 2, pdf: 3, capture_archive: 4, capture: 4 };
   const companyRows = [...companies]
     .sort(([a], [b]) => Number(session.has(b)) - Number(session.has(a)) || a.localeCompare(b))
     .map(([symbol, rows]) =>
@@ -120,7 +120,7 @@ export function fileTree({ files, state, esc }) {
         esc(symbol),
         list(
           rows.sort(
-            (a, b) => (order[a.role] ?? 8) - (order[b.role] ?? 8) || b.sort_date.localeCompare(a.sort_date),
+            (a, b) => (order[a.role] ?? 8) - (order[b.role] ?? 8) || b.sort_date.localeCompare(a.sort_date) || Number(b.role === "capture_archive") - Number(a.role === "capture_archive"),
           ),
         ),
         session.has(symbol),
@@ -148,10 +148,11 @@ export function fileTree({ files, state, esc }) {
             "brief_proposal",
             "pdf",
             "capture",
+            "capture_archive",
           ].includes(f.role),
       ),
     ],
-    ["General PDFs", research.filter((f) => ["pdf", "capture"].includes(f.role))],
+    ["General PDFs & .mhtml", research.filter((f) => ["pdf", "capture", "capture_archive"].includes(f.role))],
   ];
   const researchRows = subgroups
     .filter(([, rows]) => rows.length)
@@ -160,7 +161,7 @@ export function fileTree({ files, state, esc }) {
         "research:" + label,
         `${label} <span class="tree-folder-count">${rows.length}</span>`,
         list(rows.sort((a, b) => b.sort_date.localeCompare(a.sort_date))),
-        ["Notes", "General PDFs"].includes(label),
+        ["Notes", "General PDFs & .mhtml"].includes(label),
       ),
     )
     .join("");

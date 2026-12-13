@@ -161,10 +161,12 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
     anchor = button;
     button.setAttribute("aria-expanded", "true");
     const actions = [["Open", () => openFile(file.path)]];
+    if (file.role === "capture_archive") actions.push(["Read extracted text", () => openFile(file.capture_context)]);
+    if (file.role === "capture") actions.push(["View original page", () => openFile(file.capture_archive)]);
     if (file.report) actions.push(["Report details…", () => reportDetails(file)]);
     if (file.editable) actions.push(["Edit", () => editFile(file.path)]);
-    actions.push(["Mention in chat", () => attach({ path: file.path })]);
-    if (file.type !== "pdf")
+    actions.push(["Mention in chat", () => attach({ path: file.role === "capture_archive" ? file.capture_context : file.path })]);
+    if (file.type !== "pdf" && file.role !== "capture_archive")
       actions.push([
         "Duplicate as note…",
         async () => {
@@ -176,7 +178,7 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
       "Download",
       () => {
         const a = document.createElement("a");
-        a.href = "/api/files/raw?path=" + encodeURIComponent(file.path);
+        a.href = (file.role === "capture_archive" ? "/api/research/archive?path=" : "/api/files/raw?path=") + encodeURIComponent(file.path);
         a.download = state.data.research.find((d) => d.path === file.path)?.name || file.name;
         a.click();
       },
@@ -275,6 +277,8 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
       e.preventDefault();e.stopPropagation();
       const f=state.data.files.find((f)=>f.path===infoButton.dataset.fileInfo),report=state.data.research.find((r)=>r.path===f.path),review=state.data.reviews.find((r)=>r.path===f.path);
       const values={Type:f.role || f.type, Publisher:report?.provider || "Not recorded", Date:report?.report_date || review?.created || f.sort_date || "Not recorded", Size:sizeText(f.size)};
+      if (["capture", "capture_archive"].includes(f.role) && f.sort_date.includes("T"))
+        values.Date = new Intl.DateTimeFormat(undefined, {timeZone:state.data.portfolio.settings.timezone,year:"numeric",month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}).format(new Date(f.sort_date));
       if(report?.pages)values.Pages=report.pages;
       if(report)values['Original supplied filename']=report.original_name || "Not recorded for this older import";
       if(review?.agents)values.Agents=review.agents.map((a)=>a.agent+" · "+a.model).join("; ");

@@ -13,6 +13,8 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urldefrag, urlencode, urljoin
 
+from .capture_time import capture_time
+
 PAGE_CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "
             "script-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
 # A part opened directly (e.g. an SVG) must not run as Holdview.
@@ -235,9 +237,9 @@ def part(capture, archive, n):
     return item['body'], item['type']
 
 
-def wrapper(source, archive, notice=''):
+def wrapper(source, archive, notice='', *, timezone='America/Los_Angeles'):
     """Small Holdview frame around the sandboxed capture (no scripts in either document)."""
-    captured = escape(str(source.get('captured', ''))[:16].replace('T', ' '))
+    captured = escape(capture_time(source.get('captured', ''), timezone))
     frame = '/api/research/original/page?' + urlencode({'path': archive})
     text = '/#' + urlencode({'view': 'file', 'path': source['context']})
     download = '/api/research/archive?' + urlencode({'path': archive})
@@ -253,7 +255,7 @@ iframe{{flex:1;border:0;width:100%;background:#fff}}
 @media (prefers-color-scheme:dark){{body{{background:#14171c;color:#e4e7ec}}header{{background:#1c2027;border-color:#333a45}}.meta{{color:#9aa3b2}}a{{color:#7fb0ff}}.note,aside{{background:#2b2512;border-color:#7a6418}}}}
 </style></head><body>
 <header><h1>{escape(source.get('name') or 'Saved web page')}</h1>
-<span class="meta">Captured {captured} UTC · Original page: <span>{escape(source.get('source_url', ''))}</span></span>
+<span class="meta">Captured {captured} · Original page: <span>{escape(source.get('source_url', ''))}</span></span>
 <nav><a href="{escape(text, quote=True)}" target="_blank" rel="noopener">Text version</a><a href="{escape(download, quote=True)}">Download archive</a></nav>
 {identity}{notice}</header>
 <iframe src="{escape(frame, quote=True)}" sandbox="allow-same-origin" title="Saved original page" referrerpolicy="no-referrer"></iframe>

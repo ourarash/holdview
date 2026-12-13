@@ -99,8 +99,9 @@ def test_original_viewer_refuses_unregistered_or_unavailable_paths(store):
 def test_wrapper_shows_capture_details_and_sandboxes_the_page(store):
     source = save_capture(store)
     html = web_original.wrapper(source, source['archive'], '<aside>Older than 30 days</aside>')
-    assert '2026-11-29 21:14 UTC' in html and 'https://broker.example/story#/NVDA' in html
+    assert 'Nov 29, 2026 at 1:14 PM PST' in html and 'https://broker.example/story#/NVDA' in html
     assert 'Text version' in html and 'Download archive' in html and 'Older than 30 days' in html
     frame = re.search(r'<iframe[^>]*>', html).group(0)
     assert 'sandbox="allow-same-origin"' in frame and 'allow-scripts' not in html and '<script' not in html
     assert "script-src 'none'" in web_original.PAGE_CSP and "form-action 'none'" in web_original.PAGE_CSP
+    assert 'Nov 29, 2026 at 4:14 PM EST' in web_original.wrapper(source,source['archive'],timezone='America/New_York')

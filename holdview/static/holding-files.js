@@ -25,7 +25,12 @@ export function holdingFiles({ files, ticker, esc, button }) {
             "".concat(
               f.role === "pdf"
                 ? button("Report details", "report-details", `data-path="${esc(f.path)}"`)
-                : "",
+                : f.role === "capture_archive"
+                  ? `<div class="button-row"><a class="pill-btn" href="/api/research/original?path=${encodeURIComponent(f.path)}" target="_blank" rel="noopener">Open in tab</a>` +
+                    `${f.capture_context ? button("Extracted text", "file", `data-path="${esc(f.capture_context)}"`) : ""}</div>`
+                  : f.role === "capture" && f.capture_archive
+                    ? button("Original .mhtml", "file", `data-path="${esc(f.capture_archive)}"`)
+                    : "",
             ) +
             `</td></tr>`,
         )
@@ -37,9 +42,12 @@ export function holdingFiles({ files, ticker, esc, button }) {
   return (
     `<section class="card"><div class="card-header"><h2>Files for ` +
     `${esc(ticker)}` +
-    `</h2><button class="pill-btn" data-action="research-sources">Manage research` +
-    ` PDFs</button></div><p class="help">Company assignments come from saved document details.` +
-    ` Unassigned PDFs stay in Research → Sources & PDFs until you assign their tickers.</p>` +
+    `</h2><div class="button-row">` +
+    `${button("Upload .mhtml / .html", "upload-web", `data-symbol="${esc(ticker)}"`)}` +
+    `${button("Upload PDFs", "upload-pdf", `data-symbol="${esc(ticker)}"`)}` +
+    `${button("Manage all research", "research-sources")}` +
+    `</div></div><p class="help">PDF reports, .mhtml web captures, briefs, and reviews linked to ` +
+    `${esc(ticker)}. Unassigned files stay in Research → Sources &amp; files until you assign their tickers.</p>` +
     `${current.length ? table(current) : '<p class="muted">No current documents assigned yet.</p>'}` +
     `${older.length ? `<details><summary>Older (${older.length})</summary>${table(older)}</details>` : ""}` +
     `</section>`

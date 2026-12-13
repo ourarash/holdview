@@ -183,6 +183,43 @@ export function setupDataDialogs({
       });
     };
   }
+  function uploadWebDialog(defaultTicker = "") {
+    const symbol = String(defaultTicker || "").trim().toUpperCase();
+    modal(
+      "Upload saved web captures (.mhtml / .html)",
+      `<form id="uploadWebForm">` +
+        `${field("Ticker (optional if in page or filename)", "ticker", "text", symbol, 'placeholder="For example: NVDA"')}` +
+        `<label class="form-field">Saved web pages (.mhtml, .mht, .html, .htm)<input name="files" type="file"` +
+        ` accept=".mhtml,.mht,.html,.htm" multiple required></label>` +
+        `<p class="help">Save a page in Chrome (File → Save Page As → Webpage, Single File). Original archives stay unchanged; duplicate content is skipped. Maximum 30 MB per file.</p>` +
+        `<button class="primary-pill" type="submit">Add web captures</button></form>`,
+    );
+    $("#uploadWebForm").onsubmit = (e) => {
+      e.preventDefault();
+      formTask(e.target, async () => {
+        const form = $("#uploadWebForm");
+        const ticker = String(form.elements.ticker.value || "").trim().toUpperCase();
+        const files = [...form.elements.files.files];
+        let added = 0, duplicates = 0;
+        for (const file of files) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          let binary = "";
+          for (let i = 0; i < bytes.length; i += 32768)
+            binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+          const saved = await api("/api/research/web/upload", {
+            name: file.name,
+            data: btoa(binary),
+            ticker,
+          });
+          if (saved.duplicate) duplicates++;
+          else added++;
+        }
+        $("#modal").close();
+        await refresh();
+        toast(added ? `Added ${added} web capture${added === 1 ? "" : "s"}${duplicates ? ` (${duplicates} already saved)` : ""}` : "Selected web captures were already saved");
+      });
+    };
+  }
   function watchDialog(ticker = "") {
     const existing = state.data.watchlist.find((w) => w.ticker === ticker);
     modal(
@@ -363,5 +400,5 @@ export function setupDataDialogs({
     };
   }
 
-  return { manualImportDialog, uploadDialog, watchDialog, pretradeDialog };
+  return { manualImportDialog, uploadDialog, uploadWebDialog, watchDialog, pretradeDialog };
 }

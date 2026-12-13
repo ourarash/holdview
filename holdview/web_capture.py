@@ -13,6 +13,7 @@ import re
 from urllib.parse import quote, urlparse
 
 from .store import digest, now
+from .capture_time import capture_time
 
 WEB_CAPTURE_LIMIT = 30 * 1024 * 1024
 WEB_CAPTURE_SUFFIXES = {'.mhtml', '.mht', '.html', '.htm'}
@@ -219,7 +220,14 @@ def _infer_kind(source_url, title, name, lines):
     return 'web_capture'
 
 
-def upload_web_capture(store, name, data, *, ticker='', source_url='', captured=''):
+def _context_page_text(content):
+    marker = '\n## Captured page text\n\n'
+    if marker not in content:
+        return ''
+    return content.split(marker, 1)[1].rstrip('\n')
+
+
+def upload_web_capture(store, name, data, *, ticker='', source_url='', captured='', dedupe_text=False):
     """Validate, archive, sanitize and index a saved .mhtml or .html webpage."""
     suffix = Path(str(name or '')).suffix.lower()
     if suffix not in WEB_CAPTURE_SUFFIXES:
@@ -233,6 +241,7 @@ def upload_web_capture(store, name, data, *, ticker='', source_url='', captured=
     captured_iso = str(captured or now()).strip()
     date.fromisoformat(captured_iso[:10])
     day = captured_iso[:10]
+    captured_display = capture_time(captured_iso, store.settings()['timezone'])
 
     if suffix in {'.mhtml', '.mht'}:
         html_text, embedded_url, assets = _extract_mhtml(raw)
@@ -284,7 +293,7 @@ def upload_web_capture(store, name, data, *, ticker='', source_url='', captured=
             'small{color:#57606a;display:block}table{border-collapse:collapse;margin:14px 0}th,td{border:1px solid #d0d7de;padding:6px 10px;text-align:left}</style>'
             '<body>'
             f'<header><h1>{escape(display_name)}</h1>'
-            f'<small>Captured {escape(day)} · Source: {escape(resolved_url)}</small></header>'
+            f'<small>Captured {escape(captured_display)} · Source: {escape(resolved_url)}</small></header>'
             f'<main>{body_html}</main>'
             '</body>'
         )
@@ -293,11 +302,20 @@ def upload_web_capture(store, name, data, *, ticker='', source_url='', captured=
         if len(text_body) > 120_000:
             text_body = text_body[:120_000] + '\n\n[Truncated cleanly at 120,000 characters; unchanged archive preserved.]'
 
+        if dedupe_text:
+            latest = next(
+                (s for s in saved_web_sources(store)
+                 if s['available'] and s['ticker'] == symbol and s['kind'] == kind and s['source_url'] == resolved_url),
+                None,
+            )
+            if latest and _context_page_text(store.path(latest['context']).read_text(encoding='utf-8')) == text_body:
+                return {**latest, 'duplicate': True}
+
         heading = f'# {symbol} — {CAPTURE_LABELS[kind]} snapshot' if kind in CAPTURE_LABELS else f'# {display_name}'
         note_lines = [
             heading,
             '',
-            f'Captured: {captured_iso}',
+            f'Captured: {captured_display}',
             f'Source: {resolved_url}' + (' (fallback metadata URL; original URL not embedded in saved file)' if url_inferred else ''),
             f'Archive: {archive_rel}',
             f'Archive SHA-256: {checksum}',
