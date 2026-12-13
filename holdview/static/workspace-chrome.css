@@ -152,3 +152,10 @@
   .agent-dock .discuss-icon-button,
   .agent-dock .discuss-close { width: 32px; height: 36px; flex-shrink: 0; }
 }
+
+.sidebar-header .tree-fold-toggle {
+  margin-right: 4px; padding: 3px 8px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text-muted); font: 500 11.5px var(--font-ui, system-ui); cursor: pointer; vertical-align: middle;
+}
+.sidebar-header .tree-fold-toggle:hover { background: var(--button-hover); color: var(--text-main); }
+.sidebar-header .tree-fold-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }

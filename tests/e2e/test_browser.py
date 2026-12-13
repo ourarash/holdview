@@ -154,7 +154,7 @@ def test_review_diagrams_distinguish_additional_research_and_keep_frozen_figures
     page.reload()
     visual = page.get_by_role('region', name='Research diagrams', exact=True)
     source_row=page.locator('#fileTree [data-file="'+source['context']+'"]')
-    expect(source_row.locator('.tree-file-name')).to_have_text('Merrill Stock Story · Nov 28')
+    expect(source_row.locator('.tree-file-name')).to_have_text('Merrill Stock Story · Extracted text · Nov 28, 4:00 AM')
     expect(source_row.locator('xpath=ancestor::div[contains(@class,"tree-company-group")]').get_by_role('button',name='Open NVDA workspace',exact=True)).to_be_visible()
     expect(visual.get_by_role('button', name='Post-review source')).to_be_visible()
     visual.get_by_role('button', name='Post-review source').click()

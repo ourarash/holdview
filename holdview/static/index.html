@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="/static/workspace-chrome.css" />
     <link rel="stylesheet" href="/static/research-threads.css" />
     <link rel="stylesheet" href="/static/merrill-collect.css" />
+    <link rel="stylesheet" href="/static/topbar.css" />
     <script src="/static/vendor/marked.js"></script>
     <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
     <script type="module" src="/static/app.js"></script>
@@ -32,6 +33,12 @@
           <strong class="sidebar-title">Files</strong>
           <div>
             <button
+              type="button"
+              class="tree-fold-toggle"
+              id="treeFoldToggle"
+              data-action="collapse-files"
+            >Collapse all</button
+            ><button
               class="icon-btn"
               data-action="new-note"
               aria-label="New note"

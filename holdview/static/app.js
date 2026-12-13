@@ -187,6 +187,18 @@ function markdown(text) {
   }
   return template.innerHTML;
 }
+function syncTreeFoldToggle() {
+  const btn = $("#treeFoldToggle");
+  if (!btn) return;
+  const anyOpen = Boolean(document.querySelector("#fileTree details[data-tree-key]:not(.older-files)[open]"));
+  btn.textContent = anyOpen ? "Collapse all" : "Expand all";
+  btn.title = anyOpen ? "Close every folder" : "Open every folder";
+}
+document.addEventListener("toggle", (e) => {
+  if (e.target instanceof HTMLDetailsElement && e.target.closest("#fileTree")) syncTreeFoldToggle();
+}, true);
+new MutationObserver(() => syncTreeFoldToggle()).observe(document.getElementById("fileTree") || document.body, { childList: true });
+
 function modal(title, body) {
   $("#modalTitle").textContent = title;
   $("#modalBody").innerHTML = body;
@@ -348,6 +360,7 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
     tab = state.homeTab = ["today", "news", "todo"].includes(tab === "inbox" ? (tab = "todo") : tab) ? tab : state.homeTab || "today";
   else tab = view === "ticker" ? tab || "brief" : "";
   if (state.view === "pdf" && view !== "pdf") state.selection = null;
+  const openedTicker = view === "ticker" && ticker && ticker !== state.ticker ? ticker : "";
   state.view = view;
   state.ticker = view === "ticker" ? ticker : "";
   state.tab = tab;
@@ -360,6 +373,18 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
   renderView();
   renderContexts();
   $(".main-area").scrollTop = 0;
+  if (openedTicker) revealTickerFolder(openedTicker);
+}
+// Opening a ticker opens its Files folder too (only on arrival, so a folder you close stays closed).
+function revealTickerFolder(symbol) {
+  const key = "company:" + String(symbol).toUpperCase();
+  (state.expandedFileGroups ??= new Map()).set(key, true);
+  const folder = [...document.querySelectorAll("#fileTree details[data-tree-key]")].find((d) => d.dataset.treeKey === key);
+  if (!folder) return;
+  folder.open = true;
+  const tree = $("#fileTree");
+  const top = folder.getBoundingClientRect().top - tree.getBoundingClientRect().top;
+  if (top < 0 || top > tree.clientHeight - 40) tree.scrollTop += top - 8;
 }
 function renderView() {
   if (!state.data) return;
@@ -1036,6 +1061,14 @@ document.addEventListener("click", async (e) => {
     else if (a === "research") navigate("research");
     else if (a === "policy") await editFile("AGENTS.md");
     else if (a === "new-note") filesUI.newNote();
+    else if (a === "collapse-files") {
+      // One button: folds everything when anything is open, otherwise unfolds every company folder.
+      const folders = [...document.querySelectorAll("#fileTree details[data-tree-key]:not(.older-files)")];
+      const anyOpen = folders.some((d) => d.open);
+      for (const d of document.querySelectorAll(anyOpen ? "#fileTree details[open]" : "#fileTree details[data-tree-key]:not(.older-files)"))
+        d.open = !anyOpen;
+      syncTreeFoldToggle();
+    }
     else if (a === "watchlist") watchDialog(t.dataset.symbol || "");
     else if (a === "remove-watch") {
       await api("/api/watchlist", { ticker: symbol, operation: "remove" });
