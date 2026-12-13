@@ -217,18 +217,24 @@ def portfolio(store, today=None, *, raw=False):
         review = next((r for r in reviews if r.get("ticker") == ticker and r.get("kind") == "review"), None)
         triggers = []
         event_keys = []
+        # Routine context (filings, earnings, disclosures, review age, sector) flags a
+        # holding only when it is big enough to matter; rule breaches always flag.
+        info, info_keys = [], []
+        on_watchlist = any(w["ticker"] == ticker for w in watchlist)
+        minor = (bool(h) and not on_watchlist and h.get("weight_total") is not None
+                 and h["weight_total"] < number(settings.get("minor_position_pct", 1.5)))
         from .following.service import triggers as following_triggers
         following_events = following_triggers(store, ticker, h, journal)
-        triggers.extend(e['text'] for e in following_events)
-        event_keys.extend(e['key'] for e in following_events)
+        info.extend(e['text'] for e in following_events)
+        info_keys.extend(e['key'] for e in following_events)
         from .review_actions import pending_events
         for event in pending_events(store, review, journal):
-            triggers.append('Sourced event: '+event['reason'])
-            event_keys.append('review-event:'+digest(event['date']+event['source']+event['reason']))
+            info.append('Sourced event: '+event['reason'])
+            info_keys.append('review-event:'+digest(event['date']+event['source']+event['reason']))
         reviewed_on = max(journal['date'] if journal else '', str(review.get('created', ''))[:10] if review else '')
         never_reviewed = bool(h) and not reviewed_on
         if reviewed_on and (today - date.fromisoformat(reviewed_on)).days > int(settings["max_review_days"]):
-            triggers.append("Review age exceeded")
+            info.append("Review age exceeded")
         if journal and journal["recheck"] <= today.isoformat():
             triggers.append("Re-check due")
         triggers += [c["detail"] for c in changes if c["ticker"] == ticker and c["kind"] == "price"]
@@ -237,22 +243,22 @@ def portfolio(store, today=None, *, raw=False):
         if (h.get('asset_type') == 'stock' and values_complete and stocks
                 and all(s not in {'unclassified', 'unknown'} for s in sector_values)
                 and pct(sector_values[h['sector']], stocks) > number(settings['stock_sector_cap_pct'])):
-            triggers.append('Above sector cap')
+            info.append('Above sector cap')
         for event in filings:
             cutoff = journal['date'] if journal else reviewed_on or (snap.get('created', '')[:10])
             if event["ticker"] == ticker and event["date"] >= cutoff and (not journal or event["date"] > journal["date"] or event.get("first_seen", "") > journal["created"]):
-                triggers.append(event["form"] + " filed " + event["date"])
-                event_keys.append("filing:" + (event.get("accession") or event.get("url") or event["form"]+event["date"]))
+                info.append(event["form"] + " filed " + event["date"])
+                info_keys.append("filing:" + (event.get("accession") or event.get("url") or event["form"]+event["date"]))
         for event in calendar:
             if event["ticker"] != ticker:
                 continue
             days = (date.fromisoformat(event["date"]) - today).days
             if 0 <= days <= 7:
-                triggers.append("Earnings " + event["date"] + " (" + event["status"] + ")")
-                event_keys.append("earnings:" + event["date"] + ":" + event["status"] + ":" + event.get("confirmed_at", ""))
+                info.append("Earnings " + event["date"] + " (" + event["status"] + ")")
+                info_keys.append("earnings:" + event["date"] + ":" + event["status"] + ":" + event.get("confirmed_at", ""))
             elif days < 0 and event["status"] == "reported" and (not journal or event["date"] > journal["date"] or event.get("confirmed_at", "") > journal["created"]):
-                triggers.append("Reported earnings " + event["date"])
-                event_keys.append("earnings:" + event["date"] + ":reported:" + event.get("confirmed_at", ""))
+                info.append("Reported earnings " + event["date"])
+                info_keys.append("earnings:" + event["date"] + ":reported:" + event.get("confirmed_at", ""))
         current_price = h.get("price")
         quote = h.get("quote") or latest_quote(store, ticker)
         if quote.get("price") is not None:
@@ -274,6 +280,12 @@ def portfolio(store, today=None, *, raw=False):
                 value = h.get("weight_total") if kind == "weight_above" else current_price
                 if value is not None and ((kind in {"price_above", "weight_above"} and value > number(level)) or (kind == "price_below" and value < number(level))):
                     triggers.append("Journal/watchlist trigger hit")
+        quiet_triggers = []
+        if minor:
+            quiet_triggers = list(dict.fromkeys(info))
+        else:
+            triggers = info + triggers
+            event_keys = info_keys + event_keys
         status = "needs_review"
         if review:
             status = "awaiting_decision" if review.get("snapshot") == snap["id"] else "review_ready"
@@ -309,6 +321,7 @@ def portfolio(store, today=None, *, raw=False):
             if changed:
                 status = "awaiting_decision" if review and review.get("created", "") > journal["created"] and review.get("queue_state") == queue_state else "needs_review"
         queue.append({"ticker": ticker, "triggers": list(dict.fromkeys(triggers)), "status": status,
+                      "quiet_triggers": quiet_triggers, "minor_position": minor,
                       'following_events': following_events,
                       "never_reviewed": never_reviewed,
                       "watchlist": ticker not in grouped, "price": current_price, "quote": quote, "review": review.get("path", "") if review else "",

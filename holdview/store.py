@@ -83,6 +83,8 @@ DEFAULT_SETTINGS = {
     "position_cap_pct": 15, "stock_sector_cap_pct": 40,
     "price_move_pct": 5, "max_review_days": 90,
     "first_review_per_session": 5,
+    # Routine events (filings, earnings, insider activity) on positions below this weight stay quiet.
+    "minor_position_pct": 1.5,
     "tax_long_term_notice_days": 30,
     "price_source": "local", "sec_user_agent": "", "default_agent": "codex", "timezone": "America/Los_Angeles",
 }

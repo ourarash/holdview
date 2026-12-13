@@ -5,7 +5,9 @@ export function actionPill(action, esc) {
   return `<span class="action-control ${attention ? "attention" : ""}">
     <button class="action-pill" data-action-info="${esc(action.ticker)}">${esc(action.label)}</button>
     <button class="signal-info" data-action-info="${esc(action.ticker)}"
-      aria-label="Explain action for ${esc(action.ticker)}">i</button></span>`;
+      aria-label="Explain action for ${esc(action.ticker)}">i</button>
+    <button class="action-log" data-action="quick-log" data-symbol="${esc(action.ticker)}"
+      title="Log a decision for ${esc(action.ticker)}, prefilled from this label">Log</button></span>`;
 }
 
 export function actionContext(action, esc) {
@@ -61,6 +63,7 @@ export function setupActionUI({ state, api, esc, modal, button, showError }) {
         "".concat(esc(new Date(a.created).toLocaleString())) +
         `. This records no trade.</p>
       ` +
+        "".concat(button("Log decision", "quick-log", `data-symbol="${esc(ticker)}"`, true)) +
         "".concat(button("Check a specific trade", "pretrade", `data-symbol="${esc(ticker)}"`)) +
         `<button class="pill-btn" data-signal-ask="` +
         "".concat(esc(ticker)) +
@@ -74,4 +77,16 @@ export function setupActionUI({ state, api, esc, modal, button, showError }) {
     if (control) show(control.dataset.actionInfo).catch(showError);
   });
   return { show };
+}
+
+// Turns a rules label into a prefilled journal entry; the person still reviews and confirms it.
+const LABEL_TO_DECISION = { "Consider trim": "trim", "Review now": "watch", Watch: "watch", Hold: "hold" };
+export const QUICK_RECHECK_DAYS = 30;
+export function quickDecision(action) {
+  if (!action) return {};
+  const because = (action.chips || []).map((c) => c.text).filter(Boolean);
+  return {
+    action: LABEL_TO_DECISION[action.label] || "",
+    reason: because.length ? `${action.label}: ${because.join("; ")}` : action.label || "",
+  };
 }

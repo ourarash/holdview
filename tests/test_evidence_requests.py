@@ -109,3 +109,41 @@ def test_workflows_emit_and_save_valid_evidence_requests_with_the_saved_run(demo
     saved=json.loads(demo.path('evidence/requests.json').read_text())
     assert any(r['requested_by']==result['path'] for r in saved.values())
     jobs.close()
+
+
+def _saved(store):
+    return json.loads(store.path('evidence/requests.json').read_text())
+
+
+def test_activity_requests_do_not_multiply_day_after_day(demo, monkeypatch):
+    from datetime import timedelta
+    test_activity_gap_does_not_disappear_from_wide_min_max_dates(demo)
+    first = demo.today()
+    open_activity = lambda: [r for r in _saved(demo).values() if r['type'] == 'transactions' and r['status'] == 'open']
+    count = len(open_activity())
+    assert count
+    for offset in (1, 2, 3):
+        monkeypatch.setattr(demo, 'today', lambda offset=offset: first + timedelta(days=offset))
+        requests_view(demo)
+    assert len(open_activity()) == count
+    # The account export covers every holding, so it is shown as one card.
+    assert len([r for r in requests_view(demo)['requests'] if r['type'] == 'transactions']) == 1
+
+
+def test_open_requests_expire_after_two_weeks(demo):
+    from datetime import timedelta
+    from holdview.evidence_requests import REQUEST_TTL_DAYS
+    requests_view(demo)
+    saved = _saved(demo)
+    old = (demo.today() - timedelta(days=REQUEST_TTL_DAYS + 1)).isoformat() + 'T00:00:00+00:00'
+    target = next(r for r in saved.values() if r['status'] == 'open')
+    target['created'] = old
+    demo.write('evidence/requests.json', json.dumps(saved))
+    view = requests_view(demo)
+    assert _saved(demo)[target['id']]['status'] == 'expired'
+    assert target['id'] not in {r['id'] for r in view['requests']}
+
+
+def test_routine_requests_hide_for_minor_positions(demo):
+    demo.write('settings.md', '---\nminor_position_pct: 101\n---\n')
+    assert not [r for r in requests_view(demo)['requests'] if r['requested_by'] == 'code']

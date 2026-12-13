@@ -64,3 +64,4 @@
 .signal-modules .filter-pill { margin:3px 2px; font-size:11px; }
 .chart-mount { position:relative; }
 .ichimoku-cloud { position:absolute; top:0; left:0; pointer-events:none; z-index:2; }
+.action-log{margin-left:4px;padding:1px 7px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text-muted);font-size:11px;cursor:pointer}.action-log:hover{color:var(--text-main);border-color:var(--text-muted)}

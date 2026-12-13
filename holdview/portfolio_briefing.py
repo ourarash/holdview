@@ -138,6 +138,28 @@ def _load_news_items(store, owned_tickers):
     return items
 
 
+def _day_moves(non_cash):
+    """Per-ticker move since the previous close, using only quotes from the latest session.
+
+    Mixing an older session's move into today's total would misstate the day, so
+    holdings whose quote is from an earlier date are listed as stale instead.
+    """
+    quoted = []
+    for h in non_cash:
+        q = h.get('quote') or {}
+        try:
+            price, prev = float(q.get('price')), float(q.get('previous_close'))
+        except (TypeError, ValueError):
+            continue
+        if price > 0 and prev > 0 and q.get('as_of'):
+            quoted.append((h['ticker'], str(q['as_of'])[:10], price, prev))
+    session = max((as_of for _, as_of, _, _ in quoted), default=None)
+    moves = {t: {'price': price, 'previous_close': prev, 'change': price - prev, 'change_pct': (price / prev - 1) * 100}
+             for t, as_of, price, prev in quoted if as_of == session}
+    return {'as_of': session, 'moves': moves,
+            'stale': sorted(h['ticker'] for h in non_cash if h['ticker'] not in moves and float(h.get('value') or 0) > 0)}
+
+
 def home_radar(store, position_state=None):
     """Deterministic portfolio risk checks, tail stats, movers/news, and 30-day radar."""
     p = position_state if position_state is not None else portfolio(store, raw=True)
@@ -151,7 +173,9 @@ def home_radar(store, position_state=None):
     # 1. Plan & Risk Checks
     pos_cap = float(p['settings']['position_cap_pct'])
     sec_cap = float(p['settings']['stock_sector_cap_pct'])
-    largest = p.get('largest_stock')
+    # portfolio() reports the largest single stock per balance scope; use the all-accounts scope.
+    all_scope = next((s for s in (p.get('balance_scopes') or []) if s.get('key') == 'all'), None)
+    largest = (all_scope or {}).get('largest_stock') or p.get('largest_stock')
     largest_pct = float(largest['weight_total']) if largest and largest.get('weight_total') is not None else None
     sectors = [s for s in (p.get('sectors') or []) if s.get('sector') not in {'unclassified', 'unknown', ''}]
     top_sector = max(sectors, key=lambda s: float(s.get('weight_stocks') or 0), default=None)
@@ -164,8 +188,10 @@ def home_radar(store, position_state=None):
         {
             'id': 'largest',
             'label': 'Largest stock',
-            'detail': f"{largest['ticker']} {largest_pct:.1f}% vs {pos_cap:g}% cap" if largest and largest_pct is not None else 'No single stocks',
-            'status': 'warn' if (largest_pct is not None and largest_pct > pos_cap) else 'ok',
+            'detail': (f"{largest['ticker']} {largest_pct:.1f}% vs {pos_cap:g}% cap" if largest and largest_pct is not None
+                       else 'Needs complete prices and stock labels' if any(h.get('asset_type') == 'stock' for h in non_cash)
+                       else 'No single stocks'),
+            'status': 'warn' if (largest_pct is not None and largest_pct > pos_cap) else 'ok' if largest_pct is not None else 'neutral',
             'ticker': largest['ticker'] if largest else '',
         },
         {
@@ -230,6 +256,7 @@ def home_radar(store, position_state=None):
         'has_visit_watermark': bool(seen_state.get('last_visit_at')),
         'macro_news': _macro_radar(store),
         'upcoming_30d': upcoming,
+        'day_moves': _day_moves(non_cash),
     })
 
 
@@ -334,3 +361,32 @@ def verify(parsed, allowed_tickers):
         'sequencing': clean('sequencing', 240),
         'priorities': priorities,
     }
+
+
+CONFIRMED_PATH = 'snapshots/confirmed.json'
+
+
+def positions_confirmed(store, position_state=None):
+    """The date the person last said "no trades since this import", for the current snapshot only.
+
+    A new import starts a new snapshot, so an older confirmation no longer applies.
+    """
+    p = position_state if position_state is not None else portfolio(store, raw=True)
+    path = store.path(CONFIRMED_PATH)
+    try:
+        saved = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+    except (OSError, ValueError):
+        saved = {}
+    snapshot = (p.get('snapshot') or {}).get('id', '')
+    if not snapshot or saved.get('snapshot') != snapshot:
+        return None
+    return str(saved.get('confirmed_on') or '') or None
+
+
+def confirm_positions(store):
+    snapshot = store.snapshot()['id']
+    if not snapshot:
+        raise ValueError('Import positions before confirming them')
+    record = {'snapshot': snapshot, 'confirmed_on': store.today().isoformat()}
+    store.write(CONFIRMED_PATH, json.dumps(record))
+    return {'ok': True, **record}

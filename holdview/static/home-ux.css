@@ -423,3 +423,6 @@ button.risk-pill{cursor:pointer}
 .ticker-day-change.is-up{color:var(--up)}.ticker-day-change.is-down{color:var(--down)}.ticker-day-change.is-flat{color:var(--text-muted)}
 .ticker-day-change>span[aria-hidden]{font-size:10px}
 .ticker-day-when{font-weight:400;color:var(--text-muted)}
+.day-change{margin:2px 0 8px;font-size:14px}.day-change p{margin:0}.day-change .day-up{color:var(--success)}.day-change .day-down{color:var(--danger)}.day-change .day-stale{text-decoration:underline dotted;cursor:help}
+.day-movers{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:12px}.day-mover{border:1px solid var(--border);background:var(--surface-note);border-radius:999px;padding:3px 9px;font:inherit;cursor:pointer;color:var(--text-main)}.day-mover.day-up{color:var(--success)}.day-mover.day-down{color:var(--danger)}.h-day.day-up{color:var(--success)}.h-day.day-down{color:var(--danger)}.h-day small{display:block;font-size:11px;opacity:.8}
+.stale-holdings{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 10px;padding:8px 12px;border-radius:10px;font-size:13px;border:1px solid color-mix(in srgb,var(--danger,#cf7772) 45%,var(--border));background:color-mix(in srgb,var(--danger,#cf7772) 8%,transparent)}

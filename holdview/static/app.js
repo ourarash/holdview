@@ -13,7 +13,7 @@ import { openFilingReader, summarizeFiling } from "./filing-reader.js";
 import { fillWhoElse } from "./who-else.js";
 import { followingHome } from "./following-view.js";
 import { setupClaimsUI } from "./claims-ui.js";
-import { setupActionUI } from "./action-ui.js";
+import { setupActionUI, quickDecision, QUICK_RECHECK_DAYS } from "./action-ui.js";
 import { setupTickerView } from "./ticker-view.js";
 import { mountNewsPage } from "./news-page.js";
 import { metricInfoHtml } from "./market-panels.js";
@@ -1029,6 +1029,14 @@ document.addEventListener("click", async (e) => {
       toast(symbol + " removed from watchlist");
     } else if (a === "journal-proposal") journalDialog(symbol, state.pretradeProposal);
     else if (a === "journal") journalDialog(symbol);
+    else if (a === "confirm-positions") {
+      await api("/api/positions/confirm", {});
+      await refresh();
+      toast("Got it — positions marked current. Holdview will check again in a few days.");
+    } else if (a === "quick-log") {
+      document.querySelector("#modal")?.open && document.querySelector("#modal").close();
+      journalDialog(symbol, null, { ...quickDecision(state.data.actions?.[symbol]), recheck: dateInput(QUICK_RECHECK_DAYS) });
+    }
     else if (a === "review-decision") {
       const upcoming = state.data.calendar
         .filter((row) => row.ticker === symbol && row.status === "confirmed" && row.date >= dateInput())

@@ -1,7 +1,7 @@
 """Release 2 tests: snapshot pagination, self-excluding facets, SEC interleaving, additive ranking, _seen.json & saved.json citations."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 
 from holdview.imports import SCHEMAS, import_csv
@@ -181,7 +181,9 @@ def test_additive_ranking_floors_macro_and_read_items():
     assert compute_relevance_score(unread_direct, ref_dt=ref) > compute_relevance_score(read_roundup, ref_dt=ref)
 
 
-def test_late_arriving_new_since_visit_vs_unread_and_seen_pruning(store):
+def test_late_arriving_new_since_visit_vs_unread_and_seen_pruning(store, monkeypatch):
+    # "What changed" keeps 3 days of news; pin today so the dated fixtures stay inside it.
+    monkeypatch.setattr(store, "today", lambda: date(2026, 12, 6))
     _seed_stocks(store, [("NVDA", 150)])
     visit = "2026-12-06T10:00:00+00:00"
     mark_news_visit(store, visit_at=visit)

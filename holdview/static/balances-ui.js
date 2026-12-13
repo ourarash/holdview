@@ -115,6 +115,64 @@ export function balanceViews({ state, esc, money, percent, button }) {
       ` liabilities are not included.</p></section>`
     );
   }
+  // Today's move for one holding, from quotes in the latest session only (see home_radar.day_moves).
+  function dayOf(h) {
+    const move = state.data.home_radar?.day_moves?.moves?.[h.ticker], shares = Number(h.shares);
+    if (!move || !Number.isFinite(shares) || ["cash", "money_market"].includes(h.asset_type)) return null;
+    return { change: shares * move.change, prior: shares * move.previous_close, pct: move.change_pct };
+  }
+  const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "");
+  const tone = (v) => (v > 0 ? "day-up" : v < 0 ? "day-down" : "");
+  function sortNumber(h, sort) {
+    if (sort === "day") return dayOf(h)?.change ?? -Infinity;
+    return h[sort] ?? -Infinity;
+  }
+  // Today's gain/loss for the selected accounts plus the three biggest dollar moves.
+  function dayChange(s) {
+    const day = state.data.home_radar?.day_moves;
+    if (!day?.as_of || !s.holdings.length) return "";
+    let change = 0, prior = 0, stale = 0;
+    const moved = [];
+    for (const h of s.holdings) {
+      if (["cash", "money_market"].includes(h.asset_type) || !(Number(h.value) > 0)) continue;
+      const d = dayOf(h);
+      if (!d) { stale += 1; continue; }
+      change += d.change; prior += d.prior; moved.push({ ticker: h.ticker, ...d });
+    }
+    if (!moved.length) return "";
+    const pct = prior > 0 ? (change / prior) * 100 : null;
+    const when = new Date(day.as_of + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const staleNote = stale
+      ? ` · <span class="day-stale" title="${esc((day.stale || []).join(", "))}">${stale} holding${stale === 1 ? "" : "s"} not priced today; excluded</span>`
+      : "";
+    const movers = moved
+      .filter((m) => m.change !== 0)
+      .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
+      .slice(0, 3)
+      .map((m) => `<button class="day-mover ${tone(m.change)}" data-ticker="${esc(m.ticker)}"><strong>${esc(m.ticker)}</strong>` +
+        ` ${signed(m.change)}${money(Math.abs(m.change), 0)} (${signed(m.change)}${Math.abs(m.pct).toFixed(1)}%)</button>`)
+      .join("");
+    return `<div class="day-change"><p><span class="${tone(change)}"><strong>${signed(change)}${money(Math.abs(change), 2)}</strong>` +
+      `${pct == null ? "" : ` (${signed(change)}${Math.abs(pct).toFixed(2)}%)`}</span> <span class="muted">today · ${esc(when)}${staleNote}</span></p>` +
+      (movers ? `<div class="day-movers" aria-label="Biggest moves today"><span class="muted">Biggest moves</span>${movers}</div>` : "") +
+      `</div>`;
+  }
+  // Broker positions only change on import; say so once they are old enough to mislead.
+  const STALE_HOLDINGS_DAYS = 5;
+  function staleHoldings(s) {
+    const dates = s.accounts.map((a) => a.as_of).filter(Boolean).sort();
+    if (!dates.length) return "";
+    const oldest = dates[0];
+    const since = (d) => Math.floor((Date.now() - new Date(d + "T12:00:00").getTime()) / 86400000);
+    const days = since(oldest);
+    // "No trades since" quiets the banner until another STALE_HOLDINGS_DAYS pass.
+    const confirmed = state.data.positions_confirmed;
+    if (!(days > STALE_HOLDINGS_DAYS) || (confirmed && !(since(confirmed) > STALE_HOLDINGS_DAYS))) return "";
+    return `<div class="stale-holdings" role="status"><span><strong>Positions are ${days} days old</strong> (broker data from ${esc(oldest)}).` +
+      ` Share counts, lots and cash won't reflect trades since then.</span><span class="button-row">` +
+      `${button("No trades since then", "confirm-positions", 'title="Hide this until positions are 5 more days old; import when you trade"')}` +
+      `${button("Get fresh data", "fresh-data")}</span></div>`;
+  }
   function snapshot(footer = "", {compact=false} = {}) {
     const p = state.data.portfolio,
       s = scope(),
@@ -146,7 +204,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
       `${compact ? '<button class="pill-btn" data-action="ask-portfolio">Ask Analyst about Portfolio →</button><button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
       `</div></div><div class="hero-value">` +
       `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}` +
-      `</div>${riskBar}${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +
+      `</div>${compact ? dayChange(s) + staleHoldings(s) : ""}${riskBar}${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +
       `${compact ? homeOverview({scope:s,esc,money,percent,colors}) : allocation(s)+categories(s)}` +
       `<div class="stat-grid" ${compact?'hidden':''}><div><div class="stat-label">Largest single stock</div><div` +
       ` class="stat-val">` +
@@ -190,7 +248,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
               )
             : sort === "ticker"
               ? a.ticker.localeCompare(b.ticker)
-              : (a[sort] ?? -Infinity) - (b[sort] ?? -Infinity)),
+              : sortNumber(a, sort) - sortNumber(b, sort)),
     );
     return (
       `<div class="table-wrap"><table` +
@@ -199,7 +257,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
       `${byAccount ? '<th class="num">% of account</th>' : ""}` +
       `<th>` +
       `${basis === "total" ? "% of total" : "% of single stocks"}` +
-      `</th><th class="num">Unrealized gain</th><th>Action / trend</th></tr></thead><tbody>` +
+      `</th><th class="num">Today</th><th class="num">Unrealized gain</th><th>Action / trend</th></tr></thead><tbody>` +
       "".concat(
         rows
           .map((h, i) => {
@@ -239,7 +297,14 @@ export function balanceViews({ state, esc, money, percent, button }) {
                   ? `<i class="cap-marker" style="left:${cap}%" title="${cap}% position threshold"></i>`
                   : "",
               ) +
-              `</div></td><td data-label="Gain" class="num h-gain ` +
+              `</div></td>` +
+              (() => {
+                const d = dayOf(h);
+                return d
+                  ? `<td data-label="Today" class="num h-day ${tone(d.change)}">${signed(d.change)}${money(Math.abs(d.change), 2)}<small>${signed(d.change)}${Math.abs(d.pct).toFixed(2)}%</small></td>`
+                  : `<td data-label="Today" class="num h-day muted" title="No quote from today's session">—</td>`;
+              })() +
+              `<td data-label="Gain" class="num h-gain ` +
               "".concat(h.gain > 0 ? "text-success" : h.gain < 0 ? "text-danger" : "") +
               `">` +
               "".concat(money(h.gain, 2)) +
@@ -251,7 +316,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
               `</td></tr>`
             );
           })
-          .join("") || '<tr><td colspan="7">No holdings match this selection.</td></tr>',
+          .join("") || '<tr><td colspan="8">No holdings match this selection.</td></tr>',
       ) +
       `</tbody></table></div>`
     );
@@ -325,7 +390,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
                 )
               : sort === "ticker"
                 ? a.ticker.localeCompare(b.ticker)
-                : (a[sort] ?? -Infinity) - (b[sort] ?? -Infinity)),
+                : sortNumber(a, sort) - sortNumber(b, sort)),
       )
       .map((h) => h.ticker);
   }

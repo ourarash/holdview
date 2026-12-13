@@ -8,6 +8,8 @@ from urllib.parse import urlparse
 from .store import digest, now
 from .evidence_matches import load_matches, validate_match, confirmed_match, date_fits
 
+REQUEST_TTL_DAYS = 14
+
 SOURCES = {
     'merrill_holdings': ('positions', ['Merrill → Download/Export → Spreadsheets and text', 'Select Holdings, both accounts and Close of business', 'Click Download yourself']),
     'merrill_lots': ('lots', ['Merrill → Download/Export → Spreadsheets and text → Security', 'Check Tax lots only; select both accounts and the same COB date as Holdings', 'Click Download yourself']),
@@ -123,7 +125,9 @@ def requests_view(store, portfolio=None):
                 add(symbol, 'merrill_lots', 'Current tax lots for ' + symbol, 'Lot-level tax impact is unavailable until lots reconcile with holdings.', ['risk'], p['snapshot']['id'])
             covered = activity_complete(store, accounts.values(), today)
             if not covered:
-                add(symbol, 'merrill_activity', 'Recent account activity for ' + symbol, 'Recent purchases and reinvestments are needed for the wash-sale check.', ['risk'], cutoff.isoformat())
+                # Keyed to the imported snapshot, not today's date, so one open request
+                # per holding persists instead of a new copy appearing every day.
+                add(symbol, 'merrill_activity', 'Recent account activity for ' + symbol, 'Recent purchases and reinvestments are needed for the wash-sale check.', ['risk'], p['snapshot']['id'])
             dates = [a.get('as_of','') for a in h['accounts']]
             if not dates or not min(dates) or min(dates) < (today-timedelta(days=14)).isoformat():
                 add(symbol, 'merrill_holdings', 'Fresh holdings for ' + symbol, 'The saved position is older than the session cadence or has no date.', ['risk'], min(dates, default=''))
@@ -141,9 +145,23 @@ def requests_view(store, portfolio=None):
                 saved.setdefault(ident, {'id':ident,'ticker':row['ticker'],'type':'earnings','source':'web','url':row['source'],
                     'need':'Confirm the earnings date','why':'The saved date is estimated; the re-check schedule depends on it.',
                     'affects':['bull','bear','risk'],'requested_by':'code','created':now(),'status':'open'})
+        # Open requests do not pile up: an older code request superseded by a newer one
+        # for the same holding and kind, or any request left open past
+        # REQUEST_TTL_DAYS, expires (its history stays in requests.json).
+        newest = {}
+        for request in saved.values():
+            if request['requested_by'] == 'code' and request['status'] == 'open':
+                key = (request['ticker'], request['type'])
+                if request.get('created', '') > newest.get(key, ''):
+                    newest[key] = request.get('created', '')
+        stale_before = (today - timedelta(days=REQUEST_TTL_DAYS)).isoformat()
         for request in saved.values():
             if request['ticker'] not in holdings and request['requested_by'] == 'code':
                 request['status'] = 'expired'
+            if request['status'] == 'open' and (
+                    request.get('created', '')[:10] < stale_before
+                    or (request['requested_by'] == 'code' and request.get('created', '') < newest.get((request['ticker'], request['type']), ''))):
+                request.update(status='expired', expired=now())
             if request['status'] != 'open':
                 continue
             symbol, kind = request['ticker'], request['type']
@@ -184,12 +202,19 @@ def requests_view(store, portfolio=None):
                 request.update(status='fetched', attachments=[], resolved=now())
         store.write('evidence/requests.json', json.dumps(saved))
         cards = []
+        minor_pct = Decimal(str(p['settings'].get('minor_position_pct', 1.5)))
+        in_review = {q['ticker'] for q in p.get('queue') or [] if q.get('needs_attention')}
         reviews = store.records('reviews')
         for request in saved.values():
             if request['status'] not in {'open','fetched'} or skips.get(request['type'],0) >= 3:
                 continue
             h = holdings.get(request['ticker'], {})
             weight = h.get('weight_total')
+            if request['requested_by'] == 'code' and (
+                    (weight is not None and weight < minor_pct) or request['ticker'] not in in_review):
+                # Routine paperwork shows only for holdings up for a decision now and
+                # big enough for it to matter; agent requests from a brief always show.
+                continue
             close = 1 + int(any(l.get('term') == 'short' and l.get('days_to_long_term') is not None and l['days_to_long_term'] <= 30 for l in h.get('lots',[])))
             latest = next((r for r in reviews if r.get('kind') == 'review' and r.get('ticker') == request['ticker']), None)
             if request['status'] == 'fetched' and not latest:
@@ -204,6 +229,13 @@ def requests_view(store, portfolio=None):
             cards.append({**request, 'decision_context':assessment, 'candidate_reports':[r['path'] for r in research_matches(store,request['ticker'])] if request['type'] in {'research','web','filings'} else [], 'review': latest['path'] if latest else None, 'steps':SOURCES[request['source']][1], 'weight':str(weight) if weight is not None else None,
                           'value':str(h['value']) if h.get('value') is not None and h.get('value_complete', True) else None, 'rank':str(rank) if rank is not None else None})
         cards.sort(key=lambda r:(r['rank'] is not None, Decimal(r['rank'] or '-1'), r['status']=='fetched'), reverse=True)
+        # One account activity export covers every holding; show a single card for it.
+        activity = [c for c in cards if c['requested_by'] == 'code' and c['type'] == 'transactions' and c['status'] == 'open']
+        if len(activity) > 1:
+            keep = activity[0]
+            keep.update(need=f"Recent account activity (covers {len(activity)} holdings under review)",
+                        covers=[c['ticker'] for c in activity])
+            cards = [c for c in cards if c is keep or c not in activity]
         return {'requests':cards, 'suppressed':{k:v for k,v in skips.items() if v>=3}}
 
 

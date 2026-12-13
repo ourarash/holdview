@@ -181,6 +181,7 @@ export function workspaceViews({
         ["value", "Value"],
         ["ticker", "Ticker"],
         ["weight_total", "Weight"],
+        ["day", "Today"],
         ["gain", "Gain / loss"],
         ["action", "Action"],
         ["trend", "Trend"],

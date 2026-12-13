@@ -90,3 +90,38 @@ def test_unpack_and_verify_handles_invalid_json():
     assert parsed is None and note is None
     assert 'Plain markdown' in body
     assert verify(None, {'NVDA'}) is None
+
+
+def test_home_radar_reports_largest_single_stock(demo):
+    from holdview.portfolio import portfolio
+    raw = portfolio(demo, raw=True)
+    stocks = [h for h in raw['holdings'] if h['asset_type'] == 'stock' and h['value'] is not None]
+    expected = max(stocks, key=lambda h: h['value'])
+    check = next(r for r in home_radar(demo, raw)['risk_checks'] if r['id'] == 'largest')
+    assert check['ticker'] == expected['ticker']
+    assert check['detail'].startswith(f"{expected['ticker']} {float(expected['weight_total']):.1f}%")
+    cap = float(raw['settings']['position_cap_pct'])
+    assert check['status'] == ('warn' if float(expected['weight_total']) > cap else 'ok')
+
+
+def test_day_moves_use_only_the_latest_session_and_list_stale_quotes():
+    from holdview.portfolio_briefing import _day_moves
+    holdings = [
+        {'ticker': 'AAA', 'value': '100', 'quote': {'price': '11', 'previous_close': '10', 'as_of': '2026-12-10'}},
+        {'ticker': 'BBB', 'value': '50', 'quote': {'price': '20', 'previous_close': '25', 'as_of': '2026-12-07'}},
+        {'ticker': 'CCC', 'value': '0', 'quote': {}},
+    ]
+    day = _day_moves(holdings)
+    assert day['as_of'] == '2026-12-10'
+    assert set(day['moves']) == {'AAA'}
+    assert abs(day['moves']['AAA']['change'] - 1) < 1e-9 and abs(day['moves']['AAA']['change_pct'] - 10) < 1e-9
+    assert day['stale'] == ['BBB']  # Dec 7's move must not count as today's.
+
+
+def test_no_trades_confirmation_applies_only_to_the_current_snapshot(demo):
+    from holdview.portfolio_briefing import confirm_positions, positions_confirmed
+    assert positions_confirmed(demo) is None
+    saved = confirm_positions(demo)
+    assert positions_confirmed(demo) == demo.today().isoformat() == saved['confirmed_on']
+    demo.write('snapshots/confirmed.json', json.dumps({'snapshot': 'an-older-import', 'confirmed_on': '2026-01-01'}))
+    assert positions_confirmed(demo) is None

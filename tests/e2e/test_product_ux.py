@@ -254,7 +254,9 @@ def test_command_search_and_decision_undo_are_keyboard_accessible(browser_page,a
     page.get_by_role('radio',name='Hold',exact=True).check()
     page.get_by_label('Why this decision?',exact=True).fill('A disposable UI rehearsal')
     page.get_by_role('button',name='Save decision',exact=True).click()
-    page.locator('#toast').get_by_role('button',name='Undo',exact=True).click()
+    # Wait for the undo request itself; the store is checked directly afterwards.
+    with page.expect_response(lambda r:r.url.endswith('/api/journal/void')):
+        page.locator('#toast').get_by_role('button',name='Undo',exact=True).click()
     expect(page.locator('.journal-voided-entry')).to_have_count(0)
     assert not app['store'].journal()
     assert len(app['store'].rows('journal/decisions.csv'))==1

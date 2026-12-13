@@ -24,7 +24,7 @@ from .files import create_note, rename_file, reveal_file, capabilities as file_c
 from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
 from .onboarding import market_capabilities, setup_state, save_setup, save_goals, session_state, save_sec_contact
-from .portfolio_briefing import home_radar
+from .portfolio_briefing import home_radar, positions_confirmed, confirm_positions
 from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults, workflow_defaults
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
 from .inbox import Inbox
@@ -185,6 +185,7 @@ class App:
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "research_runs": self.jobs.research_runs(), "remote": self.remote_info(is_phone=is_phone),
                 'home_radar': home_radar(self.store, raw),
+                'positions_confirmed': positions_confirmed(self.store, raw),
                 'capabilities': market_capabilities(self.store),
                 'merrill_batch': self.merrill_batch.status(),
                 'market_refresh': self.market_refresh.status(),
@@ -356,6 +357,8 @@ class App:
             return self.weekly.start(data)
         if route == '/api/reviews/batch/stop':
             return self.weekly.stop(data['id'])
+        if route == '/api/positions/confirm':
+            return confirm_positions(s)
         if route == '/api/setup':
             return save_setup(s, data)
         if route == '/api/goals':

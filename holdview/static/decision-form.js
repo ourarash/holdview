@@ -74,7 +74,7 @@ export function decisionForm({ ticker, tickers, recheck, proposal, defaultAction
     ` class="form-field decision-recheck">Review again on<input name="recheck" aria-label="Review` +
     ` again on" type="date" value="` +
     `${esc(recheck)}` +
-    `" required><small class="help">Uses the workspace review period. Change it to fit your` +
+    `" required><small class="help">Suggested date. Change it to fit your` +
     ` plan.</small></label>
     <details class="decision-extra"><summary>Add a price or weight` +
     ` reminder</summary><p class="help">Bring this ticker back to Needs a look when a cached quote` +
