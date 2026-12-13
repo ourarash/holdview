@@ -60,10 +60,12 @@ def refresh_all(store, *, progress=None):
     sec_lock = threading.Lock()
     sec_last = [0.0]
 
+    # Broker exports often leave funds 'unclassified'; asset-types.csv holds the confirmed type.
+    asset_types = {r['ticker']: r['asset_type'] for r in store.rows('asset-types.csv')}
     etf_tickers = {
         str(r.get('ticker') or '').upper()
         for r in positions
-        if r.get('asset_type') in {'etf', 'bond_fund'} and r.get('ticker')
+        if asset_types.get(r.get('ticker'), r.get('asset_type')) in {'etf', 'fund', 'bond_fund'} and r.get('ticker')
     }
 
     def _check_one_filing(ticker):

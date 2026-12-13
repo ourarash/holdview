@@ -71,6 +71,7 @@ def test_failed_or_partial_attempts_keep_saved_data_and_do_not_retry_on_every_op
     service.start(); assert service.done.wait(3)
     assert service.status()['status']=='partial'
     assert service.status()['summary']['tickers_with_errors']==1
+    assert service.status()['stage']=='Finished checking prices and filings · 1 price not updated (TEST)'
     for _ in range(3):service.start()
     assert len(attempts)==1
     service.start(force=True); assert service.done.wait(3)

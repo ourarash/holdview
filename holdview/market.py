@@ -88,6 +88,12 @@ def yahoo_prices(ticker, interval="1d"):
             splits.append((stamp, ratio))
         except (KeyError, TypeError, ValueError, ZeroDivisionError):
             raise ValueError(f"Yahoo Finance returned invalid split metadata for {ticker}; cached prices were preserved") from None
+    live_day = None
+    if not intraday and regular.get("start"):
+        try:
+            live_day = datetime.fromtimestamp(int(regular["start"]), tz).date().isoformat()
+        except (TypeError, ValueError, OverflowError, OSError):
+            live_day = None
     rows = {}
     for i, stamp in enumerate(result.get("timestamp") or []):
         values = {field: (quotes.get(field) or [])[i] if i < len(quotes.get(field) or []) else None
@@ -116,6 +122,14 @@ def yahoo_prices(ticker, interval="1d"):
         rows[day] = {"date": day, **{f: str(values[f] * factor) for f in ("open", "high", "low", "close")},
                      "volume": str(volume) if type(volume) in (int, float) and math.isfinite(volume) and volume >= 0 else "",
                      "adjusted_close": str(adj) if type(adj) in (int, float) and math.isfinite(adj) and adj > 0 else ""}
+        if not intraday and day == live_day:
+            # Yahoo's still-forming daily bar can briefly report a last price
+            # outside its own high/low (common right after the open). Those
+            # trades happened, so widen the live bar's range instead of letting
+            # validation reject the ticker's whole history and fresh quote.
+            # Closed historical bars stay strictly validated.
+            prices = [float(rows[day][f]) for f in ("open", "high", "low", "close")]
+            rows[day]["high"], rows[day]["low"] = str(max(prices)), str(min(prices))
         if intraday:
             rows[day]["timestamp"] = str(int(stamp))
             if previous:

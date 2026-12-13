@@ -46,3 +46,17 @@ def test_brief_preferences_survive_restart_without_changing_review_defaults(demo
     assert reopened.state()['brief_defaults']==expected
     assert reopened.state()['review_defaults']==before
     reopened.jobs.close()
+
+
+def test_refresh_all_skips_sec_filings_for_funds_classified_after_import(demo, monkeypatch):
+    # Broker exports can leave an ETF 'unclassified'; asset-types.csv then holds its confirmed type.
+    demo.put_rows('asset-types.csv', [{'ticker':'MSFT','asset_type':'etf','source':'test','as_of':'2026-11-28'}])
+    looked_up = []
+    monkeypatch.setattr('holdview.weekly.sec_contact_ready', lambda store: True)
+    monkeypatch.setattr('holdview.weekly.refresh_many', lambda store: {'results':{'NVDA':{},'MSFT':{}},'errors':{},'quotes':{}})
+    def filings(store, ticker, **kwargs):
+        looked_up.append(ticker); return {'filings':1,'sector':'Technology'}
+    monkeypatch.setattr('holdview.weekly.refresh_filings', filings)
+    result = refresh_all(demo)
+    assert result['tickers']['MSFT']['filings'] == 'skipped: ETF/fund'
+    assert looked_up == ['NVDA']

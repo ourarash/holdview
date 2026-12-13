@@ -92,8 +92,15 @@ class DailyRefresh:
                 notes.append('News unavailable')
             if fundamentals_unavailable:
                 notes.append('Fundamentals unavailable')
+            price_failures = sorted(t for t, r in rows.items() if r.get('price_error'))
+            if price_failures:
+                shown = ', '.join(price_failures[:5]) + (f' and {len(price_failures) - 5} more' if len(price_failures) > 5 else '')
+                notes.insert(0, f"{len(price_failures)} price{'s' if len(price_failures) != 1 else ''} not updated ({shown})")
+            filing_failures = errors - sum(bool(r.get('price_error')) for r in rows.values())
+            if filing_failures > 0:
+                notes.append(f"{filing_failures} filing check{'s' if filing_failures != 1 else ''} failed")
             stage = ('Finished checking prices and filings · ' + ', '.join(notes)
-                     if notes and not errors else 'Finished checking prices and filings.')
+                     if notes else 'Finished checking prices and filings.')
             with self.lock:
                 self.result = result
                 self.current.update(status='partial' if errors else 'complete',

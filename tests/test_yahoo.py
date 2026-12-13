@@ -128,3 +128,29 @@ def test_latest_live_quote_updates_hourly_candle_without_extra_closing_bar(monke
     assert len(rows)==1
     assert int(rows[0]['timestamp'])==start
     assert [float(rows[0][f]) for f in ('open','high','low','close','volume')]==[100,103,99,102,1000]
+
+
+def test_yahoo_live_daily_bar_outside_its_range_does_not_fail_refresh(store,monkeypatch):
+    # Right after the open Yahoo can report today's last price above the live bar's high.
+    payload=chart_payload();result=payload['chart']['result'][0]
+    result['meta'].update(exchangeTimezoneName='America/New_York',regularMarketPrice=115,regularMarketTime=result['timestamp'][2])
+    live_start=result['timestamp'][2]
+    result['meta']['currentTradingPeriod']={'regular':{'start':live_start,'end':live_start+23400}}
+    quote=result['indicators']['quote'][0]
+    quote['close'][2]=115  # Above the live bar's reported high of 113.
+    monkeypatch.setattr(market,'fetch_json',lambda *args:payload)
+    market.refresh_prices(store,'NVDA','yahoo')
+    rows=store.rows('prices/cache/yahoo/NVDA.csv')
+    assert float(rows[-1]['close'])==115 and float(rows[-1]['high'])==115 and float(rows[-1]['low'])==109
+    assert store.rows('prices/cache/yahoo/NVDA-source.csv')[0]['quote_price']=='115'
+
+
+def test_yahoo_inconsistent_closed_bar_still_fails_validation(store,monkeypatch):
+    payload=chart_payload();result=payload['chart']['result'][0]
+    result['meta']['exchangeTimezoneName']='America/New_York'
+    live_start=result['timestamp'][2]
+    result['meta']['currentTradingPeriod']={'regular':{'start':live_start,'end':live_start+23400}}
+    result['indicators']['quote'][0]['close'][0]=105  # Closed bar above its own high.
+    monkeypatch.setattr(market,'fetch_json',lambda *args:payload)
+    with pytest.raises(ValueError,match='OHLC prices are inconsistent'):
+        market.refresh_prices(store,'NVDA','yahoo')
