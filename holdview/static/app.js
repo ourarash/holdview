@@ -13,7 +13,7 @@ import { openFilingReader, summarizeFiling } from "./filing-reader.js";
 import { fillWhoElse } from "./who-else.js";
 import { followingHome } from "./following-view.js";
 import { setupClaimsUI } from "./claims-ui.js";
-import { setupActionUI, quickDecision, QUICK_RECHECK_DAYS } from "./action-ui.js";
+import { setupActionUI, quickDecision, QUICK_RECHECK_DAYS, actionPill } from "./action-ui.js";
 import { setupTickerView } from "./ticker-view.js";
 import { mountNewsPage } from "./news-page.js";
 import { metricInfoHtml } from "./market-panels.js";
@@ -263,7 +263,11 @@ async function loadDeferredSections(seq, deferred) {
           } else if (state.view === "ticker") {
             const trendEl = document.querySelector(".ticker-workspace-header .header-trend");
             if (trendEl) trendEl.outerHTML = `<span class="header-trend">${miniSignal(state.data.signals?.[state.ticker], state.ticker, esc)}</span>`;
-            if (state.tab === "chart") renderView();
+            // Update the header in place. Rebuilding the page here would close open chart menus and
+            // restart a chart that is still loading; the chart reads its own signals anyway.
+            const actionEl = document.getElementById("holdingAction");
+            if (actionEl && state.data.actions?.[state.ticker])
+              actionEl.innerHTML = actionPill(state.data.actions[state.ticker], esc, { log: false });
           }
         })
         .catch(() => {
@@ -314,6 +318,7 @@ function loadRadar(seq) {
     .then((res) => {
       if (state._refreshSeq !== seq || !state.data) return;
       state.data.home_radar = res.home_radar || {};
+      if (state.newsVisitMarked) state.data.home_radar.has_visit_watermark = true;
       state.data.deferred = (state.data.deferred || []).filter((k) => k !== "home_radar");
       if (state.view === "home" || state.view === "portfolio") renderView();
     })

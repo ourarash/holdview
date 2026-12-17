@@ -81,7 +81,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       ? state.chartContext
       : null;
   async function render(target, prepared = null) {
-    const expanded=prepared?[...target.querySelectorAll('details[open]')].map(el=>el.id?'#'+el.id:el.dataset.tune?'[data-tune="'+el.dataset.tune+'"]':el.classList.length?'details.'+[...el.classList].join('.'):null).filter(Boolean):[];
+    const menuKey=el=>el.id?'#'+el.id:el.dataset.tune?'[data-tune="'+el.dataset.tune+'"]':el.classList.length?'details.'+[...el.classList].join('.'):null;
+    // A background update keeps every open menu. A full rebuild keeps only menus opened while it was
+    // loading (e.g. Studies & Settings clicked right after applying a comparison), not stale ones.
+    const openAtStart=new Set(target.querySelectorAll('details[open]'));
     const drafts=prepared?[...target.querySelectorAll('input[name]:not([type=checkbox]):not([type=radio])')].map(el=>[el.name,el.value]):[];
     const scope=JSON.stringify([state.ticker,state.chartInterval || "1d",state.chartSource || ""]);
     const sameScope=target._chartScope===scope;target._chartScope=scope;
@@ -181,6 +184,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         (holdingQuote.weight_total == null ? "Unknown" : holdingQuote.weight_total.toFixed(1) + "%") +
         " of total";
     const status=quoteStatus(quote,money);
+    const expanded=[...target.querySelectorAll('details[open]')].filter(el=>prepared||!openAtStart.has(el)).map(menuKey).filter(Boolean);
     target.innerHTML =
       `<div class="card chart-card"><div class="card-header"><div><h2>` +
       `${esc(ticker)}` +

@@ -85,7 +85,9 @@ export function restoreBriefPosition(reader) {
     image.addEventListener('load',schedule,{once:true,signal:controller.signal});
     image.addEventListener('error',schedule,{once:true,signal:controller.signal});
   }
-  observer.observe(reader);
+  // Content above the reader (the stock header, refresh strip) can also settle late and push the
+  // reader down, so watch every container between the reader and the scroller, not just the reader.
+  for(let node=reader; node && node!==scroller; node=node.parentElement) observer.observe(node);
   apply();schedule();
 }
 

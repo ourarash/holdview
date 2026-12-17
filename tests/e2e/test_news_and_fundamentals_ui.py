@@ -241,7 +241,8 @@ def test_news_page_pagination_save_more_toggle_and_visit_badge(browser_page, app
             "article_id": f"finnhub:pg{i:03d}",
             "title": f"NVDA capacity story #{i}",
             "published": today,
-            "published_at": recent_ts if i == 0 else f"{today}T{12 - (i // 60):02d}:{59 - (i % 60):02d}:00+00:00",
+            # Every other story is older than story 0, whatever time of day the test runs.
+            "published_at": recent_ts if i == 0 else (datetime.now(timezone.utc) - timedelta(hours=1, minutes=i)).isoformat(),
             "first_seen_at": f"{today}T15:00:00+00:00",
             "source": "Benzinga" if i == 0 else "Reuters",
             "url": f"https://finnhub.io/api/news?id=pg{i:03d}",

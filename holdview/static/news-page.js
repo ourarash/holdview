@@ -266,6 +266,8 @@ export async function mountNewsPage(container, { state, api, esc, button, toast,
         sessionVisitCutoff = String(res.last_visit_at || "");
         api("/api/news/visit", {})
           .then(() => {
+            // Remembered on state too: a radar requested before this visit may still arrive after it.
+            state.newsVisitMarked = true;
             if (state.data?.home_radar) state.data.home_radar.has_visit_watermark = true;
           })
           .catch(() => {});
