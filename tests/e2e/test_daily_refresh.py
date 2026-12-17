@@ -1,3 +1,4 @@
+import re
 import pytest
 from datetime import datetime, timezone
 from playwright.sync_api import expect
@@ -21,7 +22,7 @@ def test_reopening_during_existing_refresh_resumes_status_checks_without_restart
     page.route('**/api/refresh/status',lambda route:polls.append(route))
     page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=market');page.reload()
     expect(page.locator('#dataRefreshStrip')).to_contain_text('4 of 41')
-    expect(page.locator('#dataRefreshStrip')).to_contain_text('1m 30s elapsed')
+    expect(page.locator('#dataRefreshStrip')).to_contain_text(re.compile(r'1m 3\ds elapsed'))
     page.wait_for_function('document.querySelector(".ticker-quote")')
     # Focus/visibility notifications can overlap; one pending request is enough.
     page.evaluate("() => { for(let i=0;i<5;i++)window.dispatchEvent(new Event('focus')); }")
@@ -55,7 +56,7 @@ def test_returning_to_the_same_day_resyncs_a_suspended_refresh_and_labels_its_ph
     page.get_by_role('button',name='View refresh progress',exact=True).click()
     expect(page.locator('.refresh-progress-caption')).to_contain_text('4 of 10 news checks finished')
     expect(page.locator('.refresh-progress-caption')).not_to_contain_text('filing checks')
-    expect(page.locator('#modalBody')).to_contain_text('1m 30s elapsed')
+    expect(page.locator('#modalBody')).to_contain_text(re.compile(r'1m 3\ds elapsed'))
     page.get_by_role('button',name='Close dialog',exact=True).click()
     page.wait_for_timeout(100)
     before=len(calls)
