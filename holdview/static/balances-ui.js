@@ -1,6 +1,7 @@
 import { homeOverview } from "./home-overview.js";
 import { miniSignal } from "./signal-ui.js";
 import { actionPill } from "./action-ui.js";
+import { scopeDayChange } from "./portfolio-movers.js";
 // All amounts and weights come from Decimal calculations in balances.py.
 export function balanceViews({ state, esc, money, percent, button }) {
   const colors = ["#cf7772", "#69a9c5", "#77af95", "#a599c8", "#c7ac75", "#8e9da1"];
@@ -119,43 +120,44 @@ export function balanceViews({ state, esc, money, percent, button }) {
   function dayOf(h) {
     const move = state.data.home_radar?.day_moves?.moves?.[h.ticker], shares = Number(h.shares);
     if (!move || !Number.isFinite(shares) || ["cash", "money_market"].includes(h.asset_type)) return null;
-    return { change: shares * move.change, prior: shares * move.previous_close, pct: move.change_pct };
+    return { change: shares * move.change, prior: shares * move.previous_close, pct: move.change_pct, perShare: move.change };
+  }
+  // The merged holding carries the quote (company name, quote time); account rows look it up by ticker.
+  const merged = (h) => state.data.portfolio.holdings.find((x) => x.ticker === h.ticker) || h;
+  const gainPct = (h) => (Number(h.cost_basis) > 0 && Number.isFinite(Number(h.gain)) ? (Number(h.gain) / Number(h.cost_basis)) * 100 : null);
+  const titleCase = (t) => String(t || "").toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase());
+  function companyName(h) {
+    if (["cash", "money_market"].includes(h.asset_type)) return h.asset_type === "cash" ? "Cash" : "Money market";
+    const m = merged(h);
+    return m.quote?.company_name || h.quote?.company_name || titleCase(h.description || m.description) || h.asset_type;
+  }
+  // "4:00 PM" for a quote from today's session, otherwise the quote's date.
+  function quoteWhen(h) {
+    const q = merged(h).quote || h.quote;
+    const stamp = q?.timestamp ? new Date(q.timestamp) : null;
+    const day = q?.as_of || h.price_as_of || merged(h).price_as_of;
+    if (stamp && !Number.isNaN(stamp.getTime()) && stamp.toDateString() === new Date().toDateString())
+      return stamp.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    if (!day) return "";
+    const d = new Date(`${String(day).slice(0, 10)}T12:00:00`);
+    return Number.isNaN(d.getTime()) ? String(day) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
   const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "");
   const tone = (v) => (v > 0 ? "day-up" : v < 0 ? "day-down" : "");
+  // Holdings without the number (cash has no day change, some have no cost) go last in either direction.
+  // The caller multiplies by direction, so "last" is returned as direction itself.
+  function numberOrder(a, b, sort, direction) {
+    const x = sortNumber(a, sort), y = sortNumber(b, sort);
+    const nx = x === -Infinity, ny = y === -Infinity;
+    if (nx || ny) return nx && ny ? 0 : nx ? direction : -direction;
+    return x - y;
+  }
   function sortNumber(h, sort) {
     if (sort === "day") return dayOf(h)?.change ?? -Infinity;
-    return h[sort] ?? -Infinity;
-  }
-  // Today's gain/loss for the selected accounts plus the three biggest dollar moves.
-  function dayChange(s) {
-    const day = state.data.home_radar?.day_moves;
-    if (!day?.as_of || !s.holdings.length) return "";
-    let change = 0, prior = 0, stale = 0;
-    const moved = [];
-    for (const h of s.holdings) {
-      if (["cash", "money_market"].includes(h.asset_type) || !(Number(h.value) > 0)) continue;
-      const d = dayOf(h);
-      if (!d) { stale += 1; continue; }
-      change += d.change; prior += d.prior; moved.push({ ticker: h.ticker, ...d });
-    }
-    if (!moved.length) return "";
-    const pct = prior > 0 ? (change / prior) * 100 : null;
-    const when = new Date(day.as_of + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    const staleNote = stale
-      ? ` · <span class="day-stale" title="${esc((day.stale || []).join(", "))}">${stale} holding${stale === 1 ? "" : "s"} not priced today; excluded</span>`
-      : "";
-    const movers = moved
-      .filter((m) => m.change !== 0)
-      .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
-      .slice(0, 3)
-      .map((m) => `<button class="day-mover ${tone(m.change)}" data-ticker="${esc(m.ticker)}"><strong>${esc(m.ticker)}</strong>` +
-        ` ${signed(m.change)}${money(Math.abs(m.change), 0)} (${signed(m.change)}${Math.abs(m.pct).toFixed(1)}%)</button>`)
-      .join("");
-    return `<div class="day-change"><p><span class="${tone(change)}"><strong>${signed(change)}${money(Math.abs(change), 2)}</strong>` +
-      `${pct == null ? "" : ` (${signed(change)}${Math.abs(pct).toFixed(2)}%)`}</span> <span class="muted">today · ${esc(when)}${staleNote}</span></p>` +
-      (movers ? `<div class="day-movers" aria-label="Biggest moves today"><span class="muted">Biggest moves</span>${movers}</div>` : "") +
-      `</div>`;
+    if (sort === "day_pct") return dayOf(h)?.pct ?? -Infinity;
+    if (sort === "gain_pct") return gainPct(h) ?? -Infinity;
+    const v = Number(h[sort]);
+    return Number.isFinite(v) ? v : -Infinity;
   }
   // Broker positions only change on import; say so once they are old enough to mislead.
   const STALE_HOLDINGS_DAYS = 5;
@@ -202,10 +204,10 @@ export function balanceViews({ state, esc, money, percent, button }) {
       `</p></div><div class="button-row">` +
       `${selector()}` +
       `${compact ? '<button class="pill-btn" data-action="ask-portfolio">Ask Analyst about Portfolio →</button><button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
-      `</div></div><div class="hero-value">` +
-      `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}` +
-      `</div>${compact ? dayChange(s) + staleHoldings(s) : ""}${riskBar}${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +
-      `${compact ? homeOverview({scope:s,esc,money,percent,colors}) : allocation(s)+categories(s)}` +
+      `</div></div><div class="hero-line"><div class="hero-value">` +
+      `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}</div>` +
+      `${s.holdings.length ? `<span data-hero-day="${esc(s.key)}">${scopeDayChange(state, s, esc)}</span>` : ""}</div>${compact ? staleHoldings(s) : ""}${riskBar}${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +
+      `${compact ? homeOverview({scope:s,esc,money,percent,colors,checked:state.data.market_outlook?.updated_at,pricedOn:state.data.portfolio.holdings.filter(h=>s.holdings.some(x=>x.ticker===h.ticker)).map(h=>h.price_as_of)}) : allocation(s)+categories(s)}` +
       `<div class="stat-grid" ${compact?'hidden':''}><div><div class="stat-label">Largest single stock</div><div` +
       ` class="stat-val">` +
       `${largest ? `${esc(largest.ticker)} · ${percent(largest.weight_scope)}` : "Unavailable"}` +
@@ -248,77 +250,82 @@ export function balanceViews({ state, esc, money, percent, button }) {
               )
             : sort === "ticker"
               ? a.ticker.localeCompare(b.ticker)
-              : sortNumber(a, sort) - sortNumber(b, sort)),
+              : numberOrder(a, b, sort, direction)),
     );
+    // Click a header to sort by it; click again to flip the order (the Sort menu above stays in step).
+    const head = (key, label, cls = "") => {
+      const on = sort === key;
+      const arrow = on ? (direction === 1 ? "↑" : "↓") : "";
+      return `<th class="${cls}"${on ? ` aria-sort="${direction === 1 ? "ascending" : "descending"}"` : ""}><button type="button" class="th-sort${on ? " is-on" : ""}" data-holdings-sort="${key}" title="Sort by ${esc(label.replace(/<[^>]+>/g, ""))}">${label}<span class="th-arrow" aria-hidden="true">${arrow}</span></button></th>`;
+    };
+    const cell = (main, sub = "") => `${main}${sub ? `<small>${sub}</small>` : ""}`;
+    const dollars = (v) => `${signed(v)}${money(Math.abs(v), 2)}`;
     return (
-      `<div class="table-wrap"><table` +
-      ` class="holdings-table"><thead><tr><th>Ticker</th><th>Placement</th><th` +
-      ` class="num">Shares</th><th class="num">Value</th>` +
-      `${byAccount ? '<th class="num">% of account</th>' : ""}` +
-      `<th>` +
-      `${basis === "total" ? "% of total" : "% of single stocks"}` +
-      `</th><th class="num">Today</th><th class="num">Unrealized gain</th><th>Action / trend</th></tr></thead><tbody>` +
+      `<div class="table-wrap"><table class="holdings-table"><thead><tr>` +
+      head("ticker", "Ticker") +
+      `<th>Placement</th>` +
+      head("shares", "Shares", "num") +
+      head("value", "Value", "num") +
+      `${byAccount ? head("weight_scope", "% of account", "num") : ""}` +
+      head(basis === "total" ? "weight_total" : "weight_stocks", basis === "total" ? "% of total" : "% of single stocks") +
+      head("price", "Price", "num") +
+      head("cost_basis", "Cost", "num") +
+      head("day", "Today", "num") +
+      head("gain", "Unrealized gain", "num") +
+      head("action", "Action / trend") +
+      `</tr></thead><tbody>` +
       "".concat(
         rows
           .map((h, i) => {
             const weight = basis === "total" ? h.weight_total : h.weight_stocks;
             const cap = basis === "total" && h.asset_type === "stock" ? p.settings.position_cap_pct : null;
+            const isCash = ["cash", "money_market"].includes(h.asset_type);
+            const price = Number(h.price ?? merged(h).price);
+            const cost = Number(h.cost_basis);
+            const shares = Number(h.shares);
+            const gp = gainPct(h);
+            const d = dayOf(h);
             return (
-              `<tr><td class="h-ticker"><button class="ticker-link ticker-pill" data-ticker="` +
-              "".concat(esc(h.ticker)) +
-              `">` +
-              "".concat(esc(h.ticker)) +
-              `</button><small class="asset-label">` +
-              "".concat(esc(h.asset_type)) +
-              `</small></td><td class="h-placement" data-label="Account"><div class="placement-pills">` +
-              "".concat(
-                [...new Set(h.accounts.map((a) => a.account_type))]
-                  .map(
-                    (type) =>
-                      `<span class="placement-pill ${type === "IRA" ? "is-ira" : ""}">${type === "IRA" ? "IRA" : "Taxable"}</span>`,
-                  )
-                  .join(""),
-              ) +
-              `</div></td><td class="num h-shares" data-label="Shares">` +
-              "".concat(h.shares.toLocaleString()) +
-              `</td><td class="num h-value">` +
-              "".concat(money(h.value, 2)) +
-              `</td>` +
-              "".concat(byAccount ? `<td class="num h-scope" data-label="Of account">${percent(h.weight_scope)}</td>` : "") +
-              `<td class="h-weight"><div class="exposure-label num">` +
-              "".concat(percent(weight)) +
-              `</div><div class="exposure-track"><span style="width:` +
-              "".concat(Math.max(0, Math.min(100, weight || 0))) +
-              `%;background:` +
-              "".concat(colors[i % colors.length]) +
-              `"></span>` +
-              "".concat(
-                cap
-                  ? `<i class="cap-marker" style="left:${cap}%" title="${cap}% position threshold"></i>`
-                  : "",
-              ) +
+              `<tr><td class="h-ticker"><button class="ticker-link ticker-pill" data-ticker="${esc(h.ticker)}">${esc(h.ticker)}</button>` +
+              `<small class="asset-label h-name" title="${esc(companyName(h))}">${esc(companyName(h))}</small></td>` +
+              `<td class="h-placement" data-label="Account"><div class="placement-pills">` +
+              [...new Set(h.accounts.map((a) => a.account_type))]
+                .map((type) => `<span class="placement-pill ${type === "IRA" ? "is-ira" : ""}">${type === "IRA" ? "IRA" : "Taxable"}</span>`)
+                .join("") +
               `</div></td>` +
-              (() => {
-                const d = dayOf(h);
-                return d
-                  ? `<td data-label="Today" class="num h-day ${tone(d.change)}">${signed(d.change)}${money(Math.abs(d.change), 2)}<small>${signed(d.change)}${Math.abs(d.pct).toFixed(2)}%</small></td>`
-                  : `<td data-label="Today" class="num h-day muted" title="No quote from today's session">—</td>`;
-              })() +
-              `<td data-label="Gain" class="num h-gain ` +
-              "".concat(h.gain > 0 ? "text-success" : h.gain < 0 ? "text-danger" : "") +
-              `">` +
-              "".concat(money(h.gain, 2)) +
-              `</td><td class="h-action">` +
-              actionPill(state.data.actions?.[h.ticker], esc) +
-              (["cash", "money_market"].includes(h.asset_type)
-                ? ""
-                : miniSignal(state.data.signals?.[h.ticker], h.ticker, esc)) +
-              `</td></tr>`
+              `<td class="num h-shares" data-label="Shares">${h.shares.toLocaleString()}</td>` +
+              `<td class="num h-value">${money(h.value, 2)}</td>` +
+              `${byAccount ? `<td class="num h-scope" data-label="Of account">${percent(h.weight_scope)}</td>` : ""}` +
+              `<td class="h-weight"><div class="exposure-label num">${percent(weight)}</div><div class="exposure-track"><span style="width:${Math.max(0, Math.min(100, weight || 0))}%;background:${colors[i % colors.length]}"></span>` +
+              `${cap ? `<i class="cap-marker" style="left:${cap}%" title="${cap}% position threshold"></i>` : ""}</div></td>` +
+              `<td class="num h-price" data-label="Price">${isCash || !Number.isFinite(price) ? "—" : cell(money(price, 2), esc(quoteWhen(h)))}</td>` +
+              `<td class="num h-cost" data-label="Cost">${Number.isFinite(cost) && cost > 0 ? cell(money(cost, 2), shares > 0 ? `${money(cost / shares, 2)}/sh` : "") : "—"}</td>` +
+              (d
+                ? `<td data-label="Today" class="num h-day ${tone(d.change)}">${cell(dollars(d.change), `${dollars(d.perShare)}/sh · ${signed(d.pct)}${Math.abs(d.pct).toFixed(2)}%`)}</td>`
+                : `<td data-label="Today" class="num h-day muted" title="No quote from today's session">—</td>`) +
+              `<td data-label="Gain" class="num h-gain ${h.gain > 0 ? "text-success" : h.gain < 0 ? "text-danger" : ""}">` +
+              `${h.gain == null ? "—" : cell(money(h.gain, 2), gp == null ? "" : `${signed(gp)}${Math.abs(gp).toFixed(2)}%`)}</td>` +
+              `<td class="h-action">${actionPill(state.data.actions?.[h.ticker], esc)}${isCash ? "" : miniSignal(state.data.signals?.[h.ticker], h.ticker, esc)}</td></tr>`
             );
           })
-          .join("") || '<tr><td colspan="8">No holdings match this selection.</td></tr>',
+          .join("") || `<tr><td colspan="${byAccount ? 11 : 10}">No holdings match this selection.</td></tr>`,
       ) +
       `</tbody></table></div>`
+    );
+  }
+  // The account header: value, today's change and unrealized gain, like the broker's account card.
+  function accountTotals(a) {
+    const days = a.holdings.map(dayOf).filter(Boolean);
+    const day = days.reduce((t, d) => t + d.change, 0), prior = days.reduce((t, d) => t + d.prior, 0);
+    const known = a.holdings.filter((h) => h.gain != null && Number(h.cost_basis) > 0);
+    const gain = known.reduce((t, h) => t + Number(h.gain), 0), basis = known.reduce((t, h) => t + Number(h.cost_basis), 0);
+    const pct = (v, b) => (b ? ` ${signed(v)}${Math.abs((v / b) * 100).toFixed(2)}%` : "");
+    return (
+      `<div class="account-totals">` +
+      `<div><span>Account value</span><strong>${money(a.total, 2)}</strong><small>${percent(a.weight_total)} of total portfolio</small></div>` +
+      `${days.length ? `<div class="${tone(day)}"><span>Today</span><strong>${signed(day)}${money(Math.abs(day), 2)}</strong><small>${pct(day, prior).trim()}</small></div>` : ""}` +
+      `${known.length ? `<div class="${gain > 0 ? "text-success" : gain < 0 ? "text-danger" : ""}"><span>Unrealized gain</span><strong>${signed(gain)}${money(Math.abs(gain), 2)}</strong><small>${pct(gain, basis).trim()}${known.length < a.holdings.length ? " · priced lots only" : ""}</small></div>` : ""}` +
+      `</div>`
     );
   }
   function matches(h) {
@@ -363,11 +370,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
           `${esc(a.accounts[0].account_type === "IRA" ? "IRA" : "Taxable")}` +
           ` · Positions as of ` +
           `${esc(a.accounts[0].as_of)}` +
-          `</p></div><div class="num"><strong>` +
-          `${money(a.total, 2)}` +
-          `</strong><small>` +
-          `${percent(a.weight_total)}` +
-          ` of total portfolio</small></div></div>` +
+          `</p></div>${accountTotals(a)}</div>` +
           `${holdingsTable(a.holdings.filter(matches), { byAccount: true })}` +
           `</section>`,
       )
@@ -390,7 +393,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
                 )
               : sort === "ticker"
                 ? a.ticker.localeCompare(b.ticker)
-                : sortNumber(a, sort) - sortNumber(b, sort)),
+                : numberOrder(a, b, sort, direction)),
       )
       .map((h) => h.ticker);
   }

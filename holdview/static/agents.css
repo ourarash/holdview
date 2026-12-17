@@ -67,6 +67,26 @@
 .chat-message-card .markdown > :last-child {
   margin-bottom: 0;
 }
+/* Agent replies use tables for prose (claim / finding), not numeric grids:
+   wrap cells to the dock width instead of the global nowrap data-table style. */
+.chat-message-card .markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.chat-message-card .markdown th,
+.chat-message-card .markdown td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  padding: 7px 8px;
+  min-width: 8ch;
+}
+.chat-message-card .markdown th {
+  font-weight: 650;
+}
 .chat-message-card .message-state {
   font-size: 10px;
   color: var(--text-muted);

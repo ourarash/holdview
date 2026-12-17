@@ -196,6 +196,7 @@ def safe_fetch(
     resolver=None,
     connection_factory=None,
     body: bytes | None = None,
+    truncate: bool = False,
 ) -> dict:
     """Fetch an external http(s) URL with DNS-rebinding defense, hop-by-hop redirect validation, and size caps."""
     cur_url = str(url or "").strip()
@@ -256,6 +257,10 @@ def safe_fetch(
                         break
                     total += len(chunk)
                     if total > max_bytes:
+                        if truncate:
+                            # Callers that only need the start of a page (e.g. its <head>) keep what fits.
+                            chunks.append(chunk[: max_bytes - (total - len(chunk))])
+                            break
                         raise PayloadTooLargeError(f"Response exceeded {max_bytes} byte limit")
                     chunks.append(chunk)
                 body = b"".join(chunks)

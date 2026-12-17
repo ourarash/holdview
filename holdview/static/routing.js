@@ -1,6 +1,6 @@
 import { rememberBriefPosition } from './brief-position.js';
 
-export function setupRouting({ state, navigate, openPdf, openFile, openJob, showError }) {
+export function setupRouting({ state, navigate, openPdf, openFile, openJob, showError, onRoute = () => {} }) {
   let restoring = false,
     last = "";
   function write(route, replace = false) {
@@ -13,6 +13,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
     if (location.hash !== hash) history[replace ? "replaceState" : "pushState"](null, "", hash);
     last = hash;
     localStorage.setItem("holdview-route", hash);
+    onRoute();
   }
   async function restore() {
     rememberBriefPosition();
@@ -63,6 +64,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
       showError(e);
     } finally {
       restoring = false;
+      onRoute();
     }
   }
   window.addEventListener("popstate", () => {

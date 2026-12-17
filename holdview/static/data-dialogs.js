@@ -315,8 +315,20 @@ export function setupDataDialogs({
         )
         .join("");
     };
+    // Start on the account that holds the stock (the most shares), not simply the first account,
+    // so a sale doesn't fail with "Not enough shares" before you've chosen anything.
+    const pickHoldingAccount = () => {
+      const h = state.data.portfolio.holdings.find((x) => x.ticker === form.elements.ticker.value.trim().toUpperCase());
+      const best = [...(h?.accounts || [])].sort((x, y) => Number(y.shares) - Number(x.shares))[0];
+      const key = best && JSON.stringify([best.broker, best.account]);
+      if (key && [...form.elements.account_key.options].some((o) => o.value === key)) form.elements.account_key.value = key;
+    };
+    if (!proposal) pickHoldingAccount();
     form.elements.account_key.onchange = lots;
-    form.elements.ticker.onchange = lots;
+    form.elements.ticker.onchange = () => {
+      pickHoldingAccount();
+      lots();
+    };
     lots();
     if (proposal)
       for (const l of proposal.lots || proposal.allocations || []) {

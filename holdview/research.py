@@ -7,7 +7,7 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-from .store import digest, markdown_record, now, uid
+from .store import digest, markdown_record, now, read_record, uid
 
 
 def upload_pdf(store, name, data, report_date="", *, tickers=None, source_url="", captured="", details=None):
@@ -104,8 +104,26 @@ def attach_context(store, attachments, *, max_characters=240_000):
             source = next((s for s in saved_web_sources(store) if s['context'] == path), {})
             if source and (not source['available'] or digest(store.path(source['archive']).read_bytes()) != source['hash']):
                 raise ValueError('this needs the unchanged original web-source archive')
+            news_meta = {}
+            if not source and path.startswith("research/news/articles/") and target.suffix.lower() == ".md":
+                meta, _ = read_record(target)
+                news_meta = {
+                    key: val
+                    for key, val in {
+                        "name": meta.get("title"),
+                        "ticker": meta.get("ticker"),
+                        "kind": meta.get("kind"),
+                        "source": meta.get("source"),
+                        "published_at": meta.get("published_at"),
+                        "source_url": meta.get("source_url"),
+                        "captured": meta.get("captured"),
+                    }.items()
+                    if val
+                }
+                news_meta["untrusted_quoted_evidence"] = True
             evidence.append({"path": path, "hash": checksum, "text": target.read_text(encoding="utf-8"),
                 **{key: source[key] for key in ('name', 'ticker', 'kind', 'source_url', 'captured', 'archive', 'reader', 'figures', 'identity_note') if key in source},
+                **news_meta,
                 **({'archive_hash': source['hash']} if source else {})})
         else:
             raise ValueError("Context supports Markdown, CSV and research PDFs")

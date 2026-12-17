@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Holdview</title>
     <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
+    <link rel="manifest" href="/static/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/static/app-icon-192.png" />
+    <meta name="theme-color" content="#0b0c0d" />
     <link rel="stylesheet" href="/static/app.css" />
     <link rel="stylesheet" href="/static/review-visuals.css" />
     <link rel="stylesheet" href="/static/proseview-agents.css" />
@@ -77,11 +80,15 @@
                 aria-label="Holdview Home"
               >
                 <span class="brand-mark"
-                  ><svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M6 5v14M18 5v14M6 12h12" /></svg></span
+                  ><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                    <rect class="bm-tile" width="32" height="32" rx="8" />
+                    <rect class="bm-solid" x="6" y="18" width="5" height="7.5" rx="1.3" />
+                    <rect class="bm-solid" x="13.5" y="15" width="5" height="10.5" rx="1.3" />
+                    <rect class="bm-soft" x="21" y="12" width="5" height="13.5" rx="1.3" />
+                    <path class="bm-line" d="M6.5 12.4 11.5 9.2 15.5 11 24.8 6.1" /></svg></span
                 ><span class="brand-name">Holdview</span></button
               ><span class="badge badge-warn" id="demoBadge" hidden
-                >DEMO · synthetic data</span
+                >DEMO<span class="demo-detail"> · synthetic data</span></span
               ><span class="remote-badge-wrap" id="remoteBadgeWrap" hidden
                 ><button
                   type="button"
@@ -161,7 +168,7 @@
                   <path
                     d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 3M4 15l2 3a7 7 0 0 0 12-1"
                   />
-                </svg><span>Refresh all stocks</span></button>
+                </svg><span>Refresh</span></button>
               <details class="workspace-options">
                 <summary class="toolbar-icon" aria-label="Workspace options" title="Workspace options">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg>
@@ -221,8 +228,7 @@
           aria-label="Resize agents"
           aria-orientation="vertical"
           aria-valuemin="340"
-          aria-valuemax="640"
-          aria-valuenow="420"
+                    aria-valuenow="420"
         ></div>
         <div class="discuss-shell">
           <header class="discuss-header">

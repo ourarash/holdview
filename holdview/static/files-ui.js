@@ -109,11 +109,12 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
     const report = state.data.research.find((r) => r.path === file.path);
     if (!report) throw Error("Choose an indexed research PDF.");
     modal(
-      "Report details",
+      "Correct report details",
       `<form id="reportDetails"><p>` +
         `${esc(report.name)}` +
-        `</p><p class="help">Use details printed in the document. Leave unknown values blank. This` +
-        ` changes the library labels, never the original PDF.</p><label` +
+        `</p><p class="help">Holdview read these from the report's first page. Change them only if one is wrong:` +
+        ` they decide which stock the report is filed under, its date, and which newer report replaces it.` +
+        ` The PDF itself is never changed. Leave a value blank if the report doesn't state it.</p><label` +
         ` class="form-field">Ticker(s)<input name="tickers" value="` +
         `${esc(report.tickers || file.tickers?.join(",") || "")}` +
         `" placeholder="For example: ORCL"></label><label class="form-field">Report date<input` +

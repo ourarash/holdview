@@ -19,6 +19,9 @@ def test_note_creation_edit_conflict_rename_and_original_history(store):
     assert any(f['path']==renamed and f['editable'] for f in store.files())
     with pytest.raises(ValueError,match='already exists'):create_note(store,'renamed.md')
     with pytest.raises(ValueError,match='filename'):create_note(store,'../escape.md')
+    # A name typed without an extension becomes a Markdown note; other extensions are still refused.
+    assert create_note(store,'Audit note')['path']=='notes/Audit note.md'
+    with pytest.raises(ValueError,match='filename'):create_note(store,'sheet.csv')
 
 
 def test_report_rename_keeps_original_identity_and_policy_has_fixed_role(store):

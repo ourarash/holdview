@@ -157,6 +157,24 @@ def test_sec_companyfacts_duration_filtering_and_amendment_priority():
     assert "net_cash_latest" not in m_no_cur
 
 
+def test_notes_payable_count_as_debt_and_beat_an_older_debt_tag():
+    # Shaped like Oracle's filings: an old LongTermDebt fact, then debt reported as notes payable.
+    def fact(end, val, form="10-Q", filed=None):
+        return {"units": {"USD": [{"end": end, "val": val, "accn": "A-" + end, "filed": filed or end, "form": form}]}}
+    payload = {"facts": {"us-gaap": {
+        "CashAndCashEquivalentsAtCarryingValue": fact("2026-11-30", 33_884_000_000),
+        "LongTermDebt": fact("2022-05-31", 0, "10-K", "2022-06-20"),
+        "DebtCurrent": fact("2026-05-31", 7_199_000_000, "10-K", "2026-06-20"),
+        "NotesPayableCurrent": fact("2026-11-30", 9_924_000_000),
+        "LongTermNotesAndLoans": fact("2026-11-30", 124_927_000_000),
+    }}}
+    metrics, _, _ = normalize_sec_companyfacts(payload)
+    debt = metrics["total_debt_latest"]
+    assert debt["value"] == 134_851_000_000.0 and debt["period_end"] == "2026-11-30"
+    assert debt["xbrl_tag"] == "LongTermNotesAndLoans+NotesPayableCurrent"
+    assert metrics["net_cash_latest"]["value"] == 33_884_000_000.0 - 134_851_000_000.0
+
+
 def test_refresh_fundamentals_skips_when_filing_unchanged_and_handles_fmp_402(demo, monkeypatch):
     monkeypatch.setenv("SEC_USER_AGENT", "Holdview Test test@example.com")
     monkeypatch.setenv("FINNHUB_API_KEY", "secret_finnhub_tok")
@@ -480,7 +498,7 @@ def test_lite_state_and_section_endpoints(demo):
     app = App(demo)
     lite = app.state(lite=True)
     assert lite["reviews_bodies_deferred"] is True
-    assert set(lite["deferred"]) == {"signals", "following", "filings"}
+    assert set(lite["deferred"]) == {"signals", "following", "filings", "home_radar"}
     assert lite["following"] is None
     assert all("body" not in r for r in lite["reviews"])
 

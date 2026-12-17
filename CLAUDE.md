@@ -1,0 +1,3 @@
+- Stop the running server with `make stop`, which refuses to stop unrelated processes.
+- Run browser tests with `python -m pytest -m e2e_browser -q --browser chromium`, as CI does.
+- Keep personal workspace data outside the repo, such as `~/holdview-workspace`, never in the code tree.

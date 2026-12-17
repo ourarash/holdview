@@ -149,11 +149,31 @@ def test_reader_extracts_sanitized_article_caches_and_saves_full_text(store):
     assert "1.6 terabit" in res1["text"]
     assert "<script" not in res1["html"] and "Accept all cookies" not in res1["text"] and "Sign in Subscribe" not in res1["text"]
     assert res1["cached"] is False
+    assert res1["path"] == "research/news/articles/finnhub_openart01.md"
+    assert res1["hash"]
+    assert store.path(res1["path"]).is_file()
     assert len(calls) == 1
+
+    # Cached articles expose attachable Markdown without cluttering the workspace file library.
+    assert all(not f["path"].startswith("research/news/articles/") for f in store.files())
+    from holdview.research import attach_context
+    attached, = attach_context(store, [{"path": res1["path"], "hash": res1["hash"]}])
+    assert "1.6 terabit" in attached["text"]
+    assert attached["name"] == "Nvidia announces next-gen networking fabric"
+    assert attached["ticker"] == "NVDA"
+    assert attached["kind"] == "news_article"
+    assert attached["source"] == "Reuters"
+    assert attached["source_url"] == "https://example.com/articles/nvda-fabric"
+    assert attached["untrusted_quoted_evidence"] is True
+
+    # Removing only the .md copy simulates a pre-existing .json cache; reading from cache regenerates .md.
+    store.path(res1["path"]).unlink()
 
     # Second call uses disk cache inside research/news/articles/ without re-fetching.
     res2 = read_article_content(store, aid, fetcher=ok_fetcher)
     assert res2["cached"] is True and len(calls) == 1
+    assert res2["path"] == res1["path"] and res2["hash"] == res1["hash"]
+    assert store.path(res2["path"]).is_file()
 
     saved = save_news_citation(store, {"article_id": aid, "evidence_kind": "full_text"})
     assert saved["item"]["evidence_kind"] == "full_text"

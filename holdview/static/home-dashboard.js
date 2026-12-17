@@ -7,6 +7,8 @@ export { insiderTradesCard } from "./insider-trades.js";
 import { insiderTradesCard } from "./insider-trades.js";
 const FIRST_ROWS = 5;
 import { filingButtons } from "./filing-reader.js";
+import { marketOutlookCard } from "./market-outlook.js";
+import { portfolioMoversCard } from "./portfolio-movers.js";
 import { formatHumanDate, formatNewsTimestamp, renderMacroStrip, safeExternalUrl } from "./market-panels.js";
 export function homeDashboard({
   state,
@@ -25,7 +27,7 @@ export function homeDashboard({
     selected = new Set(p.session.selected);
   if (!p.holdings.length && !state.data.research.length)
     return (
-      evidence +
+      `<div data-market-outlook>${marketOutlookCard(state.data.market_outlook, esc)}</div>` + evidence +
       (`<section class="card empty-state"><h2>Your investment workspace</h2><p>Search for a ticker,` +
         ` import your positions, or bring in a research PDF.</p><div class="button-row">` +
         `${button("Import positions or PDFs", "import", "", true)}` +
@@ -269,6 +271,8 @@ export function homeDashboard({
   const history = recent ? `<details class="card recent-runs"><summary>Recent agent runs (history)</summary>${recent}</details>` : "";
   const panels = {
     today:
+      `<div data-market-outlook>${marketOutlookCard(state.data.market_outlook, esc)}</div>` +
+      `<div data-portfolio-movers>${portfolioMoversCard(state, esc)}</div>` +
       snapshot(`${coverage}${changes}`, { compact: true }) +
       `<details class="card home-session" open><summary>Daily review · ${flagged} flagged</summary>${session}</details>` +
       upcomingCard +

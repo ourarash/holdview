@@ -75,7 +75,7 @@ def test_weekly_batch_reviews_show_individual_results_and_refresh_status(browser
     page.get_by_role('button', name='Close dialog', exact=True).click()
     page.get_by_role('button', name='Review all flagged', exact=True).click()
     panel = page.get_by_role('region', name='Weekly session', exact=True)
-    expect(panel).to_contain_text('completed', timeout=20000)
+    expect(panel).to_contain_text('Weekly reviews · Complete', timeout=20000)
     expect(panel.get_by_role('button', name='Read review', exact=True).first).to_be_visible()
     panel.get_by_role('button', name='Read review', exact=True).first.click()
     expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready')
@@ -544,7 +544,8 @@ def test_proseview_model_picker_keyboard_send_and_history(browser_page,app):
     page.reload()
     expect(page.locator('#chatLog')).to_contain_text('Check my investment thesis')
     expect(page.locator('#discussModelEffort')).to_have_text('low')
-    page.get_by_role('button',name='Toggle agents',exact=True).click()
+    # The agents panel was open before the reload, so it reopens on its own.
+    expect(page.locator('#appShell')).not_to_have_class(re.compile(r'\bdock-closed\b'))
     page.get_by_role('button',name='New conversation',exact=True).click()
     expect(page.locator('#chatLog')).to_contain_text('What would you like to explore?')
     page.get_by_role('button',name='Conversation history',exact=True).click()
@@ -1342,6 +1343,8 @@ def test_downloads_inbox_previews_imports_and_requires_pdf_confirmation(browser_
     expect(modal.locator('[name=inbox-file]:checked')).to_have_count(0)
     assert len(app['api']('/api/state')['portfolio']['holdings'])==5
     assert originals=={p.name:p.read_bytes() for p in folder.iterdir()}
+    # A PDF with no stock or publisher in it is tucked under "other PDFs", not shown as research.
+    modal.locator('.inbox-others summary').click()
     page.get_by_role('button',name='Add as research',exact=True).click()
     expect(modal).to_contain_text('I checked the ticker')
     expect(page.locator('#inboxPdf [name=confirmed]')).not_to_be_checked()
@@ -1402,8 +1405,7 @@ def test_brief_explains_the_result_and_remembers_its_own_choices(browser_page,ap
     expect(page.locator('.research-run-state')).to_have_attribute('title','Research ready',timeout=15000)
     page.goto(app['url']+'/#view=ticker&ticker=MSFT&tab=brief');page.reload()
     expect(content.get_by_role('button',name='Edit brief',exact=True)).to_be_visible()
-    if page.locator('.ticker-more').count() and page.locator('.ticker-more').get_attribute('open') is None: page.locator('.ticker-more > summary').click()
-    page.get_by_role('button',name='Update brief',exact=True).click()
+    content.get_by_role('button',name='Update with agent',exact=True).click()
     expect(page.locator('#workflowDefaultsSummary')).to_contain_text('test-quick · low')
     expect(page.locator('#workflowForm [name=web]')).not_to_be_checked()
     assert app['api']('/api/state')['review_defaults']['web'] is False
@@ -1515,7 +1517,9 @@ def test_inbox_pdf_confirmation_can_fulfill_a_specific_request(browser_page,app,
     _,rows,_=ingest_requests(app['store'],emit([suggestion(source='merrill_research',need='CFRA research for NVDA',match={'provider':'CFRA'})]))
     page=browser_page;page.reload()
     page.get_by_role('region',name='Downloads inbox').get_by_role('button',name='Review & import',exact=True).click()
-    page.get_by_role('button',name='Add as research',exact=True).click()
+    # The file name places it under NVDA (the stock the request is for); its details can still be edited.
+    expect(page.locator('.inbox-group').filter(has_text='NVDA')).to_contain_text('stock matched from the file name')
+    page.get_by_role('button',name='Edit details for NVDA-CFRA.pdf',exact=True).click()
     form=page.locator('#inboxPdf')
     form.locator('[name=tickers]').fill('NVDA')
     expect(form.locator('#pdfRequests')).to_contain_text('Provider: CFRA')

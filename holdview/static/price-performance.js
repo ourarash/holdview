@@ -35,6 +35,9 @@ export function seriesFrom(data) {
   const qp = Number(q?.price);
   if (q?.as_of && Number.isFinite(qp) && qp > 0 && (!rows.length || q.as_of > rows[rows.length - 1].date)) {
     rows.push({ date: q.as_of, close: qp, live: true });
+  } else if (q?.as_of && Number.isFinite(qp) && qp > 0 && rows[rows.length - 1].date === q.as_of) {
+    // Today's bar may have been saved mid-session; the newer quote is the same day's price, so the chart and header agree.
+    rows[rows.length - 1] = { ...rows[rows.length - 1], close: qp, live: true };
   }
   return rows;
 }
@@ -307,14 +310,22 @@ export function mountPricePerformance(el, { api, ticker, holding, esc }) {
       `<text class="pp-axis" x="${W - 4}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${fmtTick(t)}</text>`).join("");
     // Start line: the baseline the change is measured from.
     const baseY = y(asPct ? 0 : base);
+    // Short ranges label every trading day (so 1W never skips one); longer ones get evenly spaced dates.
+    const maxLabels = W < 520 ? 4 : 8;
     const nX = W < 520 ? 3 : 5;
-    const xLabels = Array.from({ length: nX }, (_, k) => Math.round((k / (nX - 1)) * (pts.length - 1)))
-      .map((i, k) => {
-        const days = (new Date(pts[pts.length - 1].date) - new Date(pts[0].date)) / 864e5;
-        const opts = days > 400 ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" };
-        const anchor = k === 0 ? "start" : k === nX - 1 ? "end" : "middle";
-        return `<text class="pp-axis" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${anchor}">${esc(dayLabel(pts[i].date, opts))}</text>`;
-      }).join("");
+    const labelIdx = pts.length <= maxLabels
+      ? pts.map((_, i) => i)
+      : [...new Set(Array.from({ length: nX }, (_, k) => Math.round((k / (nX - 1)) * (pts.length - 1))))];
+    const span = (new Date(pts[pts.length - 1].date) - new Date(pts[0].date)) / 864e5;
+    const labelOpts = span > 400 ? { month: "short", year: "numeric" } : { month: "short", day: "numeric" };
+    const xLabels = labelIdx.map((i, k) => {
+        const anchor = labelIdx.length > 1 && k === 0 ? "start" : k === labelIdx.length - 1 ? "end" : "middle";
+        return `<text class="pp-axis" x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="${anchor}">${esc(dayLabel(pts[i].date, labelOpts))}</text>`;
+      }).join("") +
+      // On short ranges, a faint tick where the market was closed (weekends, holidays) so the jump reads as intended.
+      (span <= 45 ? pts.slice(1).map((p, i) => (new Date(p.date) - new Date(pts[i].date)) / 864e5 > 1.5
+        ? `<line class="pp-closed-gap" x1="${((x(i) + x(i + 1)) / 2).toFixed(1)}" x2="${((x(i) + x(i + 1)) / 2).toFixed(1)}" y1="${pad.t + ph - 6}" y2="${pad.t + ph}"><title>Market closed between ${esc(dayLabel(pts[i].date, labelOpts))} and ${esc(dayLabel(p.date, labelOpts))}</title></line>`
+        : "").join("") : "");
     state.geo = { pts, vals, spyVals, base, x, y, pad, ph, dir };
     const cost = showCost
       ? `<line class="pp-cost" x1="${pad.l}" x2="${pad.l + pw}" y1="${y(avgCost).toFixed(1)}" y2="${y(avgCost).toFixed(1)}"/>` +

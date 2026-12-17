@@ -54,16 +54,16 @@ export function setupReadingControls({ state, balances, navigate, editFile, show
       `${esc(s.label)}` +
       `" ` +
       `${i <= 0 ? "disabled" : ""}` +
-      `>‹</button><span class="help">` +
+      `><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span class="help">` +
       `${i + 1}` +
-      ` / ` +
+      ` of ` +
       `${s.tickers.length}` +
       `</span><button class="circle-button" data-action="holding-next" aria-label="Next holding"` +
       ` title="Next holding · ` +
       `${esc(s.label)}` +
       `" ` +
       `${i < 0 || i >= s.tickers.length - 1 ? "disabled" : ""}` +
-      `>›</button></div>`
+      `><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>`
     );
   }
   function toggleFocus() {

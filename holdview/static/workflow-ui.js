@@ -374,6 +374,25 @@ export function setupWorkflowUI(host) {
       return false;
     }
 
+    // Newest report per publisher first; earlier editions of the same report are kept
+    // out of the way so a brief reads the current view unless you add history on purpose.
+    function splitLatest(docs) {
+      const day = (d) => d.report_date || (d.captured || "").slice(0, 10) || "";
+      const sorted = [...docs].sort((a, b) => day(b).localeCompare(day(a)));
+      const seen = new Set();
+      const latest = [];
+      const older = [];
+      for (const d of sorted) {
+        const key = d.provider ? d.provider + "|" + (d.report_type || "") : "path:" + d.path;
+        if (seen.has(key)) older.push(d);
+        else {
+          seen.add(key);
+          latest.push(d);
+        }
+      }
+      return { latest, older };
+    }
+
     const customChecked = new Set();
     const userToggledPdfs = new Map();
     let pdfUploading = false;
@@ -396,7 +415,13 @@ export function setupWorkflowUI(host) {
     }
 
     function renderDocRow(doc, checked) {
-      const dateStr = doc.report_date || (doc.captured ? "Captured " + doc.captured.slice(0, 10) : "Date unknown");
+      // When the report was published, and when it was collected into Holdview.
+      const day = (v, opts = {}) => {
+        const d = new Date(v.length > 10 ? v : v + "T12:00:00");
+        return Number.isNaN(d.getTime()) ? v.slice(0, 10) : d.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", ...opts });
+      };
+      const published = doc.report_date ? "Published " + day(doc.report_date) : doc.captured ? "Captured " + day(doc.captured) : "Date unknown";
+      const dateStr = published + (doc.uploaded ? " · collected " + day(doc.uploaded) : "");
       const sizeStr = formatBytes(doc.size_bytes) || "Size unavailable";
       const pagesStr = doc.pages ? `${doc.pages} pages` : "PDF";
       const tickerBadge = doc.tickers ? doc.tickers : "General";
@@ -447,7 +472,7 @@ export function setupWorkflowUI(host) {
         return;
       }
 
-      const matched = sym ? docs.filter((d) => docMatchesTicker(d, sym)) : [];
+      const { latest: matched, older } = splitLatest(sym ? docs.filter((d) => docMatchesTicker(d, sym)) : []);
       const others = sym ? docs.filter((d) => !docMatchesTicker(d, sym)) : docs;
       const allMatchedChecked = matched.length > 0 && matched.every((d) => customChecked.has(d.path));
 
@@ -457,7 +482,7 @@ export function setupWorkflowUI(host) {
         `<div class="wf-source-head-text"><strong>Sources for ${sym ? esc(sym) : "selected ticker"}</strong>` +
         `<small>${
           matched.length
-            ? `${matched.length} saved PDF${matched.length === 1 ? "" : "s"}`
+            ? `Latest ${matched.length === 1 ? "report" : `${matched.length} reports`}${older.length ? ` · ${older.length} older edition${older.length === 1 ? "" : "s"} below` : ""}`
             : sym
               ? `No saved PDFs tagged ${esc(sym)} yet`
               : "Pick a ticker above to filter PDFs"
@@ -480,6 +505,12 @@ export function setupWorkflowUI(host) {
                   : "Choose a holding or enter a ticker above to see matching documents."
               }</p>`
         }</div>` +
+        `${
+          older.length
+            ? `<details class="wf-other-sources wf-older-editions" ${older.some((d) => customChecked.has(d.path)) ? "open" : ""}><summary>Older editions (${older.length})</summary>` +
+              `<div class="wf-source-list">${older.map((d) => renderDocRow(d, customChecked.has(d.path))).join("")}</div></details>`
+            : ""
+        }` +
         `<p class="wf-pdf-upload-status help" aria-live="polite">${esc(pdfUploadMessage)}</p>` +
         `<div class="wf-pdf-upload-errors">${pdfUploadErrors.length ? `<ul>${pdfUploadErrors.map((error) => `<li>${esc(error)}</li>`).join("")}</ul>` : ""}</div>` +
         `${
@@ -753,7 +784,7 @@ export function setupWorkflowUI(host) {
 
       if (event.target.closest("[data-toggle-matched]")) {
         const sym = currentTicker();
-        const matched = (state.data.research || []).filter((d) => docMatchesTicker(d, sym));
+        const { latest: matched } = splitLatest((state.data.research || []).filter((d) => docMatchesTicker(d, sym)));
         const allChecked = matched.every((d) => customChecked.has(d.path));
         for (const d of matched) {
           if (allChecked) customChecked.delete(d.path);

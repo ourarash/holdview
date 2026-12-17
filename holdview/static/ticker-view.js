@@ -241,7 +241,8 @@ export function setupTickerView({
       if (!target.isConnected || state.view !== "ticker" || state.ticker !== curTicker || state.tab !== "market") return;
       const holding = state.data?.portfolio?.holdings?.find((h) => h.ticker === curTicker);
       const price = state.tickerQuotes?.[curTicker]?.price ?? holding?.quote?.price ?? holding?.price ?? null;
-      target.innerHTML = renderTickerMarketPanel({ ticker: curTicker, newsData, fundData, price, esc, button });
+      const quote = state.tickerQuotes?.[curTicker] || holding?.quote || null;
+      target.innerHTML = renderTickerMarketPanel({ ticker: curTicker, newsData, fundData, price, quote, money, esc, button });
       const perf = target.querySelector("[data-price-perf]");
       if (perf) mountPricePerformance(perf, { api, ticker: curTicker, holding, esc });
       wireNewsCardActions(target, { api, esc, modal, showError, toast });
@@ -287,7 +288,7 @@ export function setupTickerView({
         }
       });
     } else if (state.tab === "files") {
-      target.innerHTML = holdingFiles({ files: state.data.files, ticker: state.ticker, esc, button });
+      target.innerHTML = holdingFiles({ files: state.data.files, ticker: state.ticker, esc, button, sort: state.filesSort, direction: state.filesDirection });
     } else if (state.tab === "lots") {
       const h = state.data.portfolio.holdings.find((h) => h.ticker === state.ticker);
       target.innerHTML =

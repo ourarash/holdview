@@ -6,12 +6,15 @@ import inspect
 import json
 import threading
 
-from .merrill_research import collect_reports, ticker_symbol
+from .merrill_research import collect_reports, decide_review, ticker_symbol
 from .merrill_history import MerrillHistory
 from .news import default_tickers
 from .store import now, uid
 
 ACTIVE = {'running', 'stopping'}
+# Finished stocks. needs_review means a report is saved and waits for the user's keep or
+# discard, which Continue cannot help with.
+DONE = {'completed', 'needs_review'}
 STATE_PATH = 'research/collections/merrill-batch.json'
 
 
@@ -28,14 +31,21 @@ class MerrillBatch:
         if path.is_file():
             self._state.update(json.loads(path.read_text()))
             if self._state['status'] in ACTIVE:
+                self._restore_retrying()
                 self._state.update(status='stopped', current_ticker='', phase='')
                 self._event('Collection interrupted by an app restart. Continue to retry unfinished stocks.')
+
+    def _restore_retrying(self):
+        # Stocks a retry did not finish keep their earlier result.
+        self._state['results'] += self._state.pop('retrying', {}).values()
 
     def _save(self):
         self.store.write(STATE_PATH, json.dumps(self._state, indent=2))
 
-    def _event(self, text, *, role='assistant', kind='activity'):
-        self._state['events'].append({'id': uid(), 'at': now(), 'role': role, 'kind': kind, 'text': text})
+    def _event(self, text, *, role='assistant', kind='activity', **marks):
+        # marks label what an event is (a collection request, a step the user must take)
+        # so the panel need not recognize it from its wording.
+        self._state['events'].append({'id': uid(), 'at': now(), 'role': role, 'kind': kind, 'text': text, **marks})
         self._save()
 
     def status(self):
@@ -56,15 +66,42 @@ class MerrillBatch:
         if batch_id and batch_id != self._state['id']:
             raise ValueError('This collection was replaced. Open the current collection chat.')
 
+    def review(self, review_id, decision):
+        """Record the user's keep or discard for a flagged report, and show it in this run's results."""
+        row = decide_review(self.store, str(review_id or ''), decision)
+        with self.lock:
+            # A stock being retried right now still shows its earlier result, so update that too.
+            for result in [*self._state.get('results', []), *self._state.get('retrying', {}).values()]:
+                for report in result.get('reports', []):
+                    if report.get('review_id') == row['id'] and report.get('status') == 'unconfirmed':
+                        if row['status'] == 'kept':
+                            report.update(status='imported', path=row['library_path'], error='', kept_after_review=True)
+                            result['imported'] = result.get('imported', 0) + 1
+                        elif row['status'] == 'discarded':
+                            report['status'] = 'discarded'
+                if result.get('status') == 'needs_review' and not any(
+                        r.get('status') == 'unconfirmed' for r in result.get('reports', [])):
+                    result['status'] = 'completed'
+            if (self._state.get('status') == 'needs_review'
+                    and all(r.get('status') == 'completed' for r in self._state.get('results', []))):
+                self._state['status'] = 'completed'
+                self._event('All reports checked. Collection complete.', kind='message')
+            self._save()
+        return self.status()
+
     def resume(self, batch_id=None):
         with self.lock:
             self._check_id(batch_id)
             if self._state['status'] in ACTIVE:
                 return self.status()
-            done = {r['ticker'] for r in self._state['results'] if r['status'] == 'completed'}
+            done = {r['ticker'] for r in self._state['results'] if r['status'] in DONE}
             pending = [t for t in self._state.get('tickers', []) if t not in done]
             if not pending:
                 raise ValueError('No unfinished stocks remain. Choose tickers for a fresh collection.')
+            # Keep the earlier attempt of each retried stock until its new result arrives, so a
+            # retry that fails early does not hide what the earlier attempt saved.
+            # Saved with the state, so an app restart mid-retry keeps them too.
+            self._state['retrying'] = {r['ticker']: r for r in self._state['results'] if r['ticker'] not in done}
             self._state['results'] = [r for r in self._state['results'] if r['ticker'] in done]
             self._state['completed'] = len(done)
             self._event('Continue collection for ' + ', '.join(pending), role='user', kind='message')
@@ -91,7 +128,8 @@ class MerrillBatch:
                            'total': len(cleaned), 'completed': 0, 'current_ticker': '',
                            'tickers': cleaned, 'capture_story': bool(capture_story),
                            'results': [], 'events': [], 'error': '', 'phase': ''}
-            self._event(prompt or ('Collect Merrill research for ' + ', '.join(cleaned)), role='user', kind='message')
+            self._event(prompt or ('Collect Merrill research for ' + ', '.join(cleaned)), role='user', kind='message',
+                        request=True)
             return self._launch(cleaned)
 
     def _launch(self, tickers):
@@ -113,6 +151,16 @@ class MerrillBatch:
         self._event(text, kind='message')
 
     def _run(self, tickers, stop):
+        try:
+            self._run_tickers(tickers, stop)
+        finally:
+            with self.lock:
+                # Stocks this run never reached (stopped, or an earlier stock needs login)
+                # keep their earlier result.
+                self._restore_retrying()
+                self._save()
+
+    def _run_tickers(self, tickers, stop):
         try:
             parameters = inspect.signature(self.collector).parameters
             any_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values())
@@ -143,6 +191,7 @@ class MerrillBatch:
                        'story_error': story.get('error', ''),
                        'run': res.get('run', ''), 'error': res.get('error', '')}
                 with self.lock:
+                    _carry_over(row, self._state.get('retrying', {}).pop(sym, None))
                     self._state['results'].append(row)
                     if row['status'] != 'stopped':
                         self._state['completed'] += 1
@@ -153,13 +202,19 @@ class MerrillBatch:
                     if row['status'] in {'login_required', 'site_unavailable', 'needs_attention'}:
                         self._state['status'] = row['status']
                         self._state.update(phase='', finished=now(), error=row['error'])
-                        self._event(row['error'] or f'{sym} needs attention. Check Chrome, then Continue.', kind='message')
+                        self._event(row['error'] or f'{sym} needs attention. Check Chrome, then Continue.', kind='message',
+                                    **({'action': 'login'} if row['status'] == 'login_required' else {}))
                         return
             with self.lock:
+                to_check = sum(r.get('status') == 'unconfirmed' for row in self._state['results'] for r in row['reports'])
                 if stop.is_set():
                     self._finish('stopped', 'Collection stopped. Imported files are saved. Continue retries unfinished stocks and skips duplicates.')
-                elif any(r['status'] != 'completed' for r in self._state['results']):
-                    self._finish('partial', 'Collection has missing or failed sources. Review the results below; Continue retries incomplete stocks.')
+                elif any(r['status'] not in DONE for r in self._state['results']):
+                    self._finish('partial', 'Some sources could not be collected. See the results below; Continue retries only those stocks.')
+                elif to_check:
+                    self._finish('needs_review', 'Collection finished. ' + (
+                        'One report needs your check: keep it or discard it above.' if to_check == 1 else
+                        f'{to_check} reports need your check: keep or discard each one above.'))
                 elif any(r['imported'] or r.get('story_status') == 'imported' for r in self._state['results']):
                     self._finish('completed', 'Collection complete. PDFs and Stock Story (.mhtml) captures are in Sources & files.')
                 else:
@@ -171,3 +226,19 @@ class MerrillBatch:
                 else:
                     message = 'Collection could not finish. Check the Merrill Chrome window, then Continue.'
                     self._finish('failed', message, error=message)
+
+
+def _carry_over(row, previous):
+    """Show what an earlier attempt saved when the retry did not get as far."""
+    if not previous:
+        return
+    providers = {r.get('provider') for r in row['reports']}
+    kept = [r for r in previous.get('reports') or []
+            if r.get('provider') not in providers and r.get('status') != 'error']
+    if kept:
+        row['reports'] = kept + row['reports']
+        row['imported'] = sum(r.get('status') == 'imported' for r in row['reports'])
+        row['unchanged'] = sum(r.get('status') == 'unchanged' for r in row['reports'])
+    if not row['story'] and previous.get('story'):
+        row.update({k: previous.get(k, '') for k in ('story', 'story_archive', 'story_context', 'story_status')})
+        row['story_error'] = ''

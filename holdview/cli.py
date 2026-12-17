@@ -18,7 +18,7 @@ def main(argv=None):
     parser.add_argument("--data", type=Path, help="Private workspace folder outside the code tree (default: ~/holdview-workspace)")
     sub = parser.add_subparsers(dest="command")
     serve = sub.add_parser("serve", help="Open the web app")
-    serve.add_argument("--port", type=int, default=8788)
+    serve.add_argument("--port", type=int, default=8788, help="Preferred port; try another if occupied (default: 8788)")
     serve.add_argument("--port-file", type=Path, help=argparse.SUPPRESS)
     serve.add_argument("--no-browser", action="store_true")
     serve.add_argument("--remote", action="store_true", help="Serve privately over Tailscale")
@@ -100,9 +100,12 @@ def main(argv=None):
                 accounts=sorted(accounts)
             result=import_pack(store,files,accounts)
         elif args.command == 'merrill-research':
-            from .merrill_research import collect_reports, open_research_browser
+            from .merrill_research import browser_closed_command, collect_reports, open_research_browser
             result = (open_research_browser(store, args.ticker) if args.open else
                       collect_reports(store, args.ticker, capture_story=args.capture_story))
+            if result.get('browser_closed'):
+                # The stored message names the panel's buttons; in a terminal, give the command.
+                result['error'] = browser_closed_command(result['ticker'])
         elif args.command == "import":
             suffix = args.file.suffix.lower()
             if suffix == ".pdf":
@@ -139,30 +142,39 @@ def main(argv=None):
         else:
             from .server import App, make_server
             from .remote import RemoteSession
+            from .server_runtime import bind_local_server, remember_server, forget_server
             remote = RemoteSession.prepare(args.remote_https_port) if getattr(args, "remote", False) else None
             app = App(store, remote=remote)
-            server = make_server(app, getattr(args, "port", 8788))
-            port = server.server_address[1]
+            preferred_port = getattr(args, "port", 8788)
+            server = None
             remote_server = None
-            if remote:
-                import threading
-                # As in Proseview, phone requests get a separate listener with
-                # unconditional Tailscale identity checks, even on GET requests.
-                remote_server = make_server(app, 0, remote_only=True)
-                threading.Thread(target=remote_server.serve_forever, daemon=True).start()
-                remote.start(remote_server.server_address[1])
-            url = remote.identity.url if remote else f"http://127.0.0.1:{port}"
-            if getattr(args, "port_file", None):
-                args.port_file.write_text(str(port))
-            print(f"Holdview: {url}\nWorkspace: {store.root}", flush=True)
-            if not getattr(args, "no_browser", False):
-                webbrowser.open(url)
+            saved_server = None
             try:
+                server = bind_local_server(app, preferred_port)
+                port = server.server_address[1]
+                if preferred_port and port != preferred_port:
+                    print(f"Port {preferred_port} is in use; using {port} instead.", flush=True)
+                if remote:
+                    import threading
+                    # Phone requests keep their separate identity-checked listener.
+                    remote_server = make_server(app, 0, remote_only=True)
+                    threading.Thread(target=remote_server.serve_forever, daemon=True).start()
+                    remote.start(remote_server.server_address[1])
+                saved_server = remember_server(store, preferred_port, port)
+                url = remote.identity.url if remote else f"http://127.0.0.1:{port}"
+                if getattr(args, "port_file", None):
+                    args.port_file.write_text(str(port))
+                print(f"Holdview: {url}\nWorkspace: {store.root}", flush=True)
+                if not getattr(args, "no_browser", False):
+                    webbrowser.open(url)
                 server.serve_forever(poll_interval=.2)
             except KeyboardInterrupt:
                 pass
             finally:
-                server.server_close()
+                if saved_server:
+                    forget_server(*saved_server)
+                if server:
+                    server.server_close()
                 app.jobs.close()
                 if remote:
                     remote.stop()

@@ -172,7 +172,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     if (!current()) return;
     if (signal) {
       if ($(".header-trend")) $(".header-trend").innerHTML = miniSignal(signal, ticker, esc);
-      if ($("#holdingAction")) $("#holdingAction").innerHTML = actionPill(signal.action, esc);
+      if ($("#holdingAction")) $("#holdingAction").innerHTML = actionPill(signal.action, esc, { log: false });
     }
     const holdingQuote = state.data.portfolio.holdings.find((h) => h.ticker === ticker);
     const weightNode = $(".ticker-weight");
@@ -951,7 +951,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         clearTimeout(fibTimer);
       };
       const show = (row) => {
-        $("#chartReadout").innerHTML =
+        // The crosshair can still fire after the chart was replaced (another stock or tab); skip it then.
+        const readout = $("#chartReadout");
+        if (!readout || !row) return;
+        readout.innerHTML =
           `<b>` +
           `${esc(timeText(row))}` +
           `</b>` +

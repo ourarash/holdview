@@ -20,7 +20,7 @@ export function setupDailyRefresh({ state, api, esc, modal, refresh, renderView,
     if(current.summary?.tickers_with_errors)reasons.push(current.summary.tickers_with_errors+(current.summary.tickers_with_errors===1?' stock could not update':' stocks could not update'));
     button.classList.toggle('is-refreshing', running());
     button.setAttribute('aria-busy', String(running()));
-    button.querySelector('span').textContent = running() ? 'Refreshing…' : 'Refresh all stocks';
+    button.querySelector('span').textContent = running() ? 'Refreshing' : 'Refresh';
     button.setAttribute('aria-label', running() ? 'View refresh progress' : 'Refresh all stocks');
     const optionalIssues = Number(Boolean(current?.summary?.news_unavailable)) + Number(Boolean(current?.summary?.fundamentals_unavailable));
     const optSuffix = optionalIssues ? ' · ' + optionalIssues + ' source' + (optionalIssues === 1 ? ' needs' : 's need') + ' attention' : '';

@@ -66,7 +66,7 @@
   <p class="fine">macOS &amp; Linux · Python 3.11+ · works with Merrill, Schwab &amp; plain CSVs</p>
   <div class="hero-stage">
     <figure class="shot hero-shot">
-      <img src="images/home-dashboard-light.png" data-light-src="images/home-dashboard-light.png" data-dark-src="images/home-dashboard-dark.png" width="2560" height="1520" alt="Holdview Home view showing Portfolio snapshot across Schwab Taxable and Merrill Rollover IRA, asset mix bar, largest holdings, account coverage, and the Files sidebar grouped by role">
+      <img src="images/home-dashboard-light.png" data-light-src="images/home-dashboard-light.png" data-dark-src="images/home-dashboard-dark.png" width="2560" height="1520" alt="Holdview Today view showing the market outlook, your portfolio value with today's change, top gainers and losers, and the Files sidebar grouped by role">
     </figure>
     <svg class="hero-lines" viewBox="0 0 1200 463" aria-hidden="true">
       <g class="hl hl-parchment">
@@ -225,6 +225,8 @@
     <p class="prose">Read broker research PDFs right inside Holdview with full-document search, page jumps, and figure clipping—or press <kbd>E</kbd> to edit any Markdown brief or investment policy in ProseMirror with dated revisions and conflict guards.</p>
     <ul class="notes">
       <li><strong>Page &amp; quote citations:</strong> Click any citation link to open the exact page; attach a whole PDF, current page, or selected passage straight to the agent dock.</li>
+      <li><strong>Drop in files, Holdview files them:</strong> Add a mix of research PDFs and saved Stock Story pages to a stock, or just save them to Downloads. Holdview reads each first page for the publisher, report type, date and stock, names it plainly, and files it under the right ticker.</li>
+      <li><strong>One Files tab per stock:</strong> Readable names, sortable columns, publication and added dates, newer copies replacing older ones, and removals you can undo.</li>
       <li><strong>Instant local search:</strong> Press <kbd>Cmd/Ctrl+K</kbd> to jump to any ticker, search local Markdown notes and PDFs, or open a real Yahoo Finance chart on demand.</li>
     </ul>
   </div>
@@ -333,7 +335,7 @@
     <div class="phone-mock">
       <div class="phone-screen">
         <div class="phone-status" aria-hidden="true"><span class="phone-island"></span></div>
-        <img src="images/phone-remote-light.png" data-light-src="images/phone-remote-light.png" data-dark-src="images/phone-remote-dark.png" width="780" height="1520" loading="lazy" alt="Holdview mobile layout showing the Portfolio snapshot, asset mix, and top navigation tabs on a smartphone">
+        <img src="images/phone-remote-light.png" data-light-src="images/phone-remote-light.png" data-dark-src="images/phone-remote-dark.png" width="780" height="1520" loading="lazy" alt="Holdview on a phone showing the Today view with the market outlook and today's portfolio movers">
         <div class="phone-home" aria-hidden="true"><span></span></div>
       </div>
     </div>
@@ -401,6 +403,7 @@
         <li>Your broker exports, PDFs, briefs, and journal stay in <code>~/holdview-workspace</code>, completely outside any code directory.</li>
         <li>Press <kbd>Cmd/Ctrl+K</kbd> and type a ticker like <code>NVDA</code> right away for a live keyless Yahoo Finance chart.</li>
         <li>Sign in with your existing <code>codex</code>, <code>claude</code>, or <code>agy</code> CLI whenever you want agent reviews or chat.</li>
+        <li>Install it from Chrome's address bar to give Holdview its own window, with real tabs named after each page in Chrome's tabbed app mode.</li>
       </ul>
       <a class="button" href="https://github.com/ourarash/holdview#quick-start">Read the README</a>
     </article>

@@ -45,7 +45,7 @@ export function briefReader({whoElse = '', html, ticker, saved, evidence, figure
   const body = (nodes) => nodes.map((node) => node.outerHTML).join("");
   const lead = leadNodes.length ? body(leadNodes) : "";
   const visible = sections.filter((section) => section.nodes.length).map((section, index) => ({...section, index}));
-  const glance = compact ? "" : briefGlance(visible, {ticker, lead, esc});
+  const glance = compact ? "" : briefGlance(visible, {ticker, lead, saved, esc});
   const stances = briefStances(root, {signal, saved, capture, esc}); // marks quoted passages before sections are serialized
   quietSources(root);
   labeledGrid(root);

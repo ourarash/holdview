@@ -1,5 +1,5 @@
 """One cached, dated quote for portfolio values, decisions and headers."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 import threading
 
@@ -40,7 +40,10 @@ def refresh_quote(store, ticker):
         row = {'source': 'yahoo', 'quote_price': str(price), 'quote_timestamp': str(stamp),
                'fetched': now(), 'currency': meta.get('currency') or 'USD',
                'company_name': meta.get('longName') or meta.get('shortName') or '',
-               'regular_start': str(regular.get('start') or ''), 'regular_end': str(regular.get('end') or '')}
+               'regular_start': str(regular.get('start') or ''), 'regular_end': str(regular.get('end') or ''),
+               # The session's range so far, fresher than the saved daily bar between history refreshes.
+               'day_high': _number(meta.get('regularMarketDayHigh')), 'day_low': _number(meta.get('regularMarketDayLow')),
+               'day_volume': _number(meta.get('regularMarketVolume'))}
         with store.lock:
             store.put_rows(path, [row])
         return {'quote': latest_quote(store, ticker), 'cached': False}
@@ -101,7 +104,77 @@ def latest_quote(store, ticker, fallback=None):
     current = datetime.now(timezone.utc).timestamp()
     best["market_status"] = ("Open" if int(start) <= current < int(end) else "Closed") if start and end else "Unknown"
     best.update(_previous_close(store, ticker, best["as_of"]))
+    ranges = quote_ranges(store, ticker, best, saved)
+    if ranges:
+        best["ranges"] = ranges
     return best
+
+
+def _number(value):
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return ''
+    return str(number) if number.is_finite() and number > 0 else ''
+
+
+def quote_ranges(store, ticker, quote, saved=None):
+    """Today's open/high/low/volume and the 52-week high and low (with dates), from daily bars plus the live quote."""
+    from .price_cache import active_base
+    rows = []
+    for row in store.rows(active_base(store, ticker) + ".csv"):
+        try:
+            high, low = Decimal(str(row["high"])), Decimal(str(row["low"]))
+        except (KeyError, InvalidOperation, TypeError):
+            continue
+        if high.is_finite() and low.is_finite() and high > 0 and low > 0:
+            rows.append((row["date"][:10], high, low, row))
+    try:
+        price = Decimal(str(quote.get("price")))
+    except (InvalidOperation, TypeError):
+        return {}
+    day_key = quote.get("as_of", "")[:10]
+    out = {}
+    bar = next((r for r in reversed(rows) if r[0] == day_key), None)
+    saved = saved or {}
+    live_day = bool(saved.get("quote_timestamp")) and \
+        datetime.fromtimestamp(int(saved["quote_timestamp"]), timezone.utc).date().isoformat() == day_key
+    highs = [v for v in ((bar[1] if bar else None), _decimal(saved.get("day_high")) if live_day else None, price) if v]
+    lows = [v for v in ((bar[2] if bar else None), _decimal(saved.get("day_low")) if live_day else None, price) if v]
+    if bar or live_day:
+        day = {"date": day_key, "high": str(max(highs)), "low": str(min(lows))}
+        if bar and _decimal(bar[3].get("open")):
+            day["open"] = str(_decimal(bar[3]["open"]))
+        volume = (_decimal(saved.get("day_volume")) if live_day else None) or (_decimal(bar[3].get("volume")) if bar else None)
+        if volume:
+            day["volume"] = str(int(volume))
+        out["day"] = day
+    # Average daily volume over the 50 full sessions before today, to say whether today is busy.
+    volumes = [_decimal(r[3].get("volume")) for r in rows if r[0] < day_key][-50:]
+    volumes = [v for v in volumes if v]
+    if len(volumes) >= 10:
+        out["avg_volume"] = str(int(sum(volumes) / len(volumes)))
+    try:
+        start = (datetime.fromisoformat(day_key) - timedelta(days=365)).date().isoformat()
+    except ValueError:
+        start = ""
+    year = [r for r in rows if start < r[0] <= day_key] if start else []
+    if year:
+        top = max(year, key=lambda r: r[1])
+        bottom = min(year, key=lambda r: r[2])
+        high, high_date = (price, day_key) if price > top[1] else (top[1], top[0])
+        low, low_date = (price, day_key) if price < bottom[2] else (bottom[2], bottom[0])
+        out["year"] = {"high": str(high), "high_date": high_date, "low": str(low), "low_date": low_date,
+                       "from": year[0][0], "partial": len(year) < 200}
+    return out
+
+
+def _decimal(value):
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return number if number.is_finite() and number > 0 else None
 
 
 def _previous_close(store, ticker, as_of):

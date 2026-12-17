@@ -1,6 +1,5 @@
 /* Approved review mock: calm system typography, serif brand, clear evidence hierarchy. */
 :root{--font-reading:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.workspace-header .brand-name{font-family:Georgia,"Times New Roman",serif;font-weight:700}
 .document-reading,.review-view,.chat-message-card{font-family:var(--font-reading)}
 .document-reading .reading-sheet,.review-view .markdown,.chat-message-card .markdown{font-family:var(--font-reading);font-size:15px;line-height:1.75;letter-spacing:0;max-width:74ch;color:var(--text-main)}
 .document-reading h2,.review-view h2{font-family:var(--font-reading);font-size:24px;line-height:1.3;letter-spacing:-.5px}
@@ -163,3 +162,4 @@ button.brief-stance-chip{cursor:pointer}button.brief-stance-chip:hover{border-co
 .brief-stance-verdict-pill[data-stance="0"]{color:var(--text-muted)}
 .brief-stance-reason{font:13px/1.5 var(--font-reading);color:var(--text-main);min-width:0}
 @media(max-width:560px){.brief-stance-board{grid-template-columns:max-content minmax(0,1fr)}.brief-stance-reason{grid-column:1/-1;padding-top:0;border-top:0}}
+.brief-eyebrow-date{margin-left:10px;padding-left:10px;border-left:1px solid var(--border);letter-spacing:.4px;text-transform:none;font-weight:500;color:var(--text)}

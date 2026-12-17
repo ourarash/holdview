@@ -122,3 +122,104 @@ def test_all_cached_collection_marks_recent_without_new_imports_and_tracks_story
     assert state['results'][0]['story_archive'] == 'research/web/nvda-story.mhtml'
     assert state['results'][0]['story_status'] == 'unchanged'
     assert 'marked recent' in state['events'][-1]['text']
+
+
+SAVED_RUN = {'status': 'needs_review',
+             'reports': [{'provider': 'BofA', 'status': 'unconfirmed', 'review_id': 'r1', 'path': 'research/review/NVDA/b.pdf'},
+                         {'provider': 'Morningstar', 'status': 'unchanged', 'path': 'research/NVDA/reports/m.pdf'},
+                         {'provider': 'CFRA', 'status': 'unchanged', 'path': 'research/NVDA/reports/c.pdf'}],
+             'story': {'archive': 'research/web/nvda.mhtml', 'context': 'research/web/nvda.md', 'duplicate': False}}
+
+
+def test_a_report_waiting_for_a_check_finishes_the_run_without_offering_a_retry(store):
+    batch = MerrillBatch(store, collector=lambda *_a, **_k: dict(SAVED_RUN))
+    batch.start(['NVDA'])
+    state = settled(batch)
+    assert state['status'] == 'needs_review'
+    assert state['events'][-1]['text'] == 'Collection finished. One report needs your check: keep it or discard it above.'
+    assert 'Continue' not in state['events'][-1]['text']
+    with pytest.raises(ValueError, match='No unfinished stocks'):
+        batch.resume()
+
+
+def test_deciding_the_last_flagged_report_completes_the_collection(store, monkeypatch):
+    import holdview.merrill_batch as module
+    monkeypatch.setattr(module, 'decide_review', lambda _s, review_id, decision: {
+        'id': review_id, 'status': 'discarded' if decision == 'discard' else 'kept', 'library_path': 'research/NVDA/reports/b.pdf'})
+    batch = MerrillBatch(store, collector=lambda *_a, **_k: dict(SAVED_RUN))
+    batch.start(['NVDA'])
+    settled(batch)
+    state = batch.review('r1', 'discard')
+    assert state['status'] == 'completed' and state['results'][0]['status'] == 'completed'
+    assert state['events'][-1]['text'] == 'All reports checked. Collection complete.'
+
+
+def test_a_retry_that_fails_early_keeps_what_the_earlier_attempt_saved(store):
+    runs = iter([{'status': 'partial', 'reports': SAVED_RUN['reports'][1:] + [{'provider': 'BofA', 'status': 'error', 'error': 'x'}],
+                  'story': SAVED_RUN['story']},
+                 {'status': 'needs_attention', 'error': 'The Stock Story report links are unavailable.'}])
+    batch = MerrillBatch(store, collector=lambda *_a, **_k: next(runs))
+    batch.start(['NVDA'])
+    assert settled(batch)['status'] == 'partial'
+    batch.resume()
+    state = settled(batch)
+    [row] = state['results']
+    assert row['status'] == 'needs_attention'
+    assert {r['provider']: r['status'] for r in row['reports']} == {'Morningstar': 'unchanged', 'CFRA': 'unchanged'}
+    assert row['story'] and row['story_archive'] == 'research/web/nvda.mhtml' and row['unchanged'] == 2
+
+
+def test_stocks_a_stopped_retry_never_reached_keep_their_earlier_result(store):
+    runs = iter([{'status': 'partial', 'missing': ['CFRA']}, {'status': 'partial', 'missing': ['CFRA']},
+                 {'status': 'login_required', 'error': 'Sign in'}])
+    batch = MerrillBatch(store, collector=lambda *_a, **_k: next(runs))
+    batch.start(['NVDA', 'ORCL'])
+    settled(batch)
+    batch.resume()
+    state = settled(batch)
+    assert state['status'] == 'login_required'
+    assert {r['ticker']: r['status'] for r in state['results']} == {'NVDA': 'login_required', 'ORCL': 'partial'}
+
+
+def test_an_app_restart_during_a_retry_keeps_the_earlier_result(store):
+    entered, release = threading.Event(), threading.Event()
+    runs = iter([dict(SAVED_RUN, status='partial', missing=['CFRA']), None])
+    def collect(*_a, **_k):
+        run = next(runs)
+        if run is None:
+            entered.set(); release.wait(3)
+            return {'status': 'stopped'}
+        return run
+    batch = MerrillBatch(store, collector=collect)
+    batch.start(['NVDA'])
+    settled(batch)
+    batch.resume()
+    assert entered.wait(3)
+    restarted = MerrillBatch(store).status()  # the app restarts while the retry runs
+    release.set()
+    assert restarted['status'] == 'stopped'
+    [row] = restarted['results']
+    assert row['status'] == 'partial' and row['story_archive'] == 'research/web/nvda.mhtml'
+
+
+def test_a_decision_made_during_a_retry_is_not_lost(store, monkeypatch):
+    import holdview.merrill_batch as module
+    monkeypatch.setattr(module, 'decide_review', lambda _s, review_id, decision: {
+        'id': review_id, 'status': 'discarded', 'library_path': ''})
+    entered, release = threading.Event(), threading.Event()
+    runs = iter([dict(SAVED_RUN, status='partial', missing=['X']), None])
+    def collect(*_a, **_k):
+        run = next(runs)
+        if run is None:
+            entered.set(); release.wait(3)
+            return {'status': 'needs_attention', 'error': 'Links unavailable'}
+        return run
+    batch = MerrillBatch(store, collector=collect)
+    batch.start(['NVDA'])
+    settled(batch)
+    batch.resume()
+    assert entered.wait(3)
+    batch.review('r1', 'discard')
+    release.set()
+    [row] = settled(batch)['results']
+    assert {r['provider']: r['status'] for r in row['reports']}['BofA'] == 'discarded'

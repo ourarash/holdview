@@ -60,3 +60,29 @@ def test_refresh_all_skips_sec_filings_for_funds_classified_after_import(demo, m
     result = refresh_all(demo)
     assert result['tickers']['MSFT']['filings'] == 'skipped: ETF/fund'
     assert looked_up == ['NVDA']
+
+
+def test_a_weekly_batch_with_a_failed_review_is_not_called_complete(demo):
+    class FailingRunner(RecordingRunner):
+        def run(self, agent, prompt, **kwargs):
+            raise ValueError('Reviewer unavailable')
+    jobs = Jobs(demo, FailingRunner()); batches = WeeklyReviews(demo, jobs)
+    batches.start({'tickers':['NVDA','MSFT']})
+    for _ in range(300):
+        result = batches.list()[0]
+        if result['status'] not in {'queued', 'running'}: break
+        time.sleep(.02)
+    assert result['status'] == 'partial'
+    assert {i['status'] for i in result['items']} == {'failed'}
+    jobs.close()
+
+
+def test_holdings_of_an_interrupted_weekly_batch_do_not_stay_running(demo):
+    from holdview.store import markdown_record
+    demo.write('reviews/batch-old.md', markdown_record({'id':'old','kind':'weekly_batch','created':'2026-12-01T00:00:00+00:00','status':'running',
+        'items':[{'ticker':'NVDA','status':'completed'},{'ticker':'MSFT','status':'running'},{'ticker':'AAPL','status':'queued'}]}, '# Weekly'))
+    jobs = Jobs(demo, RecordingRunner())
+    [run] = [r for r in WeeklyReviews(demo, jobs).list() if r['id'] == 'old']
+    assert run['status'] == 'interrupted'
+    assert [i['status'] for i in run['items']] == ['completed', 'interrupted', 'interrupted']
+    jobs.close()

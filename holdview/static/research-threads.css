@@ -62,3 +62,5 @@
 .research-notice.is-error { color:var(--text-danger); }
 .utility-tab.has-run-update::after { content:""; display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--primary); margin-left:5px; vertical-align:middle; }
 .is-research-run .discuss-heading { min-width:0; }
+/* A working agent's current step, e.g. "Reading CFRA Stock Report · 6 of 14 parts done · 20s ago". */
+.research-review-card .research-now { color:var(--text-muted); font-size:11.5px; line-height:1.35; overflow-wrap:anywhere; }

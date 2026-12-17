@@ -1,4 +1,5 @@
 import {preparePdfImports,pdfImportPreview,pdfImportDetails} from "./pdf-import-preview.js";
+import { looksLikeResearch } from "./inbox-ui.js";
 export function setupImportUI({ api, esc, modal, refresh, toast, manualImportDialog }) {
   const $ = (s) => document.querySelector(s);
   async function encode(file) {
@@ -13,11 +14,11 @@ export function setupImportUI({ api, esc, modal, refresh, toast, manualImportDia
       "Import broker exports or research",
       `<div class="button-row"><button class="pill-btn" data-action="fresh-data">Check Downloads` +
         ` inbox</button><span id="importInboxHint" class="help"></span></div><div id="importDropZone"` +
-        ` class="import-drop-zone"><strong>Drop your Merrill export pack or research` +
-        ` PDFs</strong><p>Holdings, tax lots, quarterly activity and yearly realized gain/loss files.` +
+        ` class="import-drop-zone"><strong>Drop your Merrill export pack, research` +
+        ` PDFs or saved Stock Story pages</strong><p>Holdings, tax lots, quarterly activity and yearly realized gain/loss files.` +
         ` Merrill headers are recognized exactly; no column mapping.</p><label class="pill-btn">Choose` +
-        ` files<input id="csvFile" aria-label="Broker CSVs or research PDFs" type="file"` +
-        ` accept=".csv,.pdf" multiple></label></div><p class="help">Use the tabular Download/Export` +
+        ` files<input id="csvFile" aria-label="Broker CSVs, research PDFs or saved pages" type="file"` +
+        ` accept=".csv,.pdf,.mhtml,.mht" multiple></label></div><p class="help">Use the tabular Download/Export` +
         ` files. Account/Portfolio Summary is a free-form report and cannot be imported.</p><div` +
         ` id="importPreview" aria-live="polite"></div><button class="pill-btn" id="manualImport">Other` +
         ` CSV / manual mapping</button>`,
@@ -25,8 +26,17 @@ export function setupImportUI({ api, esc, modal, refresh, toast, manualImportDia
     const inboxHint = $("#importInboxHint");
     const checkInbox = async () => {
       const result = await api("/api/inbox/scan", {});
-      if (inboxHint.isConnected)
-        inboxHint.textContent = result.selected.length + " new recognized CSVs waiting";
+      if (!inboxHint.isConnected) return;
+      // Say what is actually waiting: research files by stock as well as broker spreadsheets.
+      const research = result.candidates.filter(looksLikeResearch);
+      const stocks = [...new Set(research.map((r) => r.identity?.ticker).filter(Boolean))];
+      const parts = [];
+      if (research.length)
+        parts.push(`${research.length} research file${research.length === 1 ? "" : "s"}` +
+          (stocks.length ? ` for ${stocks.slice(0, 3).join(", ")}${stocks.length > 3 ? ` +${stocks.length - 3}` : ""}` : ""));
+      if (result.selected.length)
+        parts.push(`${result.selected.length} broker export${result.selected.length === 1 ? "" : "s"}`);
+      inboxHint.textContent = parts.length ? parts.join(" · ") + " waiting in Downloads" : "Nothing new in Downloads";
     };
     checkInbox().catch(() => {});
     const inboxTimer = setInterval(() => {
@@ -53,9 +63,24 @@ export function setupImportUI({ api, esc, modal, refresh, toast, manualImportDia
     try {
       if (!files.length) throw Error("this needs at least one export or PDF");
       const csv = files.filter((f) => f.name.toLowerCase().endsWith(".csv")),
-        pdf = files.filter((f) => f.name.toLowerCase().endsWith(".pdf"));
-      if (csv.length + pdf.length !== files.length)
-        throw Error("this needs CSV export files or original PDFs");
+        pdf = files.filter((f) => f.name.toLowerCase().endsWith(".pdf")),
+        pages = files.filter((f) => /\.(mhtml?|html?)$/i.test(f.name));
+      if (csv.length + pdf.length + pages.length !== files.length)
+        throw Error("this needs CSV exports, research PDFs or saved web pages (.mhtml)");
+      // Saved pages (a Merrill Stock Story, say) need no preview: each one names its stock.
+      if (pages.length) {
+        let added = 0;
+        for (const file of pages) {
+          const saved = await api("/api/research/web/upload", await encode(file));
+          if (!saved.duplicate) added++;
+        }
+        toast(`${added ? `Added ${added} saved page${added === 1 ? "" : "s"}` : "Saved pages were already in this workspace"}`);
+        await refresh(false);
+        if (!csv.length && !pdf.length) {
+          target.textContent = "";
+          return;
+        }
+      }
       if (csv.length === 1 && !pdf.length) {
         const text = await csv[0].text(),
           inspected = await api("/api/import/inspect", { content: text });

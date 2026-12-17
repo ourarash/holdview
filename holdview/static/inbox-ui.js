@@ -8,8 +8,32 @@ const labels = {
   transactions: "Activity",
   realized: "Realized gain/loss",
   pdf: "Optional research PDF",
+  web: "Saved web page",
   unknown: "Not recognized",
 };
+const RESEARCH = ["pdf", "web"];
+const day = (iso) =>
+  iso ? new Date(iso + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "";
+// "CFRA Stock Report · Dec 1, 2026" from what the file's own first page says.
+function reportLabel(r) {
+  const who = r.identity || {};
+  const what = [who.provider !== "Merrill" ? who.provider : "", who.report_type].filter(Boolean).join(" ") ||
+    (r.kind === "web" ? "Saved web page" : "Research PDF");
+  return [what, day(who.report_date)].filter(Boolean).join(" · ");
+}
+// A file looks like research when Holdview found a stock or a research publisher in it. Payslips,
+// receipts and other personal PDFs in Downloads are neither, and stay out of the way.
+export const looksLikeResearch = (r) => RESEARCH.includes(r.kind) && Boolean(r.identity?.ticker || r.identity?.provider);
+// Research files grouped by the stock they are about; files with no stock come last, keyed "".
+function researchGroups(candidates) {
+  const groups = new Map();
+  for (const r of candidates.filter(looksLikeResearch)) {
+    const key = r.identity?.ticker || "";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  return [...groups].sort(([a], [b]) => (!a) - (!b) || a.localeCompare(b));
+}
 export function inboxBanner({ data, esc, button }) {
   const inbox = data.inbox;
   if (!inbox) return "";
@@ -22,7 +46,8 @@ export function inboxBanner({ data, esc, button }) {
     (r) =>
       r.kind !== "unknown" &&
       !r.superseded &&
-      (r.kind !== "pdf" ||
+      (!RESEARCH.includes(r.kind) ||
+        symbols.includes(r.identity?.ticker) ||
         symbols.some(
           (symbol) =>
             r.name.toUpperCase().startsWith(symbol) &&
@@ -128,8 +153,52 @@ export function setupInboxUI(host) {
     selection = picks;
     const sameDefaults = JSON.stringify([...picks].sort()) === JSON.stringify([...inbox.selected].sort());
     previewed = sameDefaults && inbox.preview ? [...picks].sort() : [];
+    const companies = Object.fromEntries(
+      (state.data.portfolio?.holdings || []).map((h) => [h.ticker, h.quote?.company_name || h.description || ""]),
+    );
+    const groups = researchGroups(inbox.candidates);
+    const research = groups.length
+      ? `<section class="inbox-research" aria-label="Research for your stocks"><h3>Research for your stocks</h3>` +
+        groups
+          .map(([ticker, rows]) => {
+            // A file Holdview could not place is added on its own; a placed one only needs a correction.
+            const one = ticker ? "Edit" : "Add as research";
+            const named = rows.filter((r) => r.identity?.ticker_from === "file name").length;
+            const list = rows
+              .map(
+                (r) =>
+                  `<li><span class="inbox-report">${esc(reportLabel(r))}</span><small>${esc(r.name)}` +
+                  `${r.identity?.ticker_from === "file name" ? ` · <span class="text-warning">stock matched from the file name</span>` : ""}` +
+                  `</small>${r.kind === "pdf" ? button(one, "inbox-pdf", `data-id="${esc(r.id)}"${ticker ? ` aria-label="Edit details for ${esc(r.name)}"` : ""}`) : ""}</li>`,
+              )
+              .join("");
+            if (!ticker)
+              return `<div class="inbox-group"><div class="inbox-group-head"><strong>Stock not recognized</strong>` +
+                `<small>Say which stock each one covers</small></div><ul>${list}</ul></div>`;
+            return `<div class="inbox-group"><div class="inbox-group-head"><strong>${esc(ticker)}</strong>` +
+              `${companies[ticker] ? `<small>${esc(companies[ticker])}</small>` : ""}` +
+              `${button(`Add ${rows.length === 1 ? "to" : `all ${rows.length} to`} ${ticker} research`, "inbox-research", `data-stock="${esc(ticker)}" data-ids="${esc(rows.map((r) => r.id).join(","))}"`, true)}</div>` +
+              `<ul>${list}</ul>` +
+              `<p class="help">${named ? "Check the file-name matches before adding." : `Each file's first page names ${esc(ticker)}.`}` +
+              ` Originals stay in your folder.</p></div>`;
+          })
+          .join("") +
+        `</section>`
+      : "";
+    const others = inbox.candidates.filter((r) => RESEARCH.includes(r.kind) && !looksLikeResearch(r));
+    const otherList = others.length
+      ? `<details class="inbox-others"><summary>${others.length} other PDF${others.length === 1 ? "" : "s"} in this folder` +
+        ` <small>no stock or research publisher found in them</small></summary><ul>` +
+        others
+          .map((r) => `<li><span>${esc(r.name)}</span>${button("Add as research", "inbox-pdf", `data-id="${esc(r.id)}"`)}</li>`)
+          .join("") +
+        `</ul></details>`
+      : "";
+    const exports = inbox.candidates.filter((r) => !RESEARCH.includes(r.kind));
     target.innerHTML =
-      `<p class="help">` +
+      research +
+      otherList +
+      `<h3 class="inbox-exports-title">Broker exports</h3><p class="help">` +
       `${esc(inbox.folder)}` +
       ` · checked ` +
       `${new Date().toLocaleTimeString()}` +
@@ -137,7 +206,7 @@ export function setupInboxUI(host) {
       ` class="inbox-table"><thead><tr><th></th><th>File</th><th>Recognized as</th><th>As of /` +
       ` accounts</th><th></th></tr></thead><tbody>` +
       "".concat(
-        inbox.candidates
+        exports
           .map(
             (r) =>
               `<tr><td>` +
@@ -175,7 +244,7 @@ export function setupInboxUI(host) {
               ) +
               `</td></tr>`,
           )
-          .join("") || '<tr><td colspan="5">No new files in the last 14 days.</td></tr>',
+          .join("") || '<tr><td colspan="5">No new broker exports in the last 14 days.</td></tr>',
       ) +
       `</tbody></table></div><div class="button-row">` +
       `${button("Preview selected files", "inbox-preview", "", true)}` +
@@ -208,12 +277,12 @@ export function setupInboxUI(host) {
     selection = null;
     modal(
       "Get fresh data",
-      `<p>Download your exports in your browser, then preview them here. This panel checks for` +
-        ` arrivals every 30 seconds.</p><div class="button-row">` +
+      `<p>Download exports and research in your own browser; they show up here, sorted by stock.` +
+        ` Holdview checks again every 30 seconds.</p><div class="button-row">` +
         `${button("Inbox settings", "inbox-settings")}` +
         `${button("Choose files manually", "import")}` +
-        `</div><div id="guidedDownloads"></div><section id="inboxResults" aria-live="polite">Checking` +
-        ` Downloads…</section><div id="inboxEvidence">` +
+        `</div><section id="inboxResults" aria-live="polite">Checking` +
+        ` Downloads…</section><div id="guidedDownloads"></div><div id="inboxEvidence">` +
         `${evidencePanel({ data: state.data, esc, button, money })}` +
         `</div>`,
     );
@@ -263,8 +332,8 @@ export function setupInboxUI(host) {
         `${esc(row.name)}` +
         `</p>` +
         `${field("Descriptive title", "name", "text", row.name, "required")}` +
-        `${field("Ticker(s)", "tickers", "text", "", 'placeholder="For example: ORCL" required')}` +
-        `${field("Report date (from document, if stated)", "report_date", "date")}` +
+        `${field("Ticker(s)", "tickers", "text", row.identity?.ticker || "", 'placeholder="For example: ORCL" required')}` +
+        `${field("Report date (from document, if stated)", "report_date", "date", row.identity?.report_date || "")}` +
         `${field("Original source URL (optional)", "source_url", "url")}` +
         `<div id="pdfRequests"></div><label class="setup-confirm"><input type="checkbox"` +
         ` name="confirmed" required> I checked the ticker, date and any selected missing items against` +
@@ -322,6 +391,16 @@ export function setupInboxUI(host) {
     else if (name === "inbox-settings") settings();
     else if (name === "inbox-scan") await scan();
     else if (name === "inbox-pdf") pdf(target.dataset.id);
+    else if (name === "inbox-research") {
+      const result = await api("/api/inbox/research", {
+        ticker: target.dataset.stock,
+        selected: target.dataset.ids.split(","),
+        confirmed: true,
+      });
+      await refresh(false);
+      await scan();
+      toast(result.message);
+    }
     else if (name === "inbox-preview") {
       const result = await api("/api/inbox/preview", { selected: selected() });
       previewed = selected().sort();

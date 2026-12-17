@@ -17,7 +17,7 @@ import { setupActionUI, quickDecision, QUICK_RECHECK_DAYS } from "./action-ui.js
 import { setupTickerView } from "./ticker-view.js";
 import { mountNewsPage } from "./news-page.js";
 import { metricInfoHtml } from "./market-panels.js";
-import { setupTickerQuotes } from './ticker-quotes.js';
+import { setupTickerQuotes, rememberQuote } from './ticker-quotes.js';
 import { setupJobsUI } from "./jobs-ui.js";
 import { setupPdfViewer } from "./pdf-viewer.js";
 import { setupDataDialogs } from "./data-dialogs.js";
@@ -44,6 +44,7 @@ import { inboxBanner, setupInboxUI } from "./inbox-ui.js";
 import { evidencePanel, evidenceHelp } from "./evidence-ui.js";
 import { claimHelp } from "./claim-help.js";
 import { researchLibrary } from "./research-library.js";
+import { setupMarketOutlook } from "./market-outlook.js";
 import { updateTickerCollectionFreshness } from "./merrill-freshness.js";
 import { rememberBriefPosition } from './brief-position.js';
 const $ = (s) => document.querySelector(s),
@@ -290,6 +291,7 @@ async function loadDeferredSections(seq, deferred) {
         .catch(() => {}),
     );
   }
+  if (list.includes("home_radar")) tasks.push(loadRadar(seq));
   if (list.includes("filings")) {
     tasks.push(
       api("/api/state/section?name=filings")
@@ -305,6 +307,20 @@ async function loadDeferredSections(seq, deferred) {
   await Promise.allSettled(tasks);
 }
 
+// Today's radar (news, movers and why they moved) arrives after the rest of the page.
+function loadRadar(seq) {
+  if (state._radarLoad?.seq === seq) return state._radarLoad.promise;
+  const promise = api("/api/state/section?name=home_radar")
+    .then((res) => {
+      if (state._refreshSeq !== seq || !state.data) return;
+      state.data.home_radar = res.home_radar || {};
+      state.data.deferred = (state.data.deferred || []).filter((k) => k !== "home_radar");
+      if (state.view === "home" || state.view === "portfolio") renderView();
+    })
+    .catch(() => {});
+  state._radarLoad = { seq, promise };
+  return promise;
+}
 async function refresh(render = true, { reloadDeferred = false } = {}) {
   const seq = (state._refreshSeq = (state._refreshSeq || 0) + 1);
   const prev = state.data;
@@ -317,6 +333,7 @@ async function refresh(render = true, { reloadDeferred = false } = {}) {
     if (!state.data.filings?.length && prev.filings?.length) {
       state.data.filings = prev.filings;
     }
+    if (!state.data.home_radar && prev.home_radar) state.data.home_radar = prev.home_radar;
     if (!Object.keys(state.data.signals || {}).length && Object.keys(prev.signals || {}).length) {
       state.data.signals = prev.signals;
     }
@@ -332,9 +349,95 @@ async function refresh(render = true, { reloadDeferred = false } = {}) {
   renderFiles();
   renderContexts();
   remoteUI.sync();
+  // Home and Portfolio are built around the radar: on a first load there, wait for it rather than draw empty cards.
+  if (render && !state.data.home_radar && deferred.includes("home_radar") && ["home", "portfolio"].includes(state.view)) await loadRadar(seq);
   if (render) renderView();
   if (deferred.length) loadDeferredSections(seq, deferred);
 }
+// Cmd/Ctrl-click or middle-click on a stock or a main view opens it in a new tab
+// (a new app tab when Holdview is installed in Chrome's tabbed mode).
+const pageLinkTarget = (target) => target.closest?.("[data-ticker]:not([data-action]), .tab-nav [data-view]");
+function pageLink(el) {
+  const hash = el.dataset.ticker
+    ? "#view=ticker&ticker=" + encodeURIComponent(el.dataset.ticker) + (el.dataset.tab ? "&tab=" + encodeURIComponent(el.dataset.tab) : "")
+    : "#view=" + encodeURIComponent(el.dataset.view);
+  return location.origin + location.pathname + hash;
+}
+function openInNewTab(e) {
+  if (!(e.metaKey || e.ctrlKey || e.button === 1)) return;
+  const el = pageLinkTarget(e.target);
+  if (!el) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  window.open(pageLink(el), "_blank", "noopener");
+}
+document.addEventListener("click", openInNewTab, true);
+document.addEventListener("auxclick", openInNewTab, true);
+// Stocks and views are buttons, so Chrome would show no link menu for them. On a right-click, an invisible
+// real link is laid over the item first, so Chrome's own menu offers "Open link in new tab / app window".
+function removeLinkOverlay() {
+  document.querySelector(".page-link-overlay")?.remove();
+}
+document.addEventListener("pointerdown", (e) => {
+  if (e.target.closest?.(".page-link-overlay")) return;
+  removeLinkOverlay();
+  if (!(e.button === 2 || (e.button === 0 && e.ctrlKey && /Mac/.test(navigator.platform)))) return;
+  const el = pageLinkTarget(e.target);
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const link = document.createElement("a");
+  link.className = "page-link-overlay";
+  link.href = pageLink(el);
+  link.tabIndex = -1;
+  link.setAttribute("aria-hidden", "true");
+  link.textContent = el.textContent.trim().slice(0, 80);
+  Object.assign(link.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+  // A plain click on the overlay still does what clicking the item does.
+  link.addEventListener("click", (ev) => {
+    if (ev.metaKey || ev.ctrlKey) return;
+    ev.preventDefault();
+    removeLinkOverlay();
+    el.click();
+  });
+  link.addEventListener("pointerleave", () => setTimeout(removeLinkOverlay, 300));
+  document.body.append(link);
+}, true);
+addEventListener("scroll", removeLinkOverlay, true);
+// Fallback when Chrome's link menu isn't shown: a small menu of our own.
+function closeLinkMenu() {
+  document.querySelector(".page-link-menu")?.remove();
+}
+document.addEventListener("contextmenu", (e) => {
+  closeLinkMenu();
+  const el = pageLinkTarget(e.target);
+  if (!el) return;
+  e.preventDefault();
+  const url = pageLink(el);
+  const menu = document.createElement("div");
+  menu.className = "page-link-menu";
+  menu.setAttribute("role", "menu");
+  menu.innerHTML =
+    '<button type="button" role="menuitem" data-link-menu="open">Open in new tab</button>' +
+    '<button type="button" role="menuitem" data-link-menu="copy">Copy link</button>';
+  menu.style.left = Math.min(e.clientX, innerWidth - 190) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - 90) + "px";
+  menu.addEventListener("click", async (ev) => {
+    const which = ev.target.closest("[data-link-menu]")?.dataset.linkMenu;
+    ev.stopPropagation();
+    closeLinkMenu();
+    if (which === "open") window.open(url, "_blank", "noopener");
+    if (which === "copy") {
+      await navigator.clipboard?.writeText(url).catch(() => {});
+      toast("Link copied");
+    }
+  });
+  document.body.append(menu);
+  menu.querySelector("button").focus();
+});
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.(".page-link-menu")) closeLinkMenu(); }, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLinkMenu(); }, true);
+addEventListener("blur", closeLinkMenu);
+addEventListener("scroll", closeLinkMenu, true);
 function renderFiles() {
   filesUI.render();
 }
@@ -401,6 +504,7 @@ function renderView() {
       recent: jobActivity(),
     });
     sessionUI.mount();
+    marketOutlookUI.mount();
   } else if (state.view === "portfolio")
     content.innerHTML = portfolioView();
   else if (state.view === "news")
@@ -418,8 +522,46 @@ function renderView() {
     loadTickerTab().catch(showError);
   } else if (state.view === "pdf") return;
 }
+// Files picked on a stock's page: sent one at a time (each stays well under the upload limit),
+// identified by the server and filed under that stock.
+async function addFilesToStock(input) {
+  const ticker = input.dataset.symbol, files = [...input.files];
+  input.value = "";
+  if (!files.length) return;
+  const label = document.querySelector(".ticker-tools [data-action=ticker-add-files]");
+  label?.classList.add("is-busy");
+  label?.setAttribute("aria-busy", "true");
+  const added = [], same = [], held = [], skipped = [], failed = [];
+  try {
+    for (const file of files) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      try {
+        const r = await api("/api/research/files", { ticker, files: [{ name: file.name, data: btoa(binary) }] });
+        for (const a of r.added) (a.duplicate ? same : added).push(a.label);
+        held.push(...r.held);
+        skipped.push(...r.skipped);
+      } catch (error) {
+        failed.push(`${file.name}: ${error.message}`);
+      }
+    }
+  } finally {
+    label?.classList.remove("is-busy");
+    label?.removeAttribute("aria-busy");
+  }
+  const parts = [];
+  if (added.length) parts.push(`Added to ${ticker}: ${added.join("; ")}`);
+  if (same.length) parts.push(`${same.length} already saved`);
+  for (const h of held) parts.push(`${h.name} is about ${h.ticker}, so it was not added`);
+  if (skipped.length) parts.push(`Skipped ${skipped.length} that ${skipped.length === 1 ? "is" : "are"} not a PDF or saved page`);
+  parts.push(...failed);
+  toast(parts.join(" · ") || "Nothing was added");
+  if (added.length) await refresh();
+}
 document.addEventListener("change", (event) => {
   const name = event.target.name;
+  if (name === "ticker-add-files") return addFilesToStock(event.target);
   if(name==="researchArea")return navigate("research","",event.target.value);
   const insiderKeys = { insiderTicker: "ticker", insiderDays: "days", insiderBig: "big", insiderUnplanned: "unplanned" };
   if (insiderKeys[name])
@@ -700,6 +842,23 @@ async function openFile(path) {
       `${data.hash}` +
       `</details></div>`);
 }
+// Opens a file in a window over the current page (the Files tab stays where it was).
+async function previewFile(path) {
+  const file = state.data.files.find((f) => f.path === path);
+  const title = file?.title?.replace(/ · Extracted text.*$/, "") || path.split("/").pop();
+  const full = `<button type="button" class="pill-btn" data-file="${esc(path)}">Open full page</button>`;
+  if (path.toLowerCase().endsWith(".pdf")) {
+    modal(title, `<div class="file-preview"><iframe title="${esc(title)}" src="/api/file?path=${encodeURIComponent(path)}"></iframe><div class="button-row">${full}</div></div>`);
+    return;
+  }
+  const data = await api("/api/file?path=" + encodeURIComponent(path));
+  const original = file?.capture_archive
+    ? `<a class="pill-btn" href="/api/research/original?path=${encodeURIComponent(file.capture_archive)}" target="_blank" rel="noopener">Open saved page ↗</a>`
+    : "";
+  modal(title, `<div class="file-preview">` +
+    (path.endsWith(".md") ? `<div class="markdown reading-sheet">${markdown(data.content)}</div>` : `<pre style="overflow:auto">${esc(data.content)}</pre>`) +
+    `<div class="button-row">${original}${full}</div></div>`);
+}
 async function editFile(path) {
   const data = await api("/api/file?path=" + encodeURIComponent(path));
   if (!data.editable)
@@ -729,6 +888,50 @@ function attach(a) {
   $("#appShell").classList.remove("dock-closed");
   renderContexts();
   toast("Evidence attached; nothing has been sent yet");
+}
+async function askNewsItem(button, { isMacro = false, symbol = "" } = {}) {
+  const targetTicker = isMacro ? "" : (symbol || state.ticker);
+  const title = button.dataset.title || (isMacro ? "this macro headline" : "this article");
+  const src = button.dataset.source || "";
+  const dt = button.dataset.date || "";
+  const url = button.dataset.url || "";
+  const topic = button.dataset.topic || "macro";
+  const articleId = button.dataset.articleId || "";
+  let articlePath = button.dataset.articlePath || "";
+  let articleHash = button.dataset.articleHash || "";
+
+  if (!articlePath && articleId && button.dataset.gated !== "1") {
+    button.disabled = true;
+    try {
+      const res = await api(`/api/news/reader?id=${encodeURIComponent(articleId)}`);
+      if (res?.ok && !res.gated && res.path) {
+        articlePath = res.path;
+        articleHash = res.hash || "";
+      }
+    } catch {
+      // Fall back to headline and URL if no local reader copy is available.
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  document.querySelector("#appShell")?.classList.remove("dock-closed");
+  const meta = `${src ? ` (${src}` : ""}${dt ? `${src ? ", " : " ("}${dt}` : ""}${src || dt ? ")" : ""}`;
+  const urlPart = url ? ` · ${url}` : "";
+  const prompt = isMacro
+    ? `Assess how this ${topic} development${articlePath ? " in the attached article" : ""} ("${title}"${src ? `, ${src}` : ""}${dt ? ` on ${dt}` : ""}${urlPart}) affects my current holdings and risks.`
+    : `Analyze ${articlePath ? "the attached article" : "this recent headline"} for ${targetTicker} against my current holding and thesis: "${title}"${meta}${urlPart}.`;
+
+  agentUI.compose(
+    prompt,
+    targetTicker && targetTicker !== "MACRO" ? { ticker: targetTicker } : undefined,
+  );
+  if (articlePath) {
+    if (!state.attachments.some((x) => x.path === articlePath)) {
+      state.attachments.push({ path: articlePath, ...(articleHash ? { hash: articleHash } : {}), label: title });
+    }
+    renderContexts();
+  }
 }
 function renderContexts() {
   if (!state.data) return;
@@ -860,6 +1063,7 @@ document.addEventListener("click", async (e) => {
       return;
     }
     if (t.dataset.settingsPanel) return inboxUI.action("inbox-settings", t);
+    if (t.dataset.previewFile) return await previewFile(t.dataset.previewFile);
     if (t.dataset.file) {
       $("#modal").close();
       return await openFile(t.dataset.file);
@@ -896,8 +1100,9 @@ document.addEventListener("click", async (e) => {
     const a = t.dataset.action,
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
-    const tickerMenu = t.closest(".ticker-more");
-    if (tickerMenu) tickerMenu.open = false;
+    if (a === "market-outlook-ask") return await marketOutlookUI.ask();
+    // Any action closes the stock page's ⋯ menu, including the shortcuts that sit beside it.
+    if (t.closest(".ticker-actions")) document.querySelectorAll(".ticker-more[open]").forEach((menu) => (menu.open = false));
     if(a==="show-original"){
       const section=t.closest('.review-view').querySelector('.review-original');section.open=true;section.scrollIntoView({block:'start',behavior:'smooth'});return;
     }
@@ -949,7 +1154,11 @@ document.addEventListener("click", async (e) => {
       return;
     }
     if (a === "holding-prev" || a === "holding-next") return reading.step(a === "holding-next" ? 1 : -1);
-    if (a === "refresh-all" || a === "daily-refresh") return await dailyRefresh.start();
+    if (a === "refresh-all" || a === "daily-refresh") {
+      // One refresh for the whole page: market and holding quotes (Today's top cards) alongside prices and filings.
+      marketOutlookUI.refresh().catch(() => {});
+      return await dailyRefresh.start();
+    }
     if (a === "refresh-details") return dailyRefresh.inspect();
     if (a === "review-all") {
       await api("/api/reviews/batch", {});
@@ -1022,7 +1231,8 @@ document.addEventListener("click", async (e) => {
       if (state.view === "ticker" && state.tab === "chart") renderView();
     } else if (a === "privacy") {
       $("#privacyOverlay").hidden = !$("#privacyOverlay").hidden;
-      document.title = $("#privacyOverlay").hidden ? "Holdview" : "Budget";
+      if ($("#privacyOverlay").hidden) syncTitle();
+      else document.title = "Budget";
     } else if (a === "refresh" || a === "refresh-market") {
       await refreshMarket(a === "refresh-market" ? state.data.watchlist.map((w) => w.ticker) : undefined);
     } else if (a === "search") searchDialog();
@@ -1242,15 +1452,28 @@ document.addEventListener("click", async (e) => {
         "Review the latest cached Macro & Geopolitical headlines and Treasury rates in my workspace relative to my current portfolio allocation and sector weights.",
       );
     } else if (a === "ask-macro-item") {
-      const title = t.dataset.title || "this macro headline";
-      const src = t.dataset.source || "";
-      const dt = t.dataset.date || "";
-      const url = t.dataset.url || "";
-      const topic = t.dataset.topic || "macro";
-      document.querySelector("#appShell")?.classList.remove("dock-closed");
-      agentUI.compose(
-        `Assess how this ${topic} development ("${title}"${src ? `, ${src}` : ""}${dt ? ` on ${dt}` : ""}${url ? ` · ${url}` : ""}) affects my current holdings and risks.`,
-      );
+      await askNewsItem(t, { isMacro: true });
+    } else if (a === "refresh-ticker-all") {
+      // One refresh for the ticker page: latest price, key numbers and headlines together.
+      const targetTicker = symbol || state.ticker;
+      t.disabled = true;
+      toast(`Refreshing ${targetTicker}: price, key numbers and news…`);
+      try {
+        const [quote, news, fund] = await Promise.allSettled([
+          api("/api/quotes/refresh", { ticker: targetTicker }),
+          api("/api/collect/news", { tickers: [targetTicker] }),
+          api("/api/collect/fundamentals", { tickers: [targetTicker], force: true }),
+        ]);
+        if (quote.status === "fulfilled") rememberQuote(state, targetTicker, quote.value.quote);
+        await refresh(false);
+        if (state.view === "ticker" && state.ticker === targetTicker) await loadTickerTab();
+        const failed = [["price", quote], ["news", news], ["key numbers", fund]]
+          .filter(([, r]) => r.status === "rejected" || (r.value?.errors?.length && !r.value?.updated)).map(([name]) => name);
+        if (failed.length) showError(new Error(`Could not refresh ${targetTicker} ${failed.join(" and ")}; saved data was kept.`));
+        else toast(`${targetTicker} updated`);
+      } finally {
+        t.disabled = false;
+      }
     } else if (a === "refresh-ticker-news") {
       const targetTicker = symbol || state.ticker;
       t.disabled = true;
@@ -1300,16 +1523,7 @@ document.addEventListener("click", async (e) => {
         },
       });
     } else if (a === "ask-news-item") {
-      const targetTicker = symbol || state.ticker;
-      const title = t.dataset.title || "this article";
-      const src = t.dataset.source || "";
-      const dt = t.dataset.date || "";
-      const url = t.dataset.url || "";
-      document.querySelector("#appShell")?.classList.remove("dock-closed");
-      agentUI.compose(
-        `Analyze this recent headline for ${targetTicker} against my current holding and thesis: "${title}"${src ? ` (${src}` : ""}${dt ? `, ${dt}` : ""}${src ? ")" : ""}${url ? ` · ${url}` : ""}.`,
-        targetTicker && targetTicker !== "MACRO" ? { ticker: targetTicker } : undefined,
-      );
+      await askNewsItem(t, { symbol });
     } else if (a === "metric-info") {
       const d = t.dataset;
       const info = metricInfoHtml(
@@ -1324,6 +1538,40 @@ document.addEventListener("click", async (e) => {
         `Review the latest SEC XBRL fundamentals, margin profile, cash/debt position, and valuation multiples cached for ${targetTicker} relative to my position size and tax lots.`,
         targetTicker && targetTicker !== "MACRO" ? { ticker: targetTicker } : undefined,
       );
+    } else if (a === "research-remove-cancel") {
+      const box = t.closest("details.file-remove");
+      if (box) { box.open = false; box.querySelector("summary")?.focus(); }
+    } else if (a === "research-remove-many") {
+      const paths = JSON.parse(t.dataset.paths || "[]");
+      t.disabled = true;
+      const ids = [];
+      try {
+        for (const path of paths) ids.push((await api("/api/research/remove", { path, confirmed: true })).id);
+      } finally {
+        t.disabled = false;
+        await refresh();
+      }
+      toast(`Removed ${ids.length} older version${ids.length === 1 ? "" : "s"}`, async () => {
+        for (const id of ids) await api("/api/research/restore", { id });
+        await refresh();
+        toast(`Restored ${ids.length} file${ids.length === 1 ? "" : "s"}`);
+      });
+    } else if (a === "research-remove") {
+      // Moves the file to the workspace's Removed folder; nothing is erased, and Undo puts it back.
+      t.disabled = true;
+      try {
+        const removed = await api("/api/research/remove", { path: t.dataset.path, confirmed: true });
+        await refresh();
+        toast(removed.message, async () => {
+          const back = await api("/api/research/restore", { id: removed.id });
+          await refresh();
+          toast(back.message);
+        });
+      } finally {
+        t.disabled = false;
+      }
+    } else if (a === "ticker-add-files") {
+      document.querySelector('input[name="ticker-add-files"]')?.click();
     } else if (a === "fast-collect-merrill") {
       agentUI.collectMerrill(t.dataset.symbol || "");
     } else if (a === "merrill-chat") {
@@ -1439,13 +1687,93 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && !$("#privacyOverlay").hidden) {
     $("#privacyOverlay").hidden = true;
-    document.title = "Holdview";
+    syncTitle();
+  }
+  // Esc closes the stock page's ⋯ menu and returns focus to its button.
+  const menu = e.key === "Escape" && document.querySelector(".ticker-more[open], details.file-remove[open]");
+  if (menu) {
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
   }
 });
+// Holdings table headers sort the table: a new column starts high-to-low (A–Z for tickers), a second click flips it.
+document.addEventListener("click", (e) => {
+  const th = e.target.closest?.("[data-holdings-sort]");
+  if (!th) return;
+  const key = th.dataset.holdingsSort;
+  if ((state.holdingsSort || "value") === key) state.holdingsDirection = state.holdingsDirection === "asc" ? "desc" : "asc";
+  else {
+    state.holdingsSort = key;
+    state.holdingsDirection = key === "ticker" ? "asc" : "desc";
+  }
+  renderView();
+});
+// Files tab headers sort its table: dates start newest first, names A–Z; a second click flips it.
+document.addEventListener("click", (e) => {
+  const th = e.target.closest?.("[data-files-sort]");
+  if (!th) return;
+  const key = th.dataset.filesSort;
+  if ((state.filesSort || "date") === key) state.filesDirection = (state.filesDirection || "desc") === "asc" ? "desc" : "asc";
+  else {
+    state.filesSort = key;
+    state.filesDirection = key === "date" ? "desc" : "asc";
+  }
+  renderView();
+});
+// A click anywhere outside the ⋯ menu (or a file's remove dropdown) closes it.
+document.addEventListener("click", (e) => {
+  for (const menu of document.querySelectorAll(".ticker-more[open], details.file-remove[open]")) if (!menu.contains(e.target)) menu.open = false;
+});
+// Opening a file's remove dropdown closes any other and says which briefs still cite the file.
+document.addEventListener("toggle", async (e) => {
+  const box = e.target;
+  if (!box.matches?.("details.file-remove") || !box.open) return;
+  for (const other of document.querySelectorAll("details.file-remove[open]")) if (other !== box) other.open = false;
+  const note = box.querySelector(".file-remove-cited");
+  if (!box.dataset.path || !note) return;
+  try {
+    const plan = await api("/api/research/remove", { path: box.dataset.path });
+    if (plan.cited_by?.length && note) {
+      note.textContent = `Cited by the ${plan.cited_by.join(", ")} brief${plan.cited_by.length === 1 ? "" : "s"}; those citations won't open while it's removed.`;
+      note.hidden = false;
+    }
+  } catch {}
+}, true);
 $("#modal").addEventListener("click", (e) => {
   if (e.target === $("#modal")) $("#modal").close();
 });
 document.documentElement.dataset.theme = localStorage.getItem("holdview-theme") || "graphite-dark";
+// Installed as an app, the window's title bar (with its back and reload buttons) takes this color; follow the theme.
+// Each window or app tab is named after what it shows ("AAPL · Market", "Portfolio"), most telling part first.
+const TICKER_TABS = { brief: "Brief", market: "Market", chart: "Chart", lots: "Lots & tax", journal: "Journal", files: "Files", review: "Past reviews" };
+function syncTitle() {
+  if (!$("#privacyOverlay")?.hidden) return; // the privacy screen keeps its neutral title
+  const route = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+  const fileTitle = (path) =>
+    (state.data?.files?.find((f) => f.path === path)?.title || String(path || "").split("/").pop() || "File").replace(/\.(pdf|md)$/i, "");
+  const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : "");
+  const page =
+    route.view === "ticker" && route.ticker ? route.ticker + (TICKER_TABS[route.tab] ? " · " + TICKER_TABS[route.tab] : "")
+    : route.view === "file" || route.view === "pdf" ? fileTitle(route.path)
+    : route.view === "job" ? (() => {
+        const job = state.data?.jobs?.find((j) => j.id === route.id) || state.data?.research_runs?.find?.((j) => j.id === route.id);
+        return job?.ticker ? job.ticker + " · " + (job.kind === "review" ? "Review run" : "Brief run") : "Research run";
+      })()
+    : route.view === "research" ? "Research" + (route.tab && route.tab !== "sources" ? " · " + cap(route.tab) : "")
+    : route.view === "journal" ? (route.tab === "scorecard" ? "Journal · Scorecard" : "Journal")
+    : route.view === "portfolio" ? "Portfolio"
+    : route.view === "news" ? "News"
+    : "Today";
+  document.title = page + " — Holdview";
+}
+function syncThemeColor() {
+  const css = getComputedStyle(document.documentElement);
+  const color = (css.getPropertyValue("--bg-titlebar") || css.getPropertyValue("--bg-app")).trim();
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && color) meta.content = color;
+}
+syncThemeColor();
+new MutationObserver(syncThemeColor).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 function openTickerChart(raw) {
   const ticker = raw.trim().toUpperCase();
   if (!/^[A-Z0-9^][A-Z0-9.^-]{0,24}$/.test(ticker))
@@ -1616,6 +1944,7 @@ const router = setupRouting({
   openFile,
   openJob,
   showError,
+  onRoute: syncTitle,
 });
 const researchTools = setupResearchTools({
   state,
@@ -1685,7 +2014,7 @@ const sessionUI = setupSessionUI({
   field,
   formTask,
   refresh,
-  refreshAll: () => dailyRefresh.start(),
+  refreshAll: () => { marketOutlookUI.refresh().catch(() => {}); return dailyRefresh.start(); },
   navigate,
   showJob,
   button,
@@ -1750,21 +2079,31 @@ const workflows = setupWorkflowUI({
 setupPanelLayout();
 const workspaceChrome = setupWorkspaceChrome();
 const dailyRefresh = setupDailyRefresh({state,api,esc,modal,refresh,renderView,showError});
+const marketOutlookUI = setupMarketOutlook({state,api,esc,attach,agentUI,toast});
 
 // Loading text remains selectable while startup controls stay protected.
 const openingMessage = $("#workspaceOpening");
-if (openingMessage) document.body.append(openingMessage);
+// It floats outside the shell, so line it up with the main column; the side panels may already be open.
+const placeOpening = () => {
+  const column = $("#mainContent")?.getBoundingClientRect();
+  if (!openingMessage || !column?.width) return;
+  openingMessage.style.left = column.left + "px";
+  openingMessage.style.right = Math.max(0, innerWidth - column.right) + "px";
+};
+const openingWatch = new ResizeObserver(placeOpening);
+if (openingMessage) { document.body.append(openingMessage); placeOpening(); openingWatch.observe($("#mainContent")); }
+const closeOpening = () => { openingWatch.disconnect(); openingMessage?.remove(); };
 refresh(false)
   .then(async () => {
     await router.restore();
     $("#appShell").inert = false;
-    openingMessage?.remove();
+    closeOpening();
     dailyRefresh.opened();
     await agentUI.restore();
   })
   .catch((error) => {
     $("#appShell").inert = false;
-    openingMessage?.remove();
+    closeOpening();
     showError(error);
   });
 

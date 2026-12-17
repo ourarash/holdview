@@ -130,6 +130,28 @@ def test_loading_message_is_selectable_and_panel_width_survives_reload(browser_p
     assert round(page.locator('.repo-sidebar').bounding_box()['width'])==round(before+20)
 
 
+
+@pytest.mark.parametrize('width',[1440,1000])
+def test_loading_skeleton_stays_between_the_open_side_panels(browser_page,width):
+    page=browser_page;held=[]
+    page.set_viewport_size({'width':width,'height':800})
+    page.evaluate('localStorage.setItem("holdview-dock-open","1")')
+    page.route('**/api/state',lambda route:held.append(route))
+    page.reload(wait_until='domcontentloaded')
+    expect(page.get_by_role('status').filter(has_text='Opening your workspace')).to_be_visible()
+    page.wait_for_timeout(400)  # Let the agents panel finish sliding open.
+    opening=page.locator('#workspaceOpening').bounding_box()
+    dock=page.locator('#discussPanel').bounding_box()
+    sidebar=page.locator('.repo-sidebar')
+    assert opening['x']+opening['width']<=dock['x']+1
+    if sidebar.is_visible():
+        box=sidebar.bounding_box()
+        assert opening['x']>=box['x']+box['width']-1
+    for route in held:route.continue_()
+    page.unroute('**/api/state')
+    page.locator('#appShell:not([inert])').wait_for()
+    expect(page.locator('#workspaceOpening')).to_have_count(0)
+
 def test_home_leads_with_account_diagrams_and_ticker_requests_are_secondary(browser_page,app):
     page=browser_page
     expect(page.locator('#mainContent .home-tab-panel > .card').first).to_have_class('card snapshot-card')

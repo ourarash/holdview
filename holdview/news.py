@@ -28,6 +28,20 @@ YAHOO_RSS = "https://feeds.finance.yahoo.com/rss2.0/headline?s={ticker}&region=U
 GOOGLE_NEWS_RSS = "https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
 CNBC_MACRO_RSS = "https://www.cnbc.com/id/100727362/device/rss/rss.html"
 FED_PRESS_RSS = "https://www.federalreserve.gov/feeds/press_all.xml"
+# Free publisher headline feeds: titles and teasers only. The links open the publisher's own site,
+# where a subscriber's browser login unlocks the full story; Holdview never signs in for them.
+PUBLISHER_MACRO_RSS = (
+    ("Bloomberg", "https://feeds.bloomberg.com/markets/news.rss"),
+    ("Bloomberg", "https://feeds.bloomberg.com/economics/news.rss"),
+    ("Bloomberg", "https://feeds.bloomberg.com/technology/news.rss"),
+    ("Bloomberg", "https://feeds.bloomberg.com/business/news.rss"),
+    ("Bloomberg", "https://feeds.bloomberg.com/politics/news.rss"),
+    ("WSJ", "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain"),
+    ("WSJ", "https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness"),
+    ("WSJ", "https://feeds.content.dowjones.io/public/rss/RSSWSJD"),
+    ("WSJ", "https://feeds.content.dowjones.io/public/rss/socialeconomyfeed"),
+    ("WSJ", "https://feeds.content.dowjones.io/public/rss/RSSWorldNews"),
+)
 FINNHUB_BASE = "https://finnhub.io/api/v1"
 FINNHUB_COMPANY_NEWS = f"{FINNHUB_BASE}/company-news"
 FINNHUB_GENERAL_NEWS = f"{FINNHUB_BASE}/news"
@@ -41,7 +55,7 @@ PROVIDER_BACKOFF_SECONDS = 15 * 60
 GOOGLE_RSS_BACKOFF_SECONDS = 60 * 60
 RETENTION_DAYS = 30
 TICKER_RETENTION_MAX_ITEMS = 500
-MACRO_RETENTION_MAX_ITEMS = 600
+MACRO_RETENTION_MAX_ITEMS = 1200
 SUMMARY_MAX_CHARS = 1500
 DEFAULT_FETCH_LIMIT = 50
 DEFAULT_MACRO_LIMIT = 100
@@ -1394,6 +1408,29 @@ def _alias_lookup_map(items_list: list[dict]) -> dict[str, str]:
     return lookup
 
 
+def _attach_ticker(card: dict, entry: dict) -> None:
+    """Add a ticker to a News card, keeping the primary ticker on the highest-priority holding."""
+    if not any(t["ticker"] == entry["ticker"] for t in card["tickers"]):
+        card["tickers"].append(entry)
+    # Direct holding > macro/roundup, then higher weight.
+    card["tickers"].sort(
+        key=lambda t: (
+            1 if t["ticker"] != "MACRO" else 0,
+            1 if t.get("relevance") == "direct" else 0,
+            float(t.get("weight_total") or 0),
+        ),
+        reverse=True,
+    )
+    primary = card["tickers"][0]
+    card["ticker"] = primary["ticker"]
+    card["scope"] = primary["scope"]
+    card["weight_total"] = primary["weight_total"]
+    if primary.get("relevance"):
+        card["relevance"] = primary["relevance"]
+    elif card.get("relevance") is not None and primary["ticker"] == "MACRO":
+        card.pop("relevance", None)
+
+
 def all_news_view(store, position_state=None):
     """Aggregate cached macro and holding headlines with exact cross-ticker dedupe for the News page."""
     p = position_state if position_state is not None else portfolio(store, raw=True)
@@ -1409,6 +1446,21 @@ def all_news_view(store, position_state=None):
     cards: list[dict] = []
     index_by_key: dict[str, int] = {}
     macro_rec = load_news_record(store, "MACRO")
+
+    def _named_holdings(title: str, summary: str) -> list[str]:
+        return [
+            h_sym
+            for h_sym in weights
+            if classify_ticker_relevance(
+                h_sym,
+                title,
+                summary,
+                asset_type=meta.get(h_sym, {}).get("asset_type", "stock"),
+                company_name=meta.get(h_sym, {}).get("name", ""),
+                aliases=aliases_map.get(h_sym, ()),
+                known_tickers=known_tickers,
+            ) == "direct"
+        ]
 
     for path in iter_ticker_news_paths(store):
         sym = path.stem.upper()
@@ -1488,25 +1540,7 @@ def all_news_view(store, position_state=None):
                     index_by_key[k] = idx
             else:
                 card = cards[match_idx]
-                if not any(t["ticker"] == sym for t in card["tickers"]):
-                    card["tickers"].append(ticker_entry)
-                # Keep primary ticker anchored on highest-priority holding (direct > macro/roundup, then higher weight).
-                card["tickers"].sort(
-                    key=lambda t: (
-                        1 if t["ticker"] != "MACRO" else 0,
-                        1 if t.get("relevance") == "direct" else 0,
-                        float(t.get("weight_total") or 0),
-                    ),
-                    reverse=True,
-                )
-                primary = card["tickers"][0]
-                card["ticker"] = primary["ticker"]
-                card["scope"] = primary["scope"]
-                card["weight_total"] = primary["weight_total"]
-                if primary.get("relevance"):
-                    card["relevance"] = primary["relevance"]
-                elif card.get("relevance") is not None and primary["ticker"] == "MACRO":
-                    card.pop("relevance", None)
+                _attach_ticker(card, ticker_entry)
                 if len(summary) > len(card.get("summary") or ""):
                     card["summary"] = summary
                 if image and not card.get("image"):
@@ -1516,6 +1550,11 @@ def all_news_view(store, position_state=None):
                     card["aliases"] = merged_aliases
                 for k in dedupe_keys:
                     index_by_key[k] = match_idx
+
+            if is_macro:
+                # A market-wide headline (Bloomberg, WSJ, CNBC…) that names a holding also belongs to that holding.
+                for h_sym in _named_holdings(title, summary):
+                    _attach_ticker(card, {"ticker": h_sym, "scope": "holding", "weight_total": weights[h_sym], "relevance": "direct"})
 
     cards.sort(key=lambda r: (r["published_at"] or r["published"], r["weight_total"]), reverse=True)
     counts: dict[str, int] = {}
@@ -1876,6 +1915,12 @@ def refresh_news(
     }
 
 
+def _drop_query_param(url: str, name: str) -> str:
+    parts = urlsplit(url)
+    kept = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != name]
+    return urlunsplit(parts._replace(query=urlencode(kept)))
+
+
 def refresh_macro_news(store, *, limit=DEFAULT_MACRO_LIMIT, fetcher=None, max_age_seconds=0, now_dt=None):
     """Fetch, merge, and cache macro, rate, policy, and geopolitical headlines in research/news/MACRO.json."""
     if fetcher is None and (store.path("DEMO.md").exists() or os.environ.get("HOLDVIEW_E2E") == "1"):
@@ -1921,11 +1966,17 @@ def refresh_macro_news(store, *, limit=DEFAULT_MACRO_LIMIT, fetcher=None, max_ag
     rss_sources = [
         ("Federal Reserve RSS", FED_PRESS_RSS, "rates"),
         ("CNBC World RSS", CNBC_MACRO_RSS, "auto"),
+        *((name, url, "auto") for name, url in PUBLISHER_MACRO_RSS),
     ]
     for source_name, rss_url, topic_mode in rss_sources:
         try:
             raw = _call_fetcher(fetcher, rss_url)
-            collected.extend(parse_rss(raw, limit=limit, source=source_name, source_url=rss_url, topic=topic_mode, fetched_at=attempt))
+            parsed = parse_rss(raw, limit=limit, source=source_name, source_url=rss_url, topic=topic_mode, fetched_at=attempt)
+            for item in parsed:
+                # WSJ tags each feed's links with ?mod=…; drop it so one story from two feeds keeps one URL.
+                if item.get("url") and "wsj.com/" in item["url"]:
+                    item["url"] = _drop_query_param(item["url"], "mod")
+            collected.extend(parsed)
             if "rss" not in providers:
                 providers.append("rss")
         except Exception as exc:

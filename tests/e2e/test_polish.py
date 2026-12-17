@@ -218,7 +218,8 @@ def test_delete_brief_only_can_cancel_delete_and_undo_without_an_agent_run(brows
     expect(page.get_by_role('button', name='Choose sources & create brief', exact=True)).to_be_visible()
     assert not store.path('briefs/NVDA.md').exists()
     page.get_by_label('More ticker actions', exact=True).click()
-    expect(page.get_by_role('button', name='Create brief', exact=True)).to_be_visible()
+    # Creating a brief lives on the Brief tab itself; the header has no second brief button.
+    expect(page.get_by_role('button', name='Create brief', exact=True)).to_have_count(0)
     expect(page.get_by_role('button', name='Delete brief…', exact=True)).to_have_count(0)
     expect(page.get_by_role('button', name='Delete brief & start fresh…', exact=True)).to_have_count(0)
     page.get_by_label('More ticker actions', exact=True).click()
@@ -289,7 +290,8 @@ def test_pdf_details_assign_a_company_without_changing_original(browser_page,app
     tree=page.locator('#fileTree')
     tree.get_by_role('button',name='Open ORCL workspace',exact=True).click()
     page.get_by_role('button',name='Files',exact=True).click()
-    expect(page.locator('#tickerContent')).to_contain_text(report['name'])
+    # The Files tab names a report by its recorded publisher and series.
+    expect(page.locator('#tickerContent')).to_contain_text('CFRA Stock Report')
     page.reload()
     expect(page).to_have_url(re.compile('ticker=ORCL&tab=files'))
     assert store.path(report['path']).read_bytes()==original
@@ -315,3 +317,62 @@ def test_brief_library_shows_ticker_and_chart_decision_keeps_chart_tab(browser_p
     page.get_by_label('Why this decision?', exact=True).fill('Chart trend confirmed')
     page.get_by_role('button', name='Save decision', exact=True).click()
     expect(page).to_have_url(re.compile('ticker=NVDA&tab=chart'))
+
+
+@pytest.mark.e2e_browser
+def test_agents_panel_stays_open_or_closed_across_reload(browser_page):
+    page=browser_page
+    shell=page.locator('#appShell')
+    expect(shell).to_have_class(re.compile(r'\bdock-closed\b'))
+    page.locator('#agentsLauncher').click()
+    expect(shell).not_to_have_class(re.compile(r'\bdock-closed\b'))
+    page.reload()
+    expect(shell).not_to_have_class(re.compile(r'\bdock-closed\b'))
+    expect(page.locator('#agentsLauncher')).to_have_attribute('aria-expanded','true')
+    page.locator('#agentsLauncher').click()
+    page.reload()
+    page.locator('#appShell:not([inert])').wait_for(state='attached')
+    expect(shell).to_have_class(re.compile(r'\bdock-closed\b'))
+
+
+def test_holdview_can_be_installed_as_an_app_with_back_and_reload_buttons(browser_page, app):
+    page = browser_page
+    href = page.locator('link[rel=manifest]').get_attribute('href')
+    response = page.request.get(app['url'] + href)
+    assert response.ok and response.headers['content-type'].startswith('application/manifest+json')
+    manifest = response.json()
+    # minimal-ui is what gives the installed window its own back and reload buttons.
+    assert manifest['display'] == 'minimal-ui' and manifest['start_url'] == '/' and manifest['scope'] == '/'
+    # Chrome's tabbed app window first, falling back to minimal-ui where tabs aren't supported.
+    assert manifest['display_override'][:2] == ['tabbed', 'minimal-ui'] and manifest['tab_strip']['new_tab_button']['url'] == '/'
+    # Cmd/Ctrl-click on a main view opens it in a new tab and leaves this one where it was.
+    with page.context.expect_page() as opened:
+        page.locator('.tab-nav [data-view=portfolio]').click(modifiers=['ControlOrMeta'])
+    assert opened.value.url.endswith('#view=portfolio')
+    opened.value.close()
+    assert 'view=portfolio' not in page.url
+    # Each window or app tab is named after its page.
+    page.locator('.tab-nav [data-view=portfolio]').click()
+    expect(page).to_have_title('Portfolio — Holdview')
+    page.goto(app['url'] + '/#view=ticker&ticker=AAPL&tab=market'); page.reload()
+    expect(page).to_have_title('AAPL · Market — Holdview')
+    page.goto(app['url'] + '/#view=home'); page.reload()
+    expect(page).to_have_title('Today — Holdview')
+    # A right-click lays a real link over the item, so Chrome's own menu offers "Open link in new tab / app window".
+    page.locator('.tab-nav [data-view=news]').click(button='right')
+    overlay = page.locator('a.page-link-overlay')
+    expect(overlay).to_have_attribute('href', re.compile(r'#view=news$'))
+    # A plain click on it still just switches view, in this tab.
+    overlay.click()
+    expect(overlay).to_have_count(0)
+    expect(page).to_have_url(re.compile('view=news'))
+    sizes = {icon['sizes'] for icon in manifest['icons']}
+    assert {'192x192', '512x512'} <= sizes
+    assert any(icon.get('purpose') == 'maskable' for icon in manifest['icons'])
+    for icon in manifest['icons']:
+        assert page.request.get(app['url'] + icon['src']).ok, icon['src']
+    # The title bar follows the light/dark theme.
+    meta = page.locator('meta[name=theme-color]')
+    dark = meta.get_attribute('content')
+    page.evaluate("document.documentElement.dataset.theme = 'graphite-light'")
+    expect(meta).not_to_have_attribute('content', dark)

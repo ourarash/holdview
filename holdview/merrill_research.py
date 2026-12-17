@@ -33,10 +33,39 @@ REPORT_LABELS = {
     'Read Full CFRA Report PDF': 'CFRA',
 }
 MAX_PDF_BYTES = 30 * 1024 * 1024
+# Providers whose Merrill link stays the same when the report is updated: CFRA's document id is
+# its publisher code and the company's CUSIP (72-G6672110-1 served both NCLH's Dec 5 and Dec 12
+# reports). The link cannot tell whether we already have the current report, so these are
+# always downloaded and compared by content.
+UPDATED_IN_PLACE = {'CFRA'}
 
 
 class CollectionStopped(Exception):
     """Cooperative cancellation; already imported evidence remains saved."""
+
+
+class ReportUnconfirmed(ValueError):
+    """A real PDF whose first page does not show it belongs to this stock and publisher."""
+
+
+# PDFs that failed those checks are kept here, outside the research library, until the user decides.
+REVIEW_INDEX = 'research/review/index.csv'
+REVIEW_FIELDS = ['id', 'ticker', 'provider', 'source_url', 'document_path', 'path', 'hash', 'reason',
+                 'captured', 'status', 'decided', 'library_path']
+
+
+class ResearchBrowserClosed(ValueError):
+    """The dedicated research Chrome window is not running, so there is nothing to connect to."""
+
+
+# Shown in the Holdview panel, which has its own Open Chrome and Continue buttons.
+BROWSER_CLOSED_MESSAGE = ('The Merrill Chrome window is not open. Click Open Chrome, sign in to Merrill '
+                          'there, then click Continue collection.')
+
+
+def browser_closed_command(ticker):
+    """The terminal equivalent of BROWSER_CLOSED_MESSAGE."""
+    return f'Open the research browser and sign in first: holdview merrill-research --ticker {ticker} --open'
 
 
 def _check_stop(should_stop):
@@ -68,7 +97,7 @@ def is_story_page(url, ticker):
     return (parsed.scheme == 'https' and parsed.hostname == 'olui2.fs.ml.com'
             and parsed.path == STORY_PATH and parsed.port in {None, 443}
             and not parsed.username and not parsed.password
-            and bool(re.fullmatch(r'/stock-story/' + re.escape(ticker_symbol(ticker)) + r'/[0-5]', parsed.fragment)))
+            and bool(re.fullmatch(r'/stock-story/' + re.escape(ticker_symbol(ticker)) + r'/\d{1,2}', parsed.fragment)))
 
 
 def chrome_profile(store):
@@ -92,7 +121,7 @@ def _endpoint(profile):
         if not 1 <= int(port) <= 65535 or not re.fullmatch(r'/devtools/browser/[a-zA-Z0-9-]+', browser_path):
             raise ValueError()
     except (OSError, ValueError):
-        raise ValueError('Open the research browser first: holdview merrill-research --ticker ORCL --open') from None
+        raise ResearchBrowserClosed(BROWSER_CLOSED_MESSAGE) from None
     return f'ws://127.0.0.1:{port}{browser_path}'
 
 
@@ -117,7 +146,7 @@ def research_browser(store, *, launch=False):
             browser = driver.chromium.connect_over_cdp(_endpoint(profile), timeout=3000)
         except (ValueError, Error):
             if not launch:
-                raise ValueError('Open the research browser and sign in first: holdview merrill-research --ticker ORCL --open') from None
+                raise ResearchBrowserClosed(BROWSER_CLOSED_MESSAGE) from None
             subprocess.Popen([
                 _chrome_executable(), f'--user-data-dir={profile}',
                 '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
@@ -185,6 +214,11 @@ def _story_page(context, ticker, *, should_stop=None):
         page = context.new_page()
         _navigate(page, target, should_stop=should_stop)
     else:
+        # Stock Story moves its address to the chapter being read (…/NVDA/5), and a reload
+        # there starts at that chapter, without the earlier ones that hold the report links.
+        # Go back to the first chapter, then load it fresh.
+        if page.url != target:
+            _navigate(page, target, should_stop=should_stop)
         _navigate(page, target, refresh=True, should_stop=should_stop)
     return page
 
@@ -237,22 +271,36 @@ def document_url(loader_url):
     return resource
 
 
-def report_links(page, ticker):
+def report_links(page, ticker, seen=()):
+    """The three named report links. `seen` holds links found while scrolling: Stock Story
+    removes earlier chapters as later ones load, so by the end they may be gone from the page."""
     if not is_story_page(page.url, ticker):
         raise ValueError('Merrill needs login or the requested Stock Story page. Complete login in Chrome, then retry.')
-    anchors = page.locator('a').evaluate_all(
+    anchors = list(seen) + page.locator('a').evaluate_all(
         '(nodes) => nodes.map(a => ({label: a.innerText, url: a.href}))')
+    # One entry per document. A Story can link two reports from one publisher in different
+    # chapters; each is checked on its own, like any other report.
     reports = {}
     for anchor in anchors:
         provider = REPORT_LABELS.get(' '.join(anchor['label'].split()))
         if provider:
             resource = document_url(anchor['url'])
-            if provider in reports and reports[provider]['document_url'] != resource:
-                raise ValueError(f'Merrill shows multiple {provider} report links; this needs inspection before collection')
-            reports[provider] = {'provider': provider, 'source_url': anchor['url'], 'document_url': resource}
+            reports.setdefault(resource, {'provider': provider, 'source_url': anchor['url'], 'document_url': resource})
     if not reports:
         raise ValueError('The Stock Story report links are unavailable. Complete login in Chrome or check whether Merrill changed the page.')
     return list(reports.values())
+
+
+# Scrolling pace, in milliseconds of page time. Stock Story loads chapters and report cards
+# lazily as they come into view, so the collector moves like a careful reader: a short
+# step, a pause, and a wait for whatever just appeared to stop changing.
+SCROLL_STEP = 0.4             # fraction of the visible height per step
+SCROLL_PAUSE_MS = 1200        # after every step
+SCROLL_LOADING_MS = 5000      # at most, extra, while content that just appeared keeps changing
+SCROLL_QUIET_MS = 1000        # content counts as loaded after this long without change
+SCROLL_BOTTOM_MS = 4000       # at the end, with all three report links found
+SCROLL_BOTTOM_MISSING_MS = 10000  # at the end, while a report link is still missing
+SCROLL_LIMIT_MS = 300_000     # the whole Story; bounded even if the page never stops growing
 
 
 def load_report_section(page, ticker, *, should_stop=None):
@@ -262,7 +310,7 @@ def load_report_section(page, ticker, *, should_stop=None):
     Include visible scroll containers and re-discover them as chapters load.
     Finding three report links alone does not mean the Story is fully loaded.
     """
-    scroll = '''({reset, labels}) => {
+    scroll = '''({mode, step, labels}) => {
         const root = document.scrollingElement;
         const nodes = [...new Set([root, ...document.querySelectorAll('body *')])].filter(el => {
             if (!el) return false;
@@ -271,34 +319,64 @@ def load_report_section(page, ticker, *, should_stop=None):
                 box.bottom > 0 && box.top < innerHeight &&
                 /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 4);
         });
-        for (const el of nodes) el.scrollTo({top: reset ? 0 :
-            Math.min(el.scrollTop + Math.max(150, el.clientHeight * .75), el.scrollHeight), behavior: 'instant'});
+        if (mode !== 'look') for (const el of nodes) el.scrollTo({top: mode === 'reset' ? 0 :
+            Math.min(el.scrollTop + Math.max(120, el.clientHeight * step), el.scrollHeight), behavior: 'instant'});
         const links = [...document.querySelectorAll('a')].filter(a =>
             labels.includes(a.innerText.replace(/\\s+/g, ' ').trim()));
         return {
+            links: links.map(a => ({label: a.innerText, url: a.href})),
             bottom: nodes.every(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 4),
             signature: JSON.stringify([nodes.map(el => [el.scrollHeight, el.clientHeight, Math.round(el.scrollTop)]),
                 document.body.innerText.length, links.map(a => a.href)]),
             providers: new Set(links.map(a => a.innerText.replace(/\\s+/g, ' ').trim())).size
         };
     }'''
-    _check_stop(should_stop)
-    page.evaluate(scroll, {'reset': True, 'labels': list(REPORT_LABELS)})
-    previous = None
-    settled = 0
-    for _ in range(120):  # Bounded even if a page keeps growing or never finishes loading.
-        _check_stop(should_stop)
-        snapshot = page.evaluate(scroll, {'reset': False, 'labels': list(REPORT_LABELS)})
-        settled = settled + 1 if snapshot['bottom'] and snapshot['signature'] == previous else 0
-        previous = snapshot['signature']
-        # Absent providers may be legitimate. Give late cards eight seconds at
-        # the bottom, record missing providers, and keep the collection partial.
-        if settled >= (6 if snapshot['providers'] >= len(REPORT_LABELS) else 16):
-            return
-        for _ in range(5):
+    waited = 0
+
+    def pause(ms):
+        nonlocal waited
+        for _ in range(max(1, ms // 100)):
             _check_stop(should_stop)
+            if waited >= SCROLL_LIMIT_MS:
+                raise ValueError('The Merrill Stock Story page did not finish loading after scrolling. Check Chrome and retry; no PDFs were downloaded.')
             page.wait_for_timeout(100)
-    raise ValueError('The Merrill Stock Story page did not finish loading after scrolling. Check Chrome and retry; no PDFs were downloaded.')
+            waited += 100
+
+    seen = {}  # (label, url) -> link, for every named report link that has been on the page
+
+    def look(mode='look'):
+        _check_stop(should_stop)
+        result = page.evaluate(scroll, {'mode': mode, 'step': SCROLL_STEP, 'labels': list(REPORT_LABELS)})
+        for link in result.get('links') or []:
+            seen.setdefault((' '.join(link['label'].split()), link['url']), link)
+        return result
+
+    def settle(limit):
+        """Wait until the page stops changing for SCROLL_QUIET_MS, or `limit` ms pass."""
+        last, quiet, spent = look(), 0, 0
+        while spent < limit and quiet < SCROLL_QUIET_MS:
+            pause(250)
+            spent += 250
+            now = look()
+            quiet = quiet + 250 if now['signature'] == last['signature'] else 0
+            last = now
+        return last
+
+    look('reset')
+    pause(SCROLL_PAUSE_MS)
+    while True:
+        look('step')
+        pause(SCROLL_PAUSE_MS)
+        snapshot = settle(SCROLL_LOADING_MS)
+        if not snapshot['bottom']:
+            continue
+        # At the end: give late chapters and report cards time to arrive. Absent providers may
+        # be legitimate, so wait longer for them, then record them missing and keep it partial.
+        found = len({label for label, _ in seen})
+        pause(SCROLL_BOTTOM_MS if found >= len(REPORT_LABELS) else SCROLL_BOTTOM_MISSING_MS)
+        final = settle(SCROLL_LOADING_MS)
+        if final['bottom'] and final['signature'] == snapshot['signature']:
+            return list(seen.values())
 
 
 def download_pdf(page, url, *, should_stop=None):
@@ -403,7 +481,6 @@ def _report_date(text, provider, today):
 
 def import_report(store, ticker, report, data, *, captured=None):
     """Keep original bytes; reject login HTML, unrelated reports and ambiguity."""
-    from .research import upload_pdf
     ticker = ticker_symbol(ticker)
     document_url(report['source_url'])
     if not isinstance(data, bytes) or not data.startswith(b'%PDF-') or len(data) > MAX_PDF_BYTES:
@@ -418,11 +495,12 @@ def import_report(store, ticker, report, data, *, captured=None):
     signatures = {'Morningstar': r'Morningstar\s+Equity\s+Analyst\s+Report',
                   'CFRA': r'\bCFRA\b', 'BofA': r'(?:BofA\s+(?:(?:GLOBAL\s+)?RESEARCH|Securities)|Bank of America)'}
     if provider not in signatures or not re.search(signatures[provider], text[:6000], re.I):
-        raise ValueError('The PDF publisher does not match its Merrill report link; it was not imported')
+        raise ReportUnconfirmed(f'The first page does not name {provider} as the publisher, so this may not be the linked report')
     symbol = re.escape(ticker) + r'(?![A-Za-z0-9.-])'
     ticker_labels = [r'(?:Trading Symbol|Ticker|Symbol)\s*:\s*' + symbol]
     if provider == 'CFRA':
-        ticker_labels.append(r'(?:NYSE|NASDAQ|AMEX)\s*:\s*' + symbol)
+        from .inbox_identity import EXCHANGE  # "NasdaqGS : AAPL", "NYSE American : X"
+        ticker_labels.append(EXCHANGE + r'\s*:\s*' + symbol)
     elif provider == 'Morningstar':
         ticker_labels.append(r'(?m)^.{2,120}\s+' + symbol + r'\s+[Q★☆]{1,5}\b')
     else:
@@ -432,7 +510,13 @@ def import_report(store, ticker, report, data, *, captured=None):
         ])
     header = text[:30_000] if provider == 'BofA' else text[:2000]
     if not any(re.search(pattern, header) for pattern in ticker_labels):
-        raise ValueError(f'The downloaded report does not establish ticker {ticker} in its header; it was not imported')
+        raise ReportUnconfirmed(f'The first page does not show {ticker} as its ticker, so it may cover another company or a whole industry')
+    return _save_report(store, ticker, report, data, text, captured=captured)
+
+
+def _save_report(store, ticker, report, data, text, *, captured=None):
+    from .research import upload_pdf
+    provider = report['provider']
     captured = captured or now()
     details = {'tickers': ticker, 'provider': provider,
                'report_type': 'Equity Analyst Report' if provider == 'Morningstar' else 'Stock Report' if provider == 'CFRA' else 'Global Research Report',
@@ -445,8 +529,79 @@ def _document_path(url):
     return urlparse(document_url(url)).path
 
 
+def _review_rows(store):
+    return store.rows(REVIEW_INDEX) if store.path(REVIEW_INDEX).exists() else []
+
+
+def _reviewed_report(store, ticker, report):
+    """The open or discarded review for this Merrill document, so a run does not download it again."""
+    if report['provider'] in UPDATED_IN_PLACE:
+        return None  # Same link, possibly a new report: download it and compare its content.
+    try:
+        target = _document_path(report['source_url'])
+    except ValueError:
+        return None
+    return next((row for row in reversed(_review_rows(store)) if row['ticker'] == ticker
+                 and row['provider'] == report['provider'] and row['document_path'] == target
+                 and row['status'] in {'pending', 'discarded'}), None)
+
+
+def hold_for_review(store, ticker, report, data, reason):
+    """Keep an unconfirmed PDF's original bytes for the user to check, outside the research library."""
+    checksum = digest(data)
+    with store.lock:
+        rows = _review_rows(store)
+        # The same bytes seen again keep their earlier review, including a discard.
+        row = next((r for r in rows if r['hash'] == checksum and r['ticker'] == ticker
+                    and r['status'] in {'pending', 'discarded'}), None)
+        if row:
+            return row
+        rel = f"research/review/{ticker}/{store.today().isoformat()} - {report['provider']} - {checksum[:10]}.pdf"
+        path = store.path(rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.write_bytes(data)
+        row = {'id': uid(), 'ticker': ticker, 'provider': report['provider'], 'source_url': report['source_url'],
+               'document_path': _document_path(report['source_url']), 'path': rel, 'hash': checksum,
+               'reason': reason, 'captured': now(), 'status': 'pending', 'decided': '', 'library_path': ''}
+        store.put_rows(REVIEW_INDEX, rows + [row], REVIEW_FIELDS)
+        return row
+
+
+def decide_review(store, review_id, decision):
+    """Keep adds the PDF to the stock's research as the user's call; discard leaves it out for good."""
+    if decision not in {'keep', 'discard'}:
+        raise ValueError('Choose keep or discard')
+    with store.lock:
+        rows = _review_rows(store)
+        row = next((r for r in rows if r['id'] == review_id), None)
+        if not row:
+            raise ValueError('That flagged report is no longer waiting for a decision')
+        if row['status'] != 'pending':
+            return row
+        if decision == 'keep':
+            data = store.path(row['path']).read_bytes()
+            if digest(data) != row['hash']:
+                raise ValueError('The flagged PDF changed on disk; it was not added')
+            saved = _save_report(store, row['ticker'], {'provider': row['provider'], 'source_url': row['source_url']}, data,
+                                 PdfReader(io.BytesIO(data)).pages[0].extract_text() or '', captured=row['captured'])
+            index = store.rows('research/index.csv')
+            for item in index:
+                if item['path'] == saved['path']:
+                    item['ticker_check'] = 'kept by you after review'
+            store.put_rows('research/index.csv', index, list(dict.fromkeys(k for item in index for k in item)))
+            row.update(status='kept', library_path=saved['path'])
+        else:
+            row['status'] = 'discarded'
+        row['decided'] = now()
+        store.put_rows(REVIEW_INDEX, rows, REVIEW_FIELDS)
+        return row
+
+
 def _cached_report(store, ticker, report):
     """Return an intact, already-imported report matching this Merrill document URL."""
+    if report['provider'] in UPDATED_IN_PLACE:
+        return None
     try:
         target_doc = _document_path(report['source_url'])
     except ValueError:
@@ -506,7 +661,7 @@ def collect_reports(store, ticker, *, capture_story=False, incremental=True, sho
             # Failure to finish the scroll is a real incomplete collection, not
             # a reason to download whatever happens to be visible already.
             try:
-                load_report_section(page, ticker, **cancel)
+                seen = load_report_section(page, ticker, **cancel)
             except CollectionStopped:
                 raise
             except Exception as exc:
@@ -514,9 +669,16 @@ def collect_reports(store, ticker, *, capture_story=False, incremental=True, sho
                 result.update(status='needs_attention', error=message)
                 return _finish_collection(store, result)
             _check_stop(should_stop)
-            reports = report_links(page, ticker)
+            reports = report_links(page, ticker, seen or ())
             result['missing'] = sorted(set(REPORT_LABELS.values()) - {r['provider'] for r in reports})
             for report in reports:
+                reviewed = _reviewed_report(store, ticker, report)
+                if reviewed:
+                    result['reports'].append({'provider': report['provider'], 'source_url': report['source_url'],
+                                              'status': 'unconfirmed' if reviewed['status'] == 'pending' else 'discarded',
+                                              'review_id': reviewed['id'], 'path': reviewed['path'], 'error': reviewed['reason']})
+                    progress(f"{ticker} · {report['provider']}: " + ('saved for review' if reviewed['status'] == 'pending' else 'discarded earlier'))
+                    continue
                 cached = _cached_report(store, ticker, report) if incremental else None
                 if cached:
                     result['reports'].append({
@@ -537,6 +699,13 @@ def collect_reports(store, ticker, *, capture_story=False, incremental=True, sho
                     progress(f"{ticker} · {report['provider']}: {'already saved' if saved['duplicate'] else 'imported'}")
                 except CollectionStopped:
                     raise
+                except ReportUnconfirmed as exc:
+                    held = hold_for_review(store, ticker, report, data, str(exc))
+                    pending = held['status'] == 'pending'
+                    result['reports'].append({'provider': report['provider'], 'source_url': report['source_url'],
+                                              'status': 'unconfirmed' if pending else 'discarded', 'review_id': held['id'],
+                                              'path': held['path'], 'error': held['reason']})
+                    progress(f"{ticker} · {report['provider']}: " + ('saved for review' if pending else 'discarded earlier'))
                 except Exception as exc:
                     # Browser error strings can contain request headers or URL tokens.
                     message = str(exc) if isinstance(exc, ValueError) else 'The report could not be downloaded or parsed; check Chrome and retry'
@@ -565,9 +734,16 @@ def collect_reports(store, ticker, *, capture_story=False, incremental=True, sho
     except CollectionStopped:
         result.update(status='stopped')
         return _finish_collection(store, result)
+    except ResearchBrowserClosed as exc:
+        result.update(status='login_required', error=str(exc), browser_closed=True)
+        return _finish_collection(store, result)
     except ValueError as exc:
         result.update(status='needs_attention', error=str(exc))
         return _finish_collection(store, result)
-    result['status'] = 'partial' if (result['missing'] or any(r['status'] == 'error' for r in result['reports'])
-                                     or result.get('story', {}).get('error')) else 'completed'
+    failed = (result['missing'] or any(r['status'] == 'error' for r in result['reports'])
+              or result.get('story', {}).get('error'))
+    # A report saved for the user to check is finished work waiting on their decision, not a
+    # failure: retrying would only find the same report again.
+    waiting = any(r['status'] == 'unconfirmed' for r in result['reports'])
+    result['status'] = 'partial' if failed else 'needs_review' if waiting else 'completed'
     return _finish_collection(store, result)

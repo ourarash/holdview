@@ -1,3 +1,8 @@
+const BATCH_LABELS = {queued:"Starting", running:"Running", completed:"Complete", partial:"Some reviews did not finish",
+  cancelled:"Stopped", interrupted:"Interrupted by an app restart"};
+const ITEM_LABELS = {queued:"Waiting", running:"Reviewing…", completed:"Review ready", failed:"Failed",
+  cancelled:"Stopped", interrupted:"Interrupted"};
+
 export function weeklyPanel({ data, esc, button, embedded = false }) {
   const running = data.batches?.find((batch) => ["queued", "running"].includes(batch.status));
   const content = (data.batches || []).length;
@@ -19,7 +24,7 @@ export function weeklyPanel({ data, esc, button, embedded = false }) {
         .map(
           (batch) =>
             `<div class="weekly-batch"><strong>Weekly reviews · ` +
-            "".concat(esc(batch.status)) +
+            "".concat(esc(BATCH_LABELS[batch.status] || batch.status)) +
             `</strong>` +
             "".concat(
               running?.id === batch.id
@@ -33,7 +38,7 @@ export function weeklyPanel({ data, esc, button, embedded = false }) {
                     `<div class="triage-row"><span><b class="ticker-pill">` +
                     "".concat(esc(item.ticker)) +
                     `</b> ` +
-                    "".concat(esc(item.status)) +
+                    "".concat(esc(ITEM_LABELS[item.status] || item.status)) +
                     "".concat(item.error ? " · " + esc(item.error) : "") +
                     `</span>` +
                     "".concat(

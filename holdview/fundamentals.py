@@ -53,6 +53,10 @@ DURATION_METRICS = {
 NONCURRENT_DEBT_TAGS = {
     "LongTermDebtNoncurrent",
     "LongTermDebtAndCapitalLeaseObligationsNoncurrent",
+    # Companies that borrow through notes (Oracle, for one) report "notes payable" instead of "debt".
+    # These are added to a current figure only when both are on the same balance-sheet date.
+    "LongTermNotesAndLoans",
+    "LongTermNotesPayable",
 }
 FLOW_TOTAL_METRICS = {"revenue_latest", "net_income_latest"}
 
@@ -70,12 +74,14 @@ INSTANT_METRICS = {
         [
             "LongTermDebtNoncurrent",
             "LongTermDebtAndCapitalLeaseObligationsNoncurrent",
+            "LongTermNotesAndLoans",
+            "LongTermNotesPayable",
             "LongTermDebt",
         ],
     ),
     "debt_current_latest": (
         "USD",
-        ["DebtCurrent", "ShortTermBorrowings", "LongTermDebtCurrent"],
+        ["DebtCurrent", "ShortTermBorrowings", "LongTermDebtCurrent", "NotesPayableCurrent"],
     ),
 }
 

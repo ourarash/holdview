@@ -12,10 +12,15 @@ export function setupWorkspaceChrome() {
       : panel.querySelector('section:not([hidden]) textarea');
     target?.focus({ preventScroll: true });
   };
+  const DOCK_KEY = "holdview-dock-open";
+  const phone = () => matchMedia("(max-width: 760px)").matches;
+  // Reopen the agents panel after a reload if it was open; on phones it covers the page, so it always starts closed.
+  try { if (!phone() && localStorage.getItem(DOCK_KEY) === "1") shell.classList.remove("dock-closed"); } catch {}
   const sync = () => {
     const open = !shell.classList.contains("dock-closed");
     launcher.setAttribute("aria-expanded", String(open));
     launcher.title = open ? "Hide agents" : "Show agents";
+    if (!phone()) try { localStorage.setItem(DOCK_KEY, open ? "1" : "0"); } catch {}
   };
   const toggleAgents = () => {
     const closing = !shell.classList.contains("dock-closed");

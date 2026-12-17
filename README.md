@@ -14,7 +14,7 @@
 
 Holdview keeps your holdings, research PDFs, investment briefs, AI reviews, and trade decisions in one calm browser workspace on your own machine. Everything lives as plain Markdown and CSV inside a private folder outside the repository—with no database, hosted backend, broker login, or model API key. Optional AI tabs connect to the local `codex`, `claude`, or `agy` CLIs already signed in on your computer and never run until you ask.
 
-![Holdview Home view showing Portfolio snapshot across Taxable and IRA accounts, asset mix, largest holdings, and the Files sidebar grouped by role](docs/images/home-dashboard-light.png)
+![Holdview Today view showing the market outlook, your portfolio value with today's change, top gainers and losers, and the Files sidebar grouped by role](docs/images/home-dashboard-light.png)
 
 ---
 
@@ -35,7 +35,35 @@ uv sync --extra claude --extra dev
 uv run --extra claude holdview serve
 ```
 
-Holdview opens at **http://127.0.0.1:8788**. Pass `--no-browser` to run in the background or `--port 8790` to pick another port. Without `uv`, install with `python -m pip install -e '.[claude,dev]'` and run `holdview serve`.
+Holdview prefers **http://127.0.0.1:8788**. If that port is occupied, it tries the following ports and prints and opens the URL it actually uses. Pass `--no-browser` to skip opening a browser or `--port 8790` to prefer another port. Without `uv`, install with `python -m pip install -e '.[claude,dev]'` and run `holdview serve`.
+
+From the source checkout, use these shorter commands:
+
+```bash
+make run       # Start Holdview and open the browser; keep this terminal open
+make stop      # Stop the running server from another terminal
+make restart   # Stop, then start it again
+```
+
+`make run` (also `make start`, or just `make`) uses `~/holdview-workspace`
+with Claude support. Press **Ctrl-C** in its terminal to stop it. `make stop`
+automatically finds the actual port of the most recent instance started for
+this workspace and preferred port, even after a port conflict. It sends
+Ctrl-C's signal and refuses to stop an unrelated process. It also works for a
+server started with the longer `uv run ... serve` command. On Linux, stopping
+requires `lsof`; macOS includes it.
+
+Override the workspace, port, or additional server options when needed:
+
+```bash
+make run WORKSPACE=/path/to/workspace PORT=8790 ARGS="--no-browser"
+make stop PORT=8790
+```
+
+Use the same `WORKSPACE` and preferred `PORT` for run, stop, and restart.
+For example, `make run PORT=8790` followed by `make stop PORT=8790` still works
+when Holdview had to choose 8791 instead. Older instances without a saved
+record are found directly on the specified port.
 
 ### Your private workspace
 
@@ -58,10 +86,13 @@ uv run --extra claude holdview --data /tmp/holdview-demo serve --port 8789
 
 ### Track & check your portfolio
 
+- **Market outlook on Today:** See S&P 500, Nasdaq-100, and Dow futures before the open, then cash indices during the regular session. **Ask agent** drafts a question using a frozen snapshot of quotes, available overnight/session news, today’s economic and saved earnings calendars, and your imported holdings. Quote times, delays, and coverage gaps stay visible. [How it works →](docs/market-outlook.md)
+- **Today at a glance:** Your portfolio's value and today's change in dollars and percent, the day's biggest movers with their price and move, and why they moved. Every card says when it was last updated ("2s ago", "10 min ago", then the time), and one **Refresh** updates them all.
 - **Guided broker imports:** Open **Home → Get fresh data** to watch Downloads for Merrill's four native CSV exports (Holdings, Unrealized Lots, Activity, Realized Gain/Loss), preview the pack, and import with full provenance. Any broker works via documented CSV templates or explicit column mapping ([format guide →](docs/import-formats.md)).
 - **Merged cross-account view:** Inspect holdings across Taxable and IRA accounts, unrealized gains, concentration (`% of total` and `% of single stocks`), and SEC EDGAR SIC sectors.
 - **Tax lots & wash sales:** View short- vs. long-term lots, days until long-term, and cross-account 30-day wash-sale windows (including DRIP purchases).
-- **Pre-trade sanity check:** Test a proposed `trim`, `sell`, or `add` on exact lots to check before/after weights and tax impact before placing an order anywhere. Holdview never sends orders.
+- **Pre-trade sanity check:** Test a proposed `trim`, `sell`, or `add` on exact lots to check before/after weights and tax impact before placing an order anywhere. It starts on the account that holds the stock. Holdview never sends orders.
+- **Stock pages that skim well:** Each stock's header names the company, shows the latest price and today's move, the day's and 52-week ranges as simple bars, your shares and their value, and Holdview's suggestion in plain words, with how and when it was worked out. The Market tab adds a compact valuation and debt strip, returns over several periods, and recent insider trades.
 
 ![Holdview Portfolio view showing merged holdings across Taxable and IRA accounts, unrealized gains, policy cap triggers, and trend dials](docs/images/portfolio-overview-light.png)
 
@@ -69,6 +100,8 @@ uv run --extra claude holdview --data /tmp/holdview-demo serve --port 8789
 
 - **Keyless interactive charts:** Press **⌘K** and type any ticker (like `NVDA`) for a Yahoo Finance chart via TradingView Lightweight Charts v5—supporting `1m` to `1M` intervals, candles or lines, log/percentage scales, SPY/QQQ comparison, and editable SMA, EMA, MACD, RSI, Bollinger, Ichimoku, Stochastic, ADX, ATR, OBV, VWAP, and Sequential studies.
 - **Trend & stretch dial:** Scores closed candles only (no backfill or repainting) and pairs with a prospective outcomes scorecard ([signal methodology →](docs/signals.md)).
+- **Drop in research files, Holdview files them:** On any stock, **Add files** takes a mix of research PDFs and saved web pages (such as a Merrill Stock Story `.mhtml`). Holdview reads each file's first page to work out the publisher, report type, date and stock, names it ("CFRA Stock Report · Dec 12, 2026") and files it under that stock. Files that name a different stock are held back for you to check. The **Downloads inbox** does the same for whatever you save to Downloads: research is grouped by stock with one **Add all to AAPL research** button, and payslips or receipts stay out of the way.
+- **A Files tab per stock:** Every report, saved page, brief and review for the stock, with readable names, sortable columns, and both the publication date and the date you added it. Click a name to read it in a window over the page. Newer copies of the same report or page move older ones under **Older versions**. Remove a file, or all older versions at once, from a small confirm menu: it moves to a `removed/` folder in your workspace and **Undo** brings it back.
 - **Built-in PDF reader & Markdown briefs:** Read original broker research reports with full-document search, page jumps, figure clipping, and one-click passage attachment to agent context—or press `E` to edit any brief or `Investment policy` in ProseMirror (`F` toggles focus view).
 
 ![NVDA Chart and indicators view showing candlesticks, 50-day SMA, average cost basis legend, Studies & Settings, and the Price trend dial](docs/images/ticker-chart-light.png)
@@ -89,6 +122,7 @@ Holdview connects directly to your signed-in `codex`, `claude`, and `agy` CLIs�
 - **Bull, Bear & Risk reviews:** Three independent passes read the same frozen fact pack without seeing one another, followed by a synthesis separating shared conclusions, disagreements, and missing evidence. Every claim is labeled `[Fact]`, `[Analyst opinion]`, or `[Inference]`.
 - **Source-linked briefs & reversible diffs:** Create or update briefs per ticker; updated briefs show **Expand diff**, **Undo update**, and **Looks good** before you keep changes. Use **⋯ → Delete brief…** to remove only the current brief, with Undo and a preserved history copy. To rebuild from sources, use **⋯ → Delete brief & start fresh…**. The previous brief is excluded from the new run and replaced only after success, with history and Undo; source documents and conversations stay saved.
 - **Research conversations beside the document:** Keep the PDF or brief centered while replying to each reviewer in Codex, Claude, or Agy. Group keeps the final summary and a shared chat: tag a provider, `@Summary`, or `@all`, or choose recipients from **To**. With everyone invited, the reviewers reply before the summary author reconciles their views. Follow-ups retain the run’s frozen evidence and conversation history, including older runs with saved context. Open **View agent threads** on a brief or **Conversation history → Research runs** to return to a run.
+- **See a brief being written:** While a brief runs, each agent's card shows what it is doing ("Reading CFRA Stock Report · 6 of 14 parts done · 20s ago"), long reads show the notes written after each part, and the tab of the agent that writes the final brief says so. Reloading the page never stops a run.
 - **Complete brief sources:** Briefs receive the full saved text of your selected sources, including large report bundles. Large Agy requests are delivered in bounded batches within one conversation, with end-of-batch receipts and a final coverage check. Truncated or incomplete reviews are flagged instead of marked Done. Use **Details → Retry this reviewer** to rerun one pass against its original saved evidence; earlier attempts and the saved brief are preserved.
 - **Agent Dock & Group debate:** Keep Codex, Claude, and Agy tabs side by side, attach any file, PDF page, or chart window, or send any disagreement to **Group** for a bounded multi-agent debate.
 - **Event studies, digests & transcripts:** Propose sourced historical event dates, digest broker PDFs, and summarize earnings-call transcripts on demand.
@@ -102,6 +136,10 @@ Holdview connects directly to your signed-in `codex`, `claude`, and `agy` CLIs�
 
 ![Holdview Decision journal showing confirmed append-only decisions with invalidation criteria, re-check dates, entry price, and SPY baseline](docs/images/journal-entries-light.png)
 
+### Install it as an app
+
+In Chrome, use **Install Holdview** (the install icon in the address bar) to get Holdview in its own window, with back and reload buttons and a title bar that follows the light or dark theme. With Chrome's tabbed app mode, Holdview opens in real tabs: the **+** opens Home, each tab is named after its page ("AAPL · Market — Holdview"), and **Cmd/Ctrl-click**, middle-click or right-click → **Open link in new tab** opens any stock or view in a new tab.
+
 ### On your phone (`--remote`)
 
 Run `holdview serve --remote` to access Holdview privately from your phone over [Tailscale](https://tailscale.com/) (requires MagicDNS and HTTPS certificates enabled on your tailnet):
@@ -114,7 +152,7 @@ uv run --extra claude holdview serve --remote --remote-https-port 8443
 
 Open the printed `https://….ts.net` URL (or scan the QR code in **Settings**) on your phone to read briefs and reviews, chat with agents, and record decisions, fills, or voids. Only your Tailscale login is permitted; broker imports and Finder actions stay desktop-only. Press **Ctrl-C** on your Mac to stop Holdview and its temporary Tailscale mapping.
 
-<img src="docs/images/phone-remote-light.png" width="300" alt="Holdview mobile layout showing the Portfolio snapshot, asset mix, and top navigation tabs on a smartphone">
+<img src="docs/images/phone-remote-light.png" width="300" alt="Holdview on a phone showing the Today view with the market outlook and today's portfolio movers">
 
 ---
 

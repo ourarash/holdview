@@ -87,15 +87,48 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
       ? '<details class="chat-message-card research-author-response"><summary>Read the complete author response</summary>' + response + '</details>'
       : '<article class="chat-message-card">' + response + '</article>';
   }
+  // What an agent is doing right now, in plain words, from its latest recorded activity.
+  function nowDoing(role) {
+    const rows = (job.activities || []).filter(a => a.role === role && a.kind !== "message");
+    if (!rows.length) return "";
+    let last = rows.reduce((x, y) => ((y.at || "") >= (x.at || "") ? y : x));
+    // "Agent is reading the supplied context" says less than the part it is reading.
+    if (last.kind === "stage" && /reading the supplied context/i.test(last.text || "")) {
+      const reading = rows.filter(a => a.kind === "batch").reduce((x, y) => (!x || (y.at || "") >= (x.at || "") ? y : x), null);
+      if (reading) last = { ...reading, at: last.at };
+    }
+    const ago = last.at ? Math.max(0, Math.round((Date.now() - Date.parse(last.at)) / 1000)) : null;
+    const when = ago == null ? "" : ago < 60 ? " · " + ago + "s ago" : " · " + Math.round(ago / 60) + " min ago";
+    const source = String(last.source || "").split("/").pop().replace(/\.(pdf|md|mhtml)$/i, "")
+      .replace(/^\d{4}-\d{2}-\d{2} - /, "").replace(/ - /g, " ").replace(/^[0-9a-f]{12}-[A-Z.]+-/, "").replace(/-context$/, "").replace(/-/g, " ");
+    const parts = [...new Set(rows.filter(a => a.kind === "batch").map(a => a.id))];
+    const done = new Set(rows.filter(a => a.kind === "batch" && a.status === "verified").map(a => a.id)).size;
+    const total = Number(/\/(\d+)/.exec(last.text || "")?.[1]) || parts.length;
+    let text = last.kind === "batch"
+      ? "Reading " + (/^Portfolio/.test(last.source || "") ? "your portfolio and context" : source || "sources") + (total ? " · " + done + " of " + total + " parts done" : "")
+      : last.kind === "progress" ? (last.text === "Thinking" ? "Thinking it over" : last.text || "Working")
+      : ["webSearch", "webFetch"].includes(last.kind) ? "Searching the web"
+      : ({ "Starting agent connection": "Starting up", "Connecting to the agent": "Connecting", "Agent connected": "Connected, about to start" })[last.text] || last.text || "Working";
+    return text + when;
+  }
+  const started = () => {
+    const at = Date.parse(job.started_at || job.created || "");
+    if (Number.isNaN(at)) return "";
+    const min = Math.max(0, Math.round((Date.now() - at) / 60000));
+    return min < 1 ? "started just now" : "running " + min + " min";
+  };
   function groupSummary() {
     const reviewers = jobRoles(job).filter(r => ["bull","bear","risk"].includes(r));
     const cards = reviewers.map(role => {
       const identity = reviewerIdentity(job, role);
       const st = roleStatus(job, role);
-      const shimmer = ["Working", "Connecting"].includes(st) ? ' class="shimmer-text"' : "";
+      const live = ["Working", "Connecting"].includes(st);
+      const shimmer = live ? ' class="shimmer-text"' : "";
+      const doing = live ? nowDoing(role) : "";
       return '<button type="button" class="research-review-card" data-run-role="' + role + '"><strong>' +
         esc(roleName(role, job)) + '</strong><span>' + esc(names[identity.agent] || identity.agent) +
-        '</span><small' + shimmer + '>' + esc(st) + ' ↗</small></button>';
+        '</span><small' + shimmer + '>' + esc(st) + ' ↗</small>' +
+        (doing ? '<small class="research-now">' + esc(doing) + '</small>' : "") + '</button>';
     }).join("");
     const overview = job.brief_overview;
     return '<section class="research-group-intro"><h3>Final summary' +
@@ -187,20 +220,27 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
           '<details class="research-tool"><summary>Selection and crop checks</summary><ul>' + (job.source_figures?.notes || []).map(note => '<li>' + esc(note) + '</li>').join("") +
           '</ul></details><details class="research-tool"><summary>Provider messages and tools</summary>' + messages + '</details>';
       } else html += messages;
+      // While a long read is under way, show the notes the agent writes after each part instead of an empty pane.
+      const recorded = (job.activities || []).filter(a => a.role === thread.role && a.kind === "message" && a.text).map(a => ({ ...a, phase: "commentary" }));
+      const notes = batched && coverage.status !== "completed" ? (items.some(i => i.kind === "message" && i.text) ? items.filter(i => i.kind === "message" && i.text) : recorded) : [];
+      if (notes.length)
+        html += '<details class="research-tool research-batch-notes" open><summary>Notes so far (' + notes.length + ')</summary>' +
+          notes.slice().reverse().map(item => message(item, thread)).join("") + '</details>';
       if (batched && coverage.status !== "completed") {
         const failed = ["Failed","Stopped","Not completed","Needs attention"].includes(status(thread.role,thread));
         html += '<p class="help research-waiting' + (failed ? "" : " shimmer-text") + '">' + esc(failed ?
           "Review incomplete · " + (coverage.completed || 0) + "/" + coverage.total + " batches verified" : coverage.status === "synthesizing" ?
           "All input batches verified. Preparing the review…" :
-          "Reading complete source text · " + (coverage.completed || 0) + "/" + coverage.total + " batches verified") + '</p>';
+          "Reading your sources in parts · " + (coverage.completed || 0) + " of " + coverage.total + " done" + (nowDoing(thread.role) ? " · now: " + nowDoing(thread.role) : "")) + '</p>';
       } else if (!displayed.some(item => item.kind === "message")) {
         const stage = status(thread.role, thread);
         const working = ["Working", "Connecting"].includes(stage) || (stage === "Waiting" && running(job));
         const waitText = stage === "Waiting"
           ? (running(job) && ["answer", "synthesis"].includes(thread.role) && threads().some(t => ["bull", "bear", "risk"].includes(t.role) && ["Working", "Connecting", "Waiting"].includes(status(t.role, t)))
-            ? "Waiting for Bull, Bear, and Risk passes to finish…"
+            ? "Waiting for Bull, Bear and Risk to finish, then this agent writes the brief" + (started() ? " · " + started() : "") + "."
             : "Waiting for this conversation to start.")
-          : ["Working", "Connecting"].includes(stage) ? (names[thread.agent] || "The agent") + " is working…" : "No agent messages were recorded.";
+          : ["Working", "Connecting"].includes(stage) ? (names[thread.agent] || "The agent") + " is working · " + (nowDoing(thread.role) || "starting") + "." +
+            " Its notes appear here when it writes them; some agents only reply once they finish." : "No agent messages were recorded.";
         html += '<p class="help research-waiting' + (working ? " shimmer-text" : "") + '">' + esc(waitText) + '</p>';
       }
       for (const reply of conversation?.replies || []) {
@@ -214,7 +254,16 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
         }
         if (reply.error && !(reply.turns || []).some(t => t.error)) html += '<p class="research-notice is-error">' + esc(reply.error) + '</p>';
       }
-    } else html += '<div class="discuss-empty"><strong>No reviewer conversation here</strong><span>This run did not assign a reviewer to ' + esc(names[active]) + '.</span></div>';
+    } else {
+      // The agent that writes the final brief or review has no reviewer pass of its own; say what it does instead.
+      const authorRoleName = job.kind === "review" ? "synthesis" : "answer";
+      const writes = active !== "group" && jobRoles(job).includes(authorRoleName) && reviewerIdentity(job, authorRoleName).agent === active;
+      html += writes
+        ? '<div class="discuss-empty"><strong>' + esc(names[active]) + ' writes the final ' + (job.kind === "review" ? "review" : "brief") + '</strong><span>' +
+          (running(job) ? "It starts once Bull, Bear and Risk finish" + (started() ? " (" + started() + " so far)" : "") + ". " : "") +
+          'Its work shows in the Group tab.</span></div>'
+        : '<div class="discuss-empty"><strong>No part for ' + esc(names[active]) + ' in this run</strong><span>This run did not give ' + esc(names[active]) + ' a role.</span></div>';
+    }
     if (job.error) html += '<p class="research-notice is-error">' + esc(job.error) + '</p>';
     if (error) html += '<p class="research-notice is-error">Updates disconnected. ' + esc(error) + '</p>' + button("Reconnect", "reconnect");
     const key = job.id + ":" + active + ":" + (thread?.id || "");

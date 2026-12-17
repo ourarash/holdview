@@ -12,7 +12,7 @@ export function setupPanelLayout() {
     handle.tabIndex=0; handle.setAttribute("role","separator");handle.setAttribute("aria-orientation","vertical");handle.setAttribute("aria-label","Resize "+(side==="left"?"Files":"Agents")+" panel");
     const apply=(value,remember=true)=>{
       const other=side==="left"?(shell.classList.contains("dock-closed")?0:widths.right):(shell.classList.contains("sidebar-closed")?0:widths.left);
-      const min=side==="left"?160:300,max=Math.max(min,Math.min(side==="left"?520:760,innerWidth-other-360));
+      const min=side==="left"?160:300,max=Math.max(min,Math.min(side==="left"?520:Infinity,innerWidth-other-360)); // Agents panel: only keep room for the middle panel.
       widths[side]=Math.round(Math.max(min,Math.min(max,value)));
       if(side==="left") {left.style.width=widths.left+"px";left.style.minWidth=widths.left+"px";}
       else right.style.setProperty("--agent-panel-width",widths.right+"px");

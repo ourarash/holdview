@@ -1,3 +1,4 @@
+import { quoteStripHtml } from "./ticker-range.js";
 // One dated quote for the header and chart, independent of chart intervals/hover.
 export function newestQuote(...quotes) {
   return quotes.filter(q=>q?.price!=null && Number.isFinite(Number(q.price)) && Number(q.price)>0)
@@ -53,6 +54,8 @@ export function paintQuote({state,ticker,quote,esc,money,error=''}) {
   if(state.view!=='ticker' || state.ticker!==ticker)return current;
   const header=document.querySelector('.ticker-price');
   if(header)header.innerHTML=tickerPrice({quote:current,esc,money,error});
+  const strip=document.querySelector(`[data-quote-strip="${CSS.escape(ticker)}"]`);
+  if(strip && current)strip.innerHTML=quoteStripHtml({ticker,quote:current,esc,money});
   const status=document.querySelector('.quote-status');
   if(status)status.textContent=quoteStatus(current,money)+(error?(current?.price==null?' · Update failed; retrying':' · Update failed; showing saved price'):'');
   return current;

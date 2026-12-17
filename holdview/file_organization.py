@@ -90,9 +90,10 @@ def preview(store):
     # Keep each assisted capture's metadata, readable copy and archive together.
     for path in (store.root/'research/web').glob('*-metadata.json'):
         source=json.loads(path.read_text())
+        from .web_sources import corrected_kind
         ticker=source.get('ticker','')
         if not re.fullmatch('[A-Z0-9.^-]{1,25}',ticker):continue
-        group=f"research/{ticker}/captures/{clean(source.get('captured','Date unknown')[:10])} - {clean((source.get('kind') or 'Web source').replace('_',' ').title())}"
+        group=f"research/{ticker}/captures/{clean(source.get('captured','Date unknown')[:10])} - {clean((corrected_kind(source) or 'Web source').replace('_',' ').title())}"
         files=[(path,'metadata.json')]+[(store.path(source[k]),{'archive':'Original','reader':'Reader','context':'Source'}[k]+Path(source[k]).suffix) for k in ('archive','reader','context') if source.get(k)]
         number=1;base=group
         while any(group+'/'+name in reserved or (store.root/group/name).exists() for _,name in files):
@@ -137,8 +138,10 @@ def apply(store, signature):
             for row in rows:
                 row.update(next((u['values'] for u in plan.get('metadata_updates',[]) if u['path']==row['path']),{}))
                 row['document_id']=row.get('document_id') or row['hash']
+                previous=Path(row.get('location') or row['path']).name
                 row['location']=str(store.path(row['path']).relative_to(store.root))
-                if re.search(r'PdfLoader|^[a-f0-9]{12,}|^\d{8}T',row.get('name',''),re.I):row['name']=Path(row['location']).name
+                # A name that was just the old file name follows the rename; a name you typed is kept.
+                if row.get('name','')==previous or re.search(r'PdfLoader|^[a-f0-9]{12,}|^\d{8}T',row.get('name',''),re.I):row['name']=Path(row['location']).name
             if rows:
                 from .store import csv_text
                 fields=list(dict.fromkeys(k for r in rows for k in r))

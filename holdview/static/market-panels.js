@@ -1,3 +1,4 @@
+import { quoteStripCard } from "./ticker-range.js";
 import { pricePerformanceSlot } from "./price-performance.js";
 /** Shared render helpers for Home Macro context, Brief summary line, Market tab panels, and skeletons. */
 import { filingButtons } from "./filing-reader.js";
@@ -30,21 +31,26 @@ export function renderMarketSkeleton() {
   );
 }
 
-export function renderNewsPageSkeleton() {
+// Placeholder cards shown until the first page of the feed arrives.
+export function renderNewsListSkeleton(count = 5) {
   const rows = Array.from(
-    { length: 5 },
+    { length: count },
     () =>
       `<li class="news-feed-item">` +
       `<span class="skeleton-thumb"></span>` +
       `<div class="news-feed-main skeleton-card"><span class="skeleton-line short"></span><span class="skeleton-line"></span><span class="skeleton-line med"></span></div>` +
       `</li>`,
   ).join("");
+  return `<section class="card" aria-busy="true" aria-label="Loading news"><ul class="news-feed-list news-page-list">${rows}</ul></section>`;
+}
+
+export function renderNewsPageSkeleton() {
   return (
     `<section class="card news-page-header" aria-busy="true">` +
     `<div class="news-head-row"><div class="news-head-title"><h2>Market &amp; portfolio news</h2></div></div>` +
     `<div class="news-toolbar"><div class="skeleton-line"></div></div>` +
     `</section>` +
-    `<section class="card" aria-busy="true"><ul class="news-feed-list news-page-list">${rows}</ul></section>`
+    renderNewsListSkeleton()
   );
 }
 
@@ -160,6 +166,18 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
   wireNewsSummaryToggles(root);
   if (!root || root.__newsCardActionsWired) return;
   root.__newsCardActionsWired = true;
+  // Fill in thumbnails for whatever cards get rendered here: first page, "Show more", re-filters.
+  let thumbTimer = 0;
+  const queueThumbs = () => {
+    clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(() => hydrateNewsThumbs(root, api, esc || ((v) => String(v ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch])))), 60);
+  };
+  if (typeof MutationObserver !== "undefined") {
+    new MutationObserver(() => {
+      if (root.querySelector("[data-image-pending]")) queueThumbs();
+    }).observe(root, { childList: true, subtree: true });
+  }
+  queueThumbs();
   root.addEventListener("click", async (e) => {
     const clusterBtn = e.target.closest(".news-cluster-toggle");
     if (clusterBtn) {
@@ -204,7 +222,7 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
               : res.message || "Subscriber-only or protected article — open in your browser ↗")}</p>` +
             `<div class="button-row news-reader-actions">` +
             `${extUrl ? `<a class="primary-pill" href="${safeEsc(extUrl)}" target="_blank" rel="noopener">Open in browser ↗</a>` : ""}` +
-            `<button type="button" class="pill-btn" data-action="ask-news-item" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(title)}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
+            `<button type="button" class="pill-btn" data-action="ask-news-item" data-article-id="${safeEsc(res.article_id || aid)}" data-gated="1" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-date="${safeEsc(String(res.published_at || res.published || "").slice(0, 10))}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
             `</div></div>`;
           bodyEl.querySelector('[data-action="ask-news-item"]')?.addEventListener("click", () => bodyEl.closest("dialog")?.close());
           return;
@@ -218,7 +236,7 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
           `<div class="news-reader-actions button-row">` +
           `<button type="button" class="primary-pill" id="newsReaderSaveFull" data-article-id="${safeEsc(res.article_id || aid)}">Save full text to research</button>` +
           `${extUrl ? `<a class="pill-btn" href="${safeEsc(extUrl)}" target="_blank" rel="noopener">Open original ↗</a>` : ""}` +
-          `<button type="button" class="pill-btn" data-action="ask-news-item" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
+          `<button type="button" class="pill-btn" data-action="ask-news-item" data-article-id="${safeEsc(res.article_id || aid)}" data-article-path="${safeEsc(res.path || "")}" data-article-hash="${safeEsc(res.hash || "")}" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-date="${safeEsc(String(res.published_at || res.published || "").slice(0, 10))}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
           `</div>` +
           `${res.lead ? `<aside class="news-reader-brief"><strong>In brief</strong><p>${safeEsc(res.lead)}</p></aside>` : ""}` +
           `<article class="news-reader-article">${res.html || ""}</article>`;
@@ -302,18 +320,40 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
   });
 }
 
+function thumbImgHtml(img, monogram, esc) {
+  return (
+    `<img class="news-thumb" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="const m=this.nextElementSibling;this.remove();if(m)m.hidden=false;" />` +
+    `<span class="news-thumb news-monogram" aria-hidden="true" hidden>${esc(monogram)}</span>`
+  );
+}
+
 export function renderNewsThumb(item, esc) {
   const img = safeImageUrl(item?.image);
   const monogram = sourceMonogram(item?.source);
-  if (img) {
-    return (
-      `<span class="news-thumb-wrap">` +
-      `<img class="news-thumb" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="const m=this.nextElementSibling;this.remove();if(m)m.hidden=false;" />` +
-      `<span class="news-thumb news-monogram" aria-hidden="true" hidden>${esc(monogram)}</span>` +
-      `</span>`
-    );
+  if (img) return `<span class="news-thumb-wrap">${thumbImgHtml(img, monogram, esc)}</span>`;
+  const pending = item?.image_pending && item?.article_id ? ` data-image-pending="${esc(item.article_id)}"` : "";
+  return `<span class="news-thumb-wrap"${pending}><span class="news-thumb news-monogram" aria-hidden="true">${esc(monogram)}</span></span>`;
+}
+
+// Cards whose feed sent no picture ask the server to read the story page's share image, then swap it in.
+export async function hydrateNewsThumbs(root, api, esc) {
+  const wraps = [...(root?.querySelectorAll("[data-image-pending]") || [])];
+  if (!wraps.length || !api) return;
+  const ids = [...new Set(wraps.map((w) => w.dataset.imagePending))];
+  wraps.forEach((w) => w.removeAttribute("data-image-pending"));
+  let images = {};
+  try {
+    images = (await api("/api/news/images", { article_ids: ids }))?.images || {};
+  } catch {
+    return;
   }
-  return `<span class="news-thumb-wrap"><span class="news-thumb news-monogram" aria-hidden="true">${esc(monogram)}</span></span>`;
+  for (const w of wraps) {
+    const card = w.closest("[data-article-id]");
+    const img = safeImageUrl(images[card?.dataset.articleId || ""]);
+    if (!img || !w.isConnected) continue;
+    const monogram = w.querySelector(".news-monogram")?.textContent || "";
+    w.innerHTML = thumbImgHtml(img, monogram, esc);
+  }
 }
 
 const TOPIC_LABELS = { macro: "Macro", rates: "Rates", policy: "Policy", geopolitics: "Geopolitics", earnings: "Earnings" };
@@ -353,20 +393,26 @@ export function renderNewsCardRow(item, { esc, contextTicker = "", isMacro = fal
     topicLabel ? esc(topicLabel) : "",
     roundup ? `<span title="This story covers several companies; it only mentions this one">Roundup</span>` : "",
   ].filter(Boolean);
-  const titleHtml =
+  // The headline always opens the original story in a new tab (where any subscription login applies);
+  // the ad-free reader is its own "Read here" button, offered only when Holdview can read the story.
+  const subscriber = item.access === "known_subscriber";
+  const titleHtml = href
+    ? `<a class="news-title-link" href="${esc(href)}" target="_blank" rel="noopener" data-news-open="${esc(aid)}"` +
+      ` title="${subscriber ? "Open on the publisher's site — sign in with your subscription" : "Open the original story"}">` +
+      `${esc(item.title)}<span class="news-ext-link" aria-hidden="true">↗</span></a>`
+    : esc(item.title);
+  const readHere =
     href && aid && canRead && !isFiling
-      ? `<a class="news-title-btn" href="${esc(href)}" data-news-reader="${esc(aid)}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}" title="Read it here, without ads">${esc(item.title)}</a>` +
-        `<a class="news-ext-link" href="${esc(href)}" target="_blank" rel="noopener" data-news-open="${esc(aid)}" aria-label="Open original on the publisher's site" title="Open original">↗</a>`
-      : href
-        ? `<a href="${esc(href)}" target="_blank" rel="noopener" data-news-open="${esc(aid)}">${esc(item.title)}<span class="news-ext-link" aria-hidden="true">↗</span></a>`
-        : esc(item.title);
+      ? `<button type="button" class="news-action-btn news-read-btn" data-news-reader="${esc(aid)}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}" title="Read the story inside Holdview, without ads">Read here</button>`
+      : "";
   const brief = item.lead
     ? `<p class="news-feed-lead">${esc(item.lead)}</p>`
     : renderExpandableSummary(item.summary, esc);
   const actions = isFiling
     ? filingButtons({ accession: item.accession, ticker: item.ticker, label: item.filing_label, form: item.form }, esc)
-    : `${aid ? `<button type="button" class="news-action-btn news-save-btn${saved ? " is-saved" : ""}" data-news-save="${esc(aid)}" data-saved="${saved ? "1" : "0"}" data-title="${esc(item.title)}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}" data-symbol="${esc(askSym)}">${saved ? "Saved ✓" : "Save"}</button>` : ""}` +
-      `<button type="button" class="news-action-btn" aria-label="${esc(ariaAsk)}" data-action="${isMacro ? "ask-macro-item" : "ask-news-item"}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button>`;
+    : readHere +
+      `${aid ? `<button type="button" class="news-action-btn news-save-btn${saved ? " is-saved" : ""}" data-news-save="${esc(aid)}" data-saved="${saved ? "1" : "0"}" data-title="${esc(item.title)}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}" data-symbol="${esc(askSym)}">${saved ? "Saved ✓" : "Save"}</button>` : ""}` +
+      `<button type="button" class="news-action-btn" aria-label="${esc(ariaAsk)}" data-action="${isMacro ? "ask-macro-item" : "ask-news-item"}" data-article-id="${esc(aid)}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button>`;
   return (
     `<li class="news-feed-item news-card${readCls}" data-article-id="${esc(aid)}">` +
     `${renderNewsThumb(item, esc)}` +
@@ -946,7 +992,7 @@ export function renderMacroStrip({ macroNews = {}, esc, button }) {
               `<small class="news-date-nowrap" title="${esc(ts.full)}">${esc(item.source || "News")} · ${esc(ts.label)}</small></div>` +
               `<div class="news-feed-title">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(item.title)} ↗</a>` : esc(item.title)}</div>` +
               `</div>` +
-              `<div class="news-feed-actions news-row-ask"><button type="button" class="pill-btn" aria-label="${esc(ariaAsk)}" data-action="ask-macro-item" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button></div>` +
+              `<div class="news-feed-actions news-row-ask"><button type="button" class="pill-btn" aria-label="${esc(ariaAsk)}" data-action="ask-macro-item" data-article-id="${esc(item.article_id || "")}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button></div>` +
               `</li>`
             );
           })
@@ -1207,39 +1253,31 @@ function strength(metrics, ticker, esc) {
   );
 }
 
-function priceRange(low, high, price, ticker, esc) {
-  if (!low || low.value == null || !high || high.value == null) return "";
-  const lo = Number(low.value);
-  const hi = Number(high.value);
-  const p = Number(price);
-  const hasPrice = Number.isFinite(p) && p > 0 && hi > lo;
-  const pos = hasPrice ? Math.min(Math.max(((p - lo) / (hi - lo)) * 100, 0), 100) : 0;
-  const where = !hasPrice ? "" : pos >= 80 ? "Near the top of its 1-year range" : pos <= 20 ? "Near the bottom of its 1-year range" : "In the middle of its 1-year range";
-  const value = `${formatMetricValue("week52_low", low)} – ${formatMetricValue("week52_high", high)}`;
-  const today = hasPrice ? formatMetricValue("week52_low", { value: p }) : "";
-  const tip = hasPrice
-    ? tipAttrs(
-        {
-          title: "Today’s price",
-          value: today,
-          lines: [
-            `${Math.round(pos)}% of the way from the 1-year low to the high`,
-            p < hi ? `${trimNumber(((hi - p) / hi) * 100, 1)}% below the high of ${formatMetricValue("week52_high", high)}` : "At or above the 1-year high",
-            p > lo ? `${trimNumber(((p - lo) / lo) * 100, 1)}% above the low of ${formatMetricValue("week52_low", low)}` : "At or below the 1-year low",
-          ],
-        },
-        esc,
-      )
-    : tipAttrs({ title: "Price range over the past year", value, lines: ["Today’s price isn’t loaded yet"] }, esc);
+// A plain-words reading under each valuation number, so "16.2×" says what it means without opening the (i).
+function statGloss(key, m) {
+  const v = Number(m?.value);
+  if (!Number.isFinite(v)) return "";
+  const dollars = (x) => (x >= 10 ? `$${Math.round(x)}` : `$${x.toFixed(1)}`);
+  const cents = (pct) => `${Math.round(pct)}¢`;
+  const times = (x) => `${(Math.round(x * 10) / 10).toString()}×`;
+  if (key === "pe_ttm") return v > 0 ? `${dollars(v)} per $1 of yearly profit` : "No profit in the last year";
+  if (key === "ps_ttm") return `${dollars(v)} per $1 of yearly sales`;
+  if (key === "pb") return `${times(v)} what it owns, minus what it owes`;
+  if (key === "roe_pct") return v >= 0 ? `${cents(v)} profit per $1 of owners’ money` : "Losing money on owners’ money";
+  if (key === "market_cap_m") return "What all its shares are worth";
+  if (key === "beta") return v > 1.05 ? `Swings ${times(v)} as much as the market` : v < 0.95 ? "Swings less than the market" : "Moves about with the market";
+  if (key === "gross_margin_pct") return `Keeps ${cents(v)} of each $1 of sales after making the product`;
+  if (key === "operating_margin_pct") return `Keeps ${cents(v)} of each $1 of sales after running costs`;
+  return "";
+}
+
+function statCell(key, label, m, ticker, esc) {
+  const gloss = statGloss(key, m);
   return (
-    `<div class="kn-section">` +
-    `<div class="kn-section-head"><span>Price over the past year</span>` +
-    `${metricInfoButton("week52_range", "the 52-week range", { ticker, value, detail: metricPeriodText("week52_range", high), reading: where ? `${ticker} is ${where.charAt(0).toLowerCase()}${where.slice(1)}.` : "" }, esc)}</div>` +
-    `<div class="kn-panel">` +
-    `<div class="kn-range"${tip}><span class="kn-range-track"></span>${hasPrice ? `<span class="kn-range-dot" style="left:${pos}%"></span>` : ""}</div>` +
-    `<div class="kn-axis"><span>Low ${esc(formatMetricValue("week52_low", low))}</span>${hasPrice ? `<span class="kn-strong">Today ${esc(formatMetricValue("week52_low", { value: p }))}</span>` : ""}<span>High ${esc(formatMetricValue("week52_high", high))}</span></div>` +
-    `${where ? `<div class="kn-caption">${esc(where)}</div>` : ""}` +
-    `</div></div>`
+    `<div class="kn-stat" title="${esc(metricTooltip(m))}">` +
+    `<dt>${esc(label)}${metricInfoButton(key, label, { ticker, value: formatMetricValue(key, m), detail: metricPeriodText(key, m), reading: metricReading(key, m, ticker) }, esc)}</dt>` +
+    `<dd><strong>${esc(formatMetricValue(key, m))}</strong>${gloss ? `<small>${esc(gloss)}</small>` : ""}</dd>` +
+    `</div>`
   );
 }
 
@@ -1315,7 +1353,8 @@ function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
   const valSource = valRef?.source === "fmp" ? "Financial Modeling Prep" : "Finnhub";
   const anyBars = growth.some(([k]) => (metrics[k].history || []).filter((h) => h.value != null).length >= 2);
   const strengthHtml = strength(metrics, ticker, esc);
-  const rangeHtml = priceRange(metrics.week52_low, metrics.week52_high, price, ticker, esc);
+  // The 52-week range now sits in the quote strip at the top of the page, with today's range beside it.
+  const rangeHtml = "";
   const middleCount = Number(Boolean(strengthHtml)) + Number(Boolean(rangeHtml));
   const growthSection = growth.length
     ? `<div class="kn-section">` +
@@ -1327,7 +1366,7 @@ function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
     : "";
   const valuationSection = valuation.length
     ? `<div class="kn-section"><div class="kn-section-head"><span>Valuation and returns · ${esc(valSource)}</span></div>` +
-      `<div class="kn-grid kn-grid-auto${valuation.length <= 3 ? " is-sparse" : ""}">${valuation.map(([k, l]) => smallTile(k, l, metrics[k], ticker, esc)).join("")}</div></div>`
+      `<dl class="kn-stats">${valuation.map(([k, l]) => statCell(k, l, metrics[k], ticker, esc)).join("")}</dl></div>`
     : "";
   const shareGrowthAndValuation = Boolean(growth.length && growth.length <= 2 && !anyBars && valuation.length && valuation.length <= 4);
 
@@ -1346,7 +1385,6 @@ function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
     `<div class="card-header"><div><h3>Key numbers</h3>` +
     `<p class="help key-freshness-row">${sourceFreshnessBadges(fundData, esc)}</p></div>` +
     `<div class="button-row">` +
-    `${button(`Refresh ${esc(ticker)}`, "refresh-ticker-fundamentals", `data-symbol="${esc(ticker)}" aria-label="Refresh ${esc(ticker)} key numbers" title="Refresh ${esc(ticker)} key numbers only"`)}` +
     `${button("Ask agent", "ask-fundamentals", `data-symbol="${esc(ticker)}" aria-label="${esc(`Ask agent about ${ticker} key numbers`)}"`)}` +
     `</div></div>` +
     `${fundData.error ? `<p class="help" title="${esc(fundData.error)}">Some sources didn’t respond. Showing saved figures.</p>` : ""}` +
@@ -1357,7 +1395,7 @@ function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
   );
 }
 
-export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, price = null, esc, button }) {
+export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, price = null, quote = null, money = null, esc, button }) {
   const items = Array.isArray(newsData.items) ? newsData.items : [];
   const fundCard = renderKeyNumbersCard({ ticker, fundData, price, esc, button });
 
@@ -1365,21 +1403,22 @@ export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, 
     `<section class="card market-card market-news-card">` +
     `<div class="card-header"><div><h3>Latest news</h3>` +
     `<p class="help">${stalenessBadge(newsData.fetched_at, newsData.stale, esc, newsData.provider || "")}</p></div>` +
-    `<div class="button-row">${button(`Refresh ${esc(ticker)}`, "refresh-ticker-news", `data-symbol="${esc(ticker)}" aria-label="Refresh ${esc(ticker)} news" title="Refresh ${esc(ticker)} headlines only"`)}</div></div>` +
+    `</div>` +
     `${newsData.error ? `<p class="help" title="${esc(newsData.error)}">Some sources didn’t respond. Showing saved headlines.</p>` : ""}` +
     `${items.length
       ? `<ul class="news-feed-list" id="tickerMarketNewsList">${items
           .map((item) => renderNewsCardRow(item, { esc, contextTicker: ticker, includeDirect: true }))
           .join("")}</ul>` +
         `${newsData.has_more ? `<div class="news-load-more-wrap"><button type="button" class="pill-btn" id="tickerNewsLoadMore" data-cursor="${esc(newsData.next_cursor || "")}">Show more (${Math.max(0, Number(newsData.total_matching || 0) - items.length)} remaining)</button></div>` : ""}`
-      : `<p class="help">No dated headlines cached yet. Click <strong>Refresh</strong> above to fetch recent stories.</p>`}` +
+      : `<p class="help">No dated headlines cached yet. Use <strong>Refresh ${esc(ticker)}</strong> at the top to fetch recent stories.</p>`}` +
     `</section>`;
 
   // Filled by following-ui.js (ticker-activity.js) once the page is on screen.
   const activityCard = `<section class="card market-card ticker-activity" data-ticker-activity="${esc(ticker)}" aria-label="${esc(`Insiders, funds and Congress trading ${ticker}`)}"></section>`;
   // Filled by price-performance.js once prices load.
   const priceCard = pricePerformanceSlot(ticker, esc);
-  return `${priceCard}<div class="market-grid">${fundCard}${newsCard}</div>${activityCard}`;
+  const stripCard = quote && money ? quoteStripCard({ ticker, quote, esc, money }) : "";
+  return `${stripCard}${priceCard}<div class="market-grid">${fundCard}${newsCard}</div>${activityCard}`;
 }
 
 // One shared hover/focus card for every chart mark carrying data-kn-tip (Key numbers card).

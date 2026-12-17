@@ -205,7 +205,7 @@ button.risk-pill{cursor:pointer}
 .kn-htrack{height:10px}
 .kn-htrack>span{display:block;height:100%;border-radius:0 3px 3px 0}
 .kn-fill-cash{background:var(--kn-accent)}
-.kn-fill-debt{background:var(--kn-mid)}
+.kn-fill-debt{background:color-mix(in srgb,#d4785c 82%,transparent)}
 .kn-caption{font-size:12px;color:var(--text-muted);margin-top:10px}
 .kn-caption strong{color:var(--text-main);font-weight:600}
 .kn-range{position:relative;height:24px;margin:2px 7px 0}
@@ -387,6 +387,7 @@ button.risk-pill{cursor:pointer}
 .pp-fill-bottom{stop-opacity:0}.pp-fill-bottom.is-up{stop-color:var(--pp-up)}.pp-fill-bottom.is-down{stop-color:var(--pp-down)}
 .pp-grid{stroke:var(--border);stroke-width:1;opacity:.6}
 .pp-base{stroke:var(--text-muted);stroke-width:1;stroke-dasharray:2 4;opacity:.7}
+.pp-closed-gap{stroke:var(--text-muted);stroke-width:1.5;opacity:.45}
 .pp-axis{fill:var(--text-muted);font-size:11px;font-variant-numeric:tabular-nums}
 .pp-cost{stroke:var(--text-main);stroke-width:1;stroke-dasharray:6 4;opacity:.45}
 .pp-cost-label{fill:var(--text-muted);font-size:11px}
@@ -452,3 +453,251 @@ button.risk-pill{cursor:pointer}
 @media (max-width:640px){.news-card .news-thumb{width:72px;height:52px}.news-card-source{margin-left:0;flex-basis:100%}}
 .news-card a.news-title-btn{all:unset;display:inline;cursor:pointer;color:var(--text-main);font-weight:600}.news-card a.news-title-btn:hover{color:var(--text-info,#60a5fa);text-decoration:underline}.news-card a.news-title-btn:focus-visible{outline:2px solid var(--text-info,#60a5fa);outline-offset:2px}.news-card.is-read a.news-title-btn{color:var(--text-muted);font-weight:500}
 .news-card .news-thumb{width:96px;height:64px;border-radius:8px}.news-card .news-monogram{font-size:13px;opacity:.7}@media (max-width:640px){.news-card .news-thumb{width:64px;height:44px}}
+
+/* Market outlook: heading · an aligned index/futures table · Ask agent, with the calendar and source underneath. */
+[data-market-outlook]{container-type:inline-size}
+.market-outlook{padding-top:12px;padding-bottom:10px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"head quotes actions" "meta meta meta";align-items:center;gap:6px 28px}
+.outlook-heading{grid-area:head;display:flex;flex-direction:column;align-items:flex-start;gap:6px}.outlook-heading h2{margin:0;font-size:17px;white-space:nowrap}
+.outlook-actions{grid-area:actions;display:flex;gap:8px}
+.outlook-grid{grid-area:quotes;display:grid;grid-template-columns:max-content repeat(3,minmax(0,1fr));column-gap:18px;row-gap:2px;max-width:720px;margin:0;font-variant-numeric:tabular-nums}
+.outlook-row{display:contents}
+.outlook-columns span{font-size:11px;color:var(--text-muted);font-weight:600;letter-spacing:.02em}
+.outlook-row-label{font-size:11.5px;color:var(--text-muted);align-self:baseline;white-space:nowrap}
+.outlook-cell{display:flex;align-items:baseline;gap:7px;min-width:0;flex-wrap:nowrap;white-space:nowrap;text-decoration:none;color:inherit;border-radius:4px}
+.outlook-cell:hover strong{text-decoration:underline}.outlook-cell:focus-visible{outline:2px solid var(--chart-primary);outline-offset:2px}
+.outlook-cell.is-empty{color:var(--text-muted);font-size:12px}
+.outlook-row[data-kind] .outlook-cell strong{font-size:15px;letter-spacing:-.02em;color:var(--text-main)}
+.outlook-row[data-kind="futures"]:last-child .outlook-cell strong,.outlook-row[data-kind="index"]:last-child .outlook-cell strong{font-size:13px;font-weight:550;color:var(--text-soft)}
+.outlook-change{font-size:12.5px;font-weight:600;white-space:nowrap}.outlook-change>span{font-size:9px}.outlook-change.is-up{color:var(--success)}.outlook-change.is-down{color:var(--danger)}
+.outlook-cell small{font-size:11px}.outlook-cell .outlook-issue{color:var(--warning)}
+.outlook-meta{grid-area:meta;display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:7px;margin-top:2px}
+.outlook-source{margin:0 0 0 auto;font-size:11px}.outlook-note{grid-column:1/-1;margin:0}
+.outlook-calendar{font-size:12px}.outlook-calendar>summary{cursor:pointer;color:var(--text-muted)}.outlook-calendar>summary:hover{color:var(--text-main)}
+.outlook-meta details[open]{flex-basis:100%;order:5}
+.outlook-calendar ul{list-style:none;margin:8px 0;padding:0}.outlook-calendar li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:5px 0;color:var(--text-main)}.outlook-calendar small{color:var(--text-muted)}
+@container (max-width:900px){
+  .market-outlook{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"head actions" "quotes quotes" "meta meta"}
+  .outlook-heading{flex-direction:row;align-items:center;flex-wrap:wrap}
+  .outlook-grid{column-gap:12px;max-width:none}
+}
+@container (max-width:420px){
+  .outlook-row[data-kind] .outlook-cell strong{font-size:13.5px}
+  .outlook-cell{flex-direction:column;gap:0}
+}
+
+/* Portfolio movers: day P&L + breadth in one header line, compact top gainers/losers showing $ and % together, and a weight-sized heatmap. */
+.portfolio-movers{padding-top:14px}
+.movers-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.movers-title h2{margin:0;font-size:17px}
+.movers-summary{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin:0 0 10px}
+.movers-total{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.movers-value{font-size:22px;font-weight:650;letter-spacing:-.03em;color:var(--text-main);margin-right:4px}.movers-total strong{font-size:17px;letter-spacing:-.02em}.movers-total>span{font-size:13px;font-weight:600}.movers-total small{font-size:12px;color:var(--text-muted)}
+.movers-total.is-up strong,.movers-total.is-up>span{color:var(--success)}.movers-total.is-down strong,.movers-total.is-down>span{color:var(--danger)}
+.movers-breadth{flex:0 1 260px;margin-left:auto}
+.breadth-bar{display:flex;gap:2px;height:6px;border-radius:999px;overflow:hidden;background:var(--surface-soft)}
+.breadth-bar span{min-width:0;flex-basis:0}.breadth-bar .is-up{background:var(--success)}.breadth-bar .is-down{background:var(--danger)}.breadth-bar .is-flat{background:var(--border-strong)}
+.breadth-legend{display:flex;gap:12px;margin-top:4px;font-size:11.5px;font-variant-numeric:tabular-nums}.breadth-legend .is-up{color:var(--success)}.breadth-legend .is-down{color:var(--danger);margin-left:auto}.breadth-legend .is-flat{color:var(--text-muted)}
+.movers-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 28px}
+.movers-col h3,.movers-heatmap h3{margin:0 0 2px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted)}
+.movers-list{list-style:none;margin:0;padding:0}.movers-list li+li{border-top:1px solid var(--border)}
+.mover-row{all:unset;box-sizing:border-box;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:baseline;gap:10px;padding:5px 8px;margin:0 -8px;border-radius:6px;cursor:pointer;width:calc(100% + 16px)}
+.mover-row:hover{background:var(--surface-note)}.mover-row:focus-visible{outline:2px solid var(--chart-primary);outline-offset:-2px}
+.mover-ticker{font-size:13px;min-width:42px}
+.mover-name{font-size:11.5px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mover-nums{display:flex;align-items:baseline;gap:6px;font-variant-numeric:tabular-nums;white-space:nowrap}.mover-nums strong{font-size:13px}.mover-nums small{font-size:11.5px;color:var(--text-muted);min-width:52px;text-align:right}.mover-price{font-size:12px;color:var(--text-soft);min-width:64px;text-align:right}.mover-nums strong{min-width:50px;text-align:right}
+.mover-row.is-up .mover-nums strong{color:var(--success)}.mover-row.is-down .mover-nums strong{color:var(--danger)}
+.movers-empty{margin:6px 0}
+.movers-heatmap{margin-top:12px;font-size:12px}
+.heat-grid{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px}
+.heat-fill{flex:12 1 0}
+.heat-tile{all:unset;box-sizing:border-box;min-width:52px;height:46px;padding:5px 7px;border-radius:6px;background:var(--heat);display:flex;flex-direction:column;justify-content:space-between;gap:2px;cursor:pointer;overflow:hidden;font-variant-numeric:tabular-nums}
+.heat-tile strong{font-size:12px;color:var(--text-main)}.heat-tile:hover{filter:brightness(1.15)}.heat-tile:focus-visible{outline:2px solid var(--chart-primary)}
+.heat-nums{display:flex;flex-wrap:wrap;gap:0 6px;height:14px;overflow:hidden}.heat-nums small{font-size:11px;color:var(--text-soft);white-space:nowrap}
+.movers-source{margin:8px 0 0;font-size:11px}
+@media(max-width:720px){.movers-cols{grid-template-columns:1fr}.heat-tile{flex-basis:calc(var(--basis) * .55)!important}.movers-breadth{margin-left:0;flex-basis:100%}.movers-value{font-size:20px}}
+.news-card a.news-title-link{color:var(--text-main);font-weight:600;text-decoration:none}.news-card a.news-title-link:hover{color:var(--text-info,#60a5fa);text-decoration:underline}.news-card a.news-title-link:focus-visible{outline:2px solid var(--text-info,#60a5fa);outline-offset:2px}.news-card.is-read a.news-title-link{color:var(--text-muted);font-weight:500}.news-title-link .news-ext-link{margin-left:4px}
+
+/* Today's change beside the portfolio total. */
+.hero-line{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px}.hero-day{font-size:20px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.hero-day small{font-size:14px;font-weight:600;margin-left:4px}.hero-day.day-up{color:var(--success)}.hero-day.day-down{color:var(--danger)}
+@media(max-width:700px){.hero-day{font-size:17px}}
+
+/* Ticker quote strip: open, previous close and volume, then today's and the 52-week low–high as lines with today marked. */
+.ticker-quote-strip{padding:12px 18px;container-type:inline-size}
+.qs-body{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px 28px}
+.qs-stats{display:flex;gap:6px 22px;flex-wrap:wrap}.qs-stats>span{display:flex;flex-direction:column;gap:1px;font-variant-numeric:tabular-nums}
+.qs-stats small,.qs-label{font-size:11px;color:var(--text-muted)}.qs-stats strong{font-size:14px;font-weight:600;white-space:nowrap}
+.qs-ranges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 28px}
+.qs-range{display:flex;flex-direction:column;gap:3px;min-width:0}
+.qs-line{display:grid;grid-template-columns:auto minmax(40px,1fr) auto;align-items:start;gap:10px;font-variant-numeric:tabular-nums}
+.qs-end{display:flex;flex-direction:column;font-size:13px;font-weight:600;white-space:nowrap;line-height:1.25}.qs-end.is-high{text-align:right;align-items:flex-end}.qs-end small{font-size:10.5px;font-weight:400;color:var(--text-muted)}
+.qs-track{position:relative;height:4px;margin-top:7px;border-radius:2px;background:var(--surface-soft)}
+.qs-fill{position:absolute;left:0;top:0;bottom:0;border-radius:inherit;background:color-mix(in srgb,var(--chart-primary) 45%,transparent)}
+.qs-dot{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--chart-primary);border:2px solid var(--surface-card)}
+.qs-actions{justify-self:end}.qs-empty{margin:0}
+@container (max-width:900px){.qs-body{grid-template-columns:minmax(0,1fr) auto}.qs-ranges{grid-column:1/-1;grid-row:2}}
+@container (max-width:520px){.qs-ranges{grid-template-columns:1fr}}
+
+/* Ticker header, two rows: name and price | stepper, Log decision, ⋯
+                            status, suggestion, trend | quiet shortcuts (Merrill, brief, pre-trade). */
+.ticker-workspace-header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"title main" "meta tools";align-items:center;gap:2px 16px;padding-bottom:8px}
+.ticker-workspace-header .ticker-title-line{grid-area:title;gap:14px;align-items:center}
+.ticker-workspace-header .ticker-actions{display:contents}
+.ticker-actions-main{grid-area:main;display:flex;align-items:center;gap:6px;justify-self:end}
+.ticker-tools{grid-area:tools;display:flex;align-items:center;justify-self:end;gap:2px;flex-wrap:wrap}
+.ticker-workspace-header .ticker-tools .pill-btn{border:0;background:none;min-height:0;height:26px;padding:0 8px;font-size:12px;color:var(--text-muted);border-radius:6px}
+.ticker-workspace-header .ticker-tools .pill-btn:hover{color:var(--text-main);background:var(--surface-note)}
+.ticker-workspace-header .ticker-price{display:grid;grid-template-columns:auto auto;column-gap:10px;align-items:baseline;margin-left:10px;padding-left:18px;border-left:1px solid var(--border)}
+.ticker-workspace-header .ticker-quote{font-size:24px;font-weight:600;letter-spacing:-.02em}
+.ticker-workspace-header .ticker-quote-time{grid-column:1/-1;font-size:11px}
+/* Stepper: quiet text, no box — "‹ 2 of 13 ›". */
+.ticker-actions .holding-stepper{display:inline-flex;align-items:center;gap:0;margin-right:4px}
+.ticker-actions .holding-stepper .circle-button{border:0;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-muted);border-radius:6px;padding:0;background:transparent;cursor:pointer}
+.ticker-actions .holding-stepper .circle-button svg{width:12px;height:12px}
+.ticker-actions .holding-stepper .circle-button:hover:not(:disabled){color:var(--text-main);background:var(--surface-note)}
+.ticker-actions .holding-stepper .circle-button:disabled{opacity:.3;cursor:default}
+.ticker-actions .holding-stepper .help{font-size:11.5px;line-height:22px;margin:0;padding:0 2px;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ticker-actions-main>.primary-pill{height:30px;min-height:30px;padding:0 14px;font-size:12px}
+.ticker-tools .ticker-more>summary{width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;line-height:1;border:0;border-radius:8px;color:var(--text-muted);background:none;outline:none}
+.ticker-tools .ticker-more>summary:hover,.ticker-tools .ticker-more[open]>summary{background:var(--surface-note);color:var(--text-main)}
+.ticker-tools .ticker-more>summary:focus-visible{outline:2px solid var(--focus-ring,var(--primary));outline-offset:1px}
+.ticker-meta-line{grid-area:meta;display:flex;align-items:center;flex-wrap:wrap;gap:4px 14px;padding-left:34px;font-size:12px;color:var(--text-muted)}
+.ticker-meta-line>.badge{background:none;border:0;padding:0;font-size:12px;font-weight:500;color:var(--text-soft);display:inline-flex;align-items:center;gap:6px}
+.ticker-meta-line>.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--text-muted)}
+.ticker-meta-line>.badge.badge-warn::before{background:color-mix(in srgb,var(--warning) 75%,transparent)}
+.ticker-meta-line>.badge.badge-success::before{background:var(--success)}
+.ticker-meta-line>.badge.badge-info::before{background:var(--chart-primary)}
+.ticker-meta-line .ticker-weight{font-size:12px}.ticker-meta-line .ticker-weight strong{color:var(--text-soft);font-weight:600}
+@media(max-width:900px){.ticker-workspace-header{grid-template-columns:minmax(0,1fr);grid-template-areas:"title" "meta" "main" "tools"}.ticker-actions-main,.ticker-tools{justify-self:start}.ticker-tools{margin-left:-8px}}
+@media(max-width:700px){.ticker-workspace-header .ticker-price{margin-left:0;padding-left:0;border-left:0;flex-basis:100%}.ticker-meta-line{padding-left:0}}
+.ticker-meta-line .header-trend .mini-dial-button svg{width:auto;height:20px}.ticker-meta-line .header-trend{display:inline-flex;align-items:center;max-height:24px}.ticker-meta-line .action-pill{padding:2px 10px;font-size:12px;min-height:0}
+
+/* Valuation and returns: one quiet panel of numbers, each with a short plain-words reading, instead of six large tiles. */
+.kn-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:0;border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.kn-stat{padding:10px 14px;border-right:1px solid var(--border);margin-right:-1px;min-width:0}
+.kn-stat dt{display:flex;align-items:flex-start;gap:3px;font-size:11.5px;color:var(--text-muted);margin:0 0 2px}
+.kn-stat dd{margin:0;display:flex;flex-direction:column;gap:1px}
+.kn-stat dd strong{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text-main)}
+.kn-stat dd small{font-size:11px;line-height:1.35;color:var(--text-muted)}
+
+/* Holdings table: Merrill-style columns with a second line of detail in each cell. */
+.holdings-table td{vertical-align:top}
+.holdings-table td.num>small{display:block;margin-top:3px;font-size:11px;font-weight:400;color:var(--text-muted);white-space:nowrap}
+.holdings-table td.h-day>small{color:inherit;opacity:.8}
+.holdings-table td.h-gain>small{color:inherit;opacity:.85}
+.holdings-table .h-name{max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px}
+.holdings-table td.h-weight{min-width:96px}
+.holdings-table th{vertical-align:bottom}
+.holdings-table th .th-sort{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:3px;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;white-space:nowrap}
+.holdings-table th.num .th-sort{justify-content:flex-end;width:100%}
+.holdings-table th .th-sort:hover,.holdings-table th .th-sort.is-on{color:var(--text-main)}
+.holdings-table th .th-sort:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:3px}
+.holdings-table th .th-arrow{font-size:11px;min-width:8px}
+.account-totals{display:flex;flex-wrap:wrap;gap:6px 28px;justify-content:flex-end;text-align:right}
+.account-totals>div{display:flex;flex-direction:column;gap:1px}
+.account-totals span{font-size:11px;color:var(--text-muted)}
+.account-totals strong{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+.account-totals small{font-size:11.5px;font-variant-numeric:tabular-nums}
+.account-totals .day-up,.account-totals .day-down{color:inherit}
+.account-totals>.day-up strong,.account-totals>.day-up small{color:var(--success,#1f8a5b)}
+.account-totals>.day-down strong,.account-totals>.day-down small{color:var(--danger,#c2453d)}
+@media(max-width:760px){
+  .account-totals{justify-content:flex-start;text-align:left;width:100%}
+  .holdings-table td.h-price{order:2}.holdings-table td.h-cost{order:3}.holdings-table td.h-day{order:2}
+  .holdings-table td.num>small{white-space:normal}
+  .holdings-table .h-name{max-width:none}
+}
+/* In the table the column header already says what the pill is; keep "Holdview suggests:" for screen readers only. */
+.holdings-table .action-pill .action-eyebrow{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.holdings-table .action-pill{padding:2px 9px;font-size:11.5px}
+.holdings-table td.h-action{white-space:nowrap}
+.holdings-table td{padding-top:10px;padding-bottom:10px}
+
+/* "Prices … · Checked …": the same quiet line at the foot of every Today card. */
+.card-updated{margin:10px 0 0;font-size:11.5px;line-height:1.4;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.outlook-meta .card-updated{margin:0}
+
+/* Downloads inbox: research files grouped by stock, one add button per stock. */
+.inbox-research{display:grid;gap:10px;margin:4px 0 18px}
+.inbox-research h3,.inbox-exports-title{margin:0;font-size:13px;font-weight:650;color:var(--text-muted);letter-spacing:.01em}
+.inbox-exports-title{margin-top:6px}
+.inbox-group{border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:color-mix(in srgb,var(--text-main) 2%,transparent)}
+.inbox-group-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.inbox-group-head strong{font-size:15px}
+.inbox-group-head small{color:var(--text-muted)}
+.inbox-group-head .primary-pill{margin-left:auto}
+.inbox-group ul{list-style:none;margin:10px 0 6px;padding:0;display:grid;gap:6px}
+.inbox-group li{display:grid;grid-template-columns:1fr auto;column-gap:10px;align-items:center}
+.inbox-group li small{grid-column:1;color:var(--text-muted);font-size:11.5px;overflow-wrap:anywhere}
+.inbox-group li .pill-btn{grid-column:2;grid-row:1/3;min-height:28px;padding:3px 10px;font-size:12px}
+.inbox-report{font-weight:550}
+.inbox-group>.help{margin:4px 0 0;font-size:11.5px}
+.inbox-others{margin:0 0 16px;font-size:12.5px;color:var(--text-muted)}
+.inbox-others summary{cursor:pointer;padding:4px 0}
+.inbox-others summary small{margin-left:6px;opacity:.8}
+.inbox-others ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.inbox-others li{display:flex;align-items:center;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
+.inbox-others li .pill-btn{min-height:28px;padding:3px 10px;font-size:12px;flex:0 0 auto}
+/* "Add files" on a stock page while files are being read and saved. */
+.ticker-tools [data-action="ticker-add-files"][aria-busy="true"]{opacity:.6;pointer-events:none;cursor:progress}
+
+/* Files tab: readable names that open the file, sortable headers, actions that never clip. */
+.files-table td{vertical-align:middle}
+.files-table .file-open{background:none;border:0;padding:2px 0;color:var(--text-main);font:600 14px/1.35 var(--font-ui,system-ui);text-align:left;cursor:pointer}
+.files-table .file-open:hover{color:var(--primary);text-decoration:underline;text-underline-offset:3px}
+.files-table td:nth-child(2),.files-table td:nth-child(3){white-space:nowrap;font-variant-numeric:tabular-nums}
+.files-table .files-actions{white-space:nowrap;text-align:right}
+.files-table .files-actions .pill-btn{min-height:28px;padding:3px 10px;font-size:12px;margin-left:4px}
+.files-older{margin-top:12px}
+.files-older summary{cursor:pointer;color:var(--text-muted);font-size:13px;padding:4px 0}
+@media (max-width:700px){
+  .files-table thead{display:none}
+  .files-table tr{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--border)}
+  .files-table td{border:0;padding:0}
+  .files-table td:first-child{grid-column:1/-1}
+  .files-table td:nth-child(2),.files-table td:nth-child(3){font-size:12px;color:var(--text-muted)}
+  .files-table td:nth-child(4){display:none}
+  .files-table .files-actions{grid-column:1/-1;text-align:left}
+  .files-table .files-actions .pill-btn{margin:4px 6px 0 0}
+}
+.files-table th .th-sort{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:3px;color:inherit;font:inherit;white-space:nowrap}
+.files-table th .th-sort:hover{color:var(--text-main)}
+.files-table th .th-sort:focus-visible{outline:2px solid color-mix(in srgb,var(--primary) 60%,transparent);outline-offset:2px;border-radius:4px}
+.files-table th .th-arrow{display:inline-block;min-width:.8em;font-size:.85em}
+.visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* Remove: a quiet × that opens a small confirm dropdown under it. */
+.file-remove{position:relative;display:inline-block;vertical-align:middle;margin-left:2px;text-align:left}
+.file-remove>summary{list-style:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;color:var(--text-muted);cursor:pointer}
+.file-remove>summary::-webkit-details-marker{display:none}
+.file-remove>summary svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.file-remove>summary:hover,.file-remove[open]>summary{background:var(--button-hover);color:var(--text-main)}
+.file-remove>summary:focus-visible{outline:2px solid color-mix(in srgb,var(--primary) 60%,transparent);outline-offset:1px}
+.file-remove-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:270px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;
+  background:var(--surface-card);box-shadow:0 12px 30px -12px #00000080;white-space:normal}
+.file-remove-menu p{margin:0 0 6px;font-size:13px;line-height:1.4}
+.file-remove-menu .file-remove-note,.file-remove-menu .file-remove-cited{font-size:12px;color:var(--text-muted)}
+.file-remove-menu .file-remove-cited{color:var(--warning,#d9a441)}
+.file-remove-buttons{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
+.file-remove-buttons .pill-btn,.file-remove-buttons .primary-pill{min-height:30px;padding:4px 12px;font-size:12.5px}
+.files-table .file-name{display:inline-flex;align-items:center;gap:6px}
+.files-table .file-original{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;color:var(--text-muted)}
+.files-table .file-original svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.files-table .file-original:hover{color:var(--text-main);background:var(--button-hover)}
+.files-table .file-original:focus-visible{outline:2px solid color-mix(in srgb,var(--primary) 60%,transparent);outline-offset:1px}
+.files-table .files-date small{display:block;margin-top:2px;font-size:11.5px;color:var(--text-muted)}
+.files-older-actions{display:flex;justify-content:flex-end;margin:6px 0 4px}
+.file-remove-all>summary.pill-btn{width:auto;height:auto;min-height:28px;padding:3px 12px;font-size:12px;border-radius:999px}
+/* The Freshness column's ⓘ: a small raised mark whose tooltip explains the labels. */
+.files-table th .files-info{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;margin-left:4px;
+  border:1px solid var(--border);border-radius:50%;font:italic 600 9px/1 Georgia,serif;color:var(--text-muted);vertical-align:super;cursor:help}
+.files-table th .files-info:hover,.files-table th .files-info:focus-visible{border-color:var(--primary);color:var(--text-main);outline:none}
+.files-table .file-edit{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:none;color:var(--text-muted);cursor:pointer;vertical-align:middle}
+.files-table .file-edit svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.files-table .file-edit:hover{background:var(--button-hover);color:var(--text-main)}
+.files-table .file-edit:focus-visible{outline:2px solid color-mix(in srgb,var(--primary) 60%,transparent);outline-offset:1px}
+/* A file opened from a stock's Files tab, in a wide window over the page. */
+#modal:has(.file-preview){width:min(1040px,94vw);max-width:none}
+.file-preview iframe{display:block;width:100%;height:min(78vh,900px);border:1px solid var(--border);border-radius:10px;background:#fff}
+.file-preview .reading-sheet{max-height:70vh;overflow:auto}
+.file-preview .button-row{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+/* On a phone the returns table can be wider than the card: let it scroll inside the card instead of being cut off. */
+.pp-table > div{overflow-x:auto;max-width:100%}

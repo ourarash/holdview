@@ -22,6 +22,12 @@ Return this JSON shape:
 "label":"Plain chart title (max 65)","unit":"Exact unit phrase from the brief, e.g. USD millions",
 "basis":"forecast or actual or mixed","date_label":"Exact source date phrase from the brief",
 "source":"Exact source URL from the brief"}}
+Write title, summary and view for the investor who owns the stock, not for an analyst. Say it the way a
+knowledgeable friend would say it out loud: everyday words, one idea per sentence, no semicolons, and no jargon
+such as "conditional option", "asymmetric", "re-rate", "optionality" or "thesis". The title is one plain sentence
+(ideally under 90 characters) that says what happened and what it means for this holding, e.g.
+"NCLH is back near $19, so hold what you own and wait for Q4 results before buying more."
+The summary explains the main reason in everyday terms. The view is a short instruction to yourself, e.g. "Hold; don't add before Q4 results".
 Use exactly three watch items only when three distinct evidence-backed conditions matter; otherwise use one or two.
 Each quote must be a verbatim 12–400 character passage from the prose, not from this block. Preserve the judgment's
 conditions and uncertainty. An encouraging development is not a reason to buy unless the brief supports that conclusion.

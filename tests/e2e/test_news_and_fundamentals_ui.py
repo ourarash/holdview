@@ -468,7 +468,7 @@ def test_reader_modal_open_html_paywall_fallback_and_full_text_save(browser_page
     page.route("**/api/news/reader?**", mock_reader)
     page.locator('nav.tab-nav button[data-view="news"]').click()
 
-    page.locator('.news-title-btn[data-news-reader="finnhub:open01"]').click(force=True)
+    page.locator('.news-read-btn[data-news-reader="finnhub:open01"]').click(force=True)
     expect(page.locator("#modalBody")).to_contain_text("Clean sanitized article body prose for in-app reading.")
     page.locator("#newsReaderSaveFull").click()
     expect(page.locator("#newsReaderSaveFull")).to_have_text("Saved full text ✓")
@@ -476,10 +476,101 @@ def test_reader_modal_open_html_paywall_fallback_and_full_text_save(browser_page
     assert saved_res["items"][0]["evidence_kind"] == "full_text"
     page.locator('#modal button[data-action="close-modal"], #modal button.close-modal, #modal button[aria-label="Close"]').first.click()
 
-    page.locator('.news-title-btn[data-news-reader="finnhub:wall01"]').click(force=True)
-    expect(page.locator("#modalBody")).to_contain_text("Subscriber-only or protected article")
-    expect(page.locator('#modalBody a[href="https://www.wsj.com/nvda-wall01"]')).to_be_visible()
-    page.locator('#modal button[data-action="close-modal"], #modal button.close-modal, #modal button[aria-label="Close"]').first.click()
+    # Subscriber stories have no in-app reader: the headline opens the publisher's site, where the user's login works.
+    wall_card = page.locator('.news-card[data-article-id="finnhub:wall01"]')
+    expect(wall_card.locator(".news-read-btn")).to_have_count(0)
+    title_link = wall_card.locator("a.news-title-link")
+    expect(title_link).to_have_attribute("href", "https://www.wsj.com/nvda-wall01")
+    expect(title_link).to_have_attribute("target", "_blank")
+    wall_card.locator('[data-action="ask-news-item"]').click()
+    expect(page.locator("#chatInput")).to_have_value(re.compile(r'^Analyze this recent headline for NVDA .*WSJ subscriber analysis of GPU pricing'))
+
+
+def test_ask_agent_attaches_cached_news_article_from_card_and_reader(browser_page, app):
+    from holdview.imports import SCHEMAS, import_csv
+    from holdview.store import csv_text
+
+    page = browser_page
+    store = app["store"]
+    today = store.today().isoformat()
+
+    import_csv(
+        store,
+        {
+            "kind": "positions",
+            "content": csv_text(
+                [dict(zip(SCHEMAS["positions"], ["Schwab", "Taxable", "taxable", today, "ORCL", "stock", "10", "150", "1500"]))],
+                SCHEMAS["positions"],
+            ),
+        },
+    )
+    store.write(
+        "research/news/ORCL.json",
+        json.dumps(
+            {
+                "fetched_at": f"{today}T12:00:00+00:00",
+                "provider": "google_rss",
+                "items": [
+                    {
+                        "article_id": "trefis:orcl634884",
+                        "title": "Why Oracle Stock Could Take Years To Recover",
+                        "published": today,
+                        "published_at": f"{today}T11:30:00+00:00",
+                        "source": "Trefis",
+                        "url": "https://www.trefis.com/stock/orcl/articles/634884",
+                        "relevance": "direct",
+                    }
+                ],
+            }
+        ),
+    )
+    store.write(
+        "research/news/articles/trefis_orcl634884.json",
+        json.dumps(
+            {
+                "ok": True,
+                "gated": False,
+                "article_id": "trefis:orcl634884",
+                "ticker": "ORCL",
+                "title": "Why Oracle Stock Could Take Years To Recover",
+                "source": "Trefis",
+                "published_at": f"{today}T11:30:00+00:00",
+                "url": "https://www.trefis.com/stock/orcl/articles/634884",
+                "final_url": "https://www.trefis.com/stock/orcl/articles/634884",
+                "html": "<p>Oracle capex expansion weighs on near-term free cash flow.</p>",
+                "text": "Oracle capex expansion weighs on near-term free cash flow.\n\nCloud backlog growth remains a key offset to monitor.",
+                "char_count": 115,
+                "fetched_at": f"{today}T11:40:00+00:00",
+                "expires_at": "2027-01-01T00:00:00+00:00",
+            }
+        ),
+    )
+
+    page.reload()
+    page.locator('nav.tab-nav button[data-view="news"]').click()
+    page.locator('#newsShowAll').click()
+    card = page.locator(".news-page-list .news-feed-item", has_text="Why Oracle Stock Could Take Years To Recover")
+    card.locator('[data-action="ask-news-item"]').click(force=True)
+
+    expect(page.locator("#chatInput")).to_have_value(
+        re.compile(r'^Analyze the attached article for ORCL against my current holding and thesis: "Why Oracle Stock Could Take Years To Recover"')
+    )
+    chip = page.locator('#agentContexts [data-remove-context]')
+    expect(chip).to_contain_text("Why Oracle Stock Could Take Years To Recover")
+    expect(chip).to_have_attribute("title", "research/news/articles/trefis_orcl634884.md")
+    assert store.path("research/news/articles/trefis_orcl634884.md").is_file()
+
+    # Removing the chip and triggering Ask agent from inside the Reader modal attaches it again without extra network calls.
+    chip.click()
+    expect(page.locator('#agentContexts [data-remove-context]')).to_have_count(0)
+    card.locator('.news-read-btn[data-news-reader="trefis:orcl634884"]').click(force=True)
+    expect(page.locator("#modalBody")).to_contain_text("Oracle capex expansion weighs on near-term free cash flow.")
+    page.locator('#modalBody [data-action="ask-news-item"]').click()
+    expect(page.locator("#modal")).not_to_have_attribute("open", "")
+    expect(page.locator('#agentContexts [data-remove-context]')).to_contain_text("Why Oracle Stock Could Take Years To Recover")
+    expect(page.locator("#chatInput")).to_have_value(
+        re.compile(r'^Analyze the attached article for ORCL against my current holding and thesis: "Why Oracle Stock Could Take Years To Recover"')
+    )
 
 
 def test_news_visit_cutoff_holding_ask_scope_and_expired_snapshot_reset(browser_page, app):

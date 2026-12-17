@@ -63,3 +63,25 @@ def test_quote_carries_the_previous_daily_close_for_the_days_move(store):
     store.path('prices/quotes/TEST.csv').unlink()
     q=latest_quote(store,'TEST')
     assert q['as_of']=='2026-11-30' and q['previous_close']=='17.00'
+
+
+def test_quote_carries_todays_range_and_the_52_week_high_and_low_with_dates(store):
+    from datetime import date, timedelta
+    start=date(2025,11,1)
+    rows=[]
+    for n in range(410):
+        day=(start+timedelta(days=n)).isoformat()
+        rows.append(dict(date=day,open='100',high=str(110+n%7),low=str(90-n%5),close='100',volume='1000'))
+    rows[-200]['high']='150'  # The 52-week high, inside the last year.
+    rows[5]['low']='10'       # Older than a year, so not the 52-week low.
+    rows[-1].update(open='101',high='104',low='97',volume='3000')
+    store.put_rows('prices/TEST.csv',rows)
+    today=rows[-1]['date']
+    stamp=int(datetime.fromisoformat(today+'T20:00:00+00:00').timestamp())
+    # The live quote saw a higher high than the saved daily bar.
+    store.put_rows('prices/quotes/TEST.csv',[dict(source='yahoo',quote_price='103',quote_timestamp=str(stamp),fetched=now(),day_high='105.5',day_low='97',day_volume='3500')])
+    ranges=latest_quote(store,'TEST')['ranges']
+    assert ranges['day']=={'date':today,'high':'105.5','low':'97','open':'101','volume':'3500'}
+    assert ranges['avg_volume']=='1000'
+    assert ranges['year']['high']=='150' and ranges['year']['high_date']==rows[-200]['date']
+    assert ranges['year']['low']=='86' and not ranges['year']['partial']

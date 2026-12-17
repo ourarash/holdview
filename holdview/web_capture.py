@@ -191,6 +191,11 @@ def _infer_ticker(ticker, name, source_url, title, lines):
         match = re.search(r'stock-story/([A-Z0-9.^-]{1,12})\b', text, re.I)
         if match:
             return match.group(1).upper()
+        # Chrome names a saved Merrill page after its title: "Merrill Edge - Profile: AAPL - APPLE INC. - Stock Story"
+        # (the colon becomes "_" in the file name).
+        match = re.search(r'\bProfile[:_]\s*([A-Z][A-Z0-9.]{0,9})\s+-', text)
+        if match:
+            return match.group(1)
         lead = re.match(r'^([A-Z]{1,6})\b(?:\s*[-·_:]|$)', text.strip())
         if lead:
             return lead.group(1)

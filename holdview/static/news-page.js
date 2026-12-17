@@ -1,6 +1,6 @@
 /** Dedicated News & Macro page backed by snapshot-stabilized server pagination, self-excluding facets & research saving. */
 
-import { renderNewsCardRow, renderNewsPageSkeleton, wireNewsCardActions } from "./market-panels.js";
+import { renderNewsCardRow, renderNewsListSkeleton, renderNewsPageSkeleton, wireNewsCardActions } from "./market-panels.js";
 
 const PAGE_SIZE = 25;
 const ALL_PRESET = {
@@ -325,7 +325,8 @@ export async function mountNewsPage(container, { state, api, esc, button, toast,
     `<button type="button" class="filter-pill${ui.hideSubscriber ? " active" : ""}" id="newsHideSubscriberToggle" aria-pressed="${ui.hideSubscriber ? "true" : "false"}" title="Hide stories from subscriber-only sites, and stories Holdview found behind a paywall">Hide paywalled</button>` +
     `</div></div></div>` +
     `</section>` +
-    `<div id="newsResultsMount"></div>`;
+    // Keep placeholder cards up while the first page loads, instead of an empty page.
+    `<div id="newsResultsMount">${renderNewsListSkeleton()}</div>`;
 
   wireNewsCardActions(container, { api, esc, modal, showError, toast });
 

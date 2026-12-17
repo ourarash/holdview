@@ -181,9 +181,14 @@ export function workspaceViews({
       `${[
         ["value", "Value"],
         ["ticker", "Ticker"],
+        ["shares", "Shares"],
         ["weight_total", "Weight"],
-        ["day", "Today"],
-        ["gain", "Gain / loss"],
+        ["price", "Price"],
+        ["cost_basis", "Cost"],
+        ["day", "Today ($)"],
+        ["day_pct", "Today (%)"],
+        ["gain", "Gain / loss ($)"],
+        ["gain_pct", "Gain / loss (%)"],
         ["action", "Action"],
         ["trend", "Trend"],
       ]
@@ -281,28 +286,48 @@ export function workspaceViews({
       h = p.holdings.find((h) => h.ticker === state.ticker),
       q = p.queue.find((q) => q.ticker === state.ticker),
       journal = state.data.journal.find((j) => j.ticker === state.ticker);
+    // What the symbol is, e.g. ALK → Alaska Air Group, so the page reads without knowing every ticker.
+    // Your position in one glance: "100 shares · $3,664 · 2.3% of your portfolio".
+    const shareCount = (n) => `${Number(n).toLocaleString(undefined, { maximumFractionDigits: 4 })} share${Number(n) === 1 ? "" : "s"}`;
+    const positionLine = (h) =>
+      [Number.isFinite(Number(h.shares)) && Number(h.shares) > 0 ? shareCount(h.shares) : "",
+       Number.isFinite(Number(h.value)) ? `<strong>${money(Number(h.value), 0)}</strong>` : "",
+       `${percent(h.weight_total)} of your portfolio`].filter(Boolean).join(" · ");
+    const positionTitle = (h) => {
+      const gain = Number(h.gain), basis = Number(h.cost_basis);
+      return h.basis_complete && Number.isFinite(gain) && basis > 0
+        ? `Cost ${money(basis, 0)} · ${gain >= 0 ? "up" : "down"} ${money(Math.abs(gain), 0)} (${((gain / basis) * 100).toFixed(1)}%) overall`
+        : "Cost basis not available";
+    };
+    const hasBrief = state.data.files.some((f) => f.path === `briefs/${state.ticker}.md`);
+    const tickerCompany = () => h?.quote?.company_name || q?.quote?.company_name || state.tickerQuotes?.[state.ticker]?.company_name || h?.description || "";
     return (
       `<div class="ticker-workspace-header"><div class="ticker-title-line"><button class="back-button"` +
-      ` data-view="home" aria-label="Back to Home">←</button><h1>` +
+      ` data-view="home" aria-label="Back to Home">←</button><div class="ticker-name-block"><h1>` +
       `${esc(state.ticker)}` +
-      `</h1>` +
-      `${holdingStepper(esc)}` +
-      `${q ? statusBadge(q.status) : ""}` +
-      `<span id="holdingAction">${actionPill(state.data.actions?.[state.ticker], esc)}</span>` +
-      `<span class="header-trend">${miniSignal(state.data.signals?.[state.ticker], state.ticker, esc)}</span>` +
+      `</h1>${tickerCompany() ? `<span class="ticker-company">${esc(tickerCompany())}</span>` : ""}</div>` +
       `<span class="ticker-price" aria-label="Latest available price">` +
       `${tickerPrice({quote:rememberQuote(state,state.ticker,q?.quote || h?.quote),esc,money})}` +
       `</span>` +
-      `${h ? `<span class="muted ticker-weight">${percent(h.weight_total)} of total</span>` : ""}` +
-      `</div><div class="ticker-actions">` +
+      `</div><div class="ticker-actions"><div class="ticker-actions-main">` +
+      `${holdingStepper(esc)}` +
       `${button("Log decision", "journal", `data-symbol="${esc(state.ticker)}"`, true)}` +
-      `<details class="ticker-more"><summary aria-label="More ticker actions">⋯</summary><div class="ticker-more-menu">` +
-      `${button("Collect Merrill research…", "fast-collect-merrill", `data-symbol="${esc(state.ticker)}"`)}` +
-      `${button(state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`)?"Update brief":"Create brief","brief",`data-symbol="${esc(state.ticker)}"`)}` +
-      `${state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`) ? button("Delete brief & start fresh…","fresh-brief",`data-symbol="${esc(state.ticker)}"`) : ""}` +
-      `${state.data.files.some(f=>f.path===`briefs/${state.ticker}.md`) ? button("Delete brief…","delete-brief",`data-symbol="${esc(state.ticker)}"`) : ""}` +
+      `</div><div class="ticker-tools" aria-label="Stock actions">` +
+      `${button("Get Merrill reports", "fast-collect-merrill", `data-symbol="${esc(state.ticker)}" title="Choose which Merrill research to download for ${esc(state.ticker)}: analyst PDFs and Stock Story"`)}` +
       `${button("Pre-trade check","pretrade",`data-symbol="${esc(state.ticker)}"`)}` +
-      `${button("Refresh SEC filings","filings",`data-symbol="${esc(state.ticker)}"`)}</div></details>` +
+      // Pick any mix of PDFs and saved pages; Holdview reads each one and files it under this stock.
+      `${button("Add files", "ticker-add-files", `title="Add research PDFs or saved Stock Story pages to ${esc(state.ticker)}: Holdview reads what each one is"`)}` +
+      `<input type="file" name="ticker-add-files" data-symbol="${esc(state.ticker)}" accept=".pdf,.mhtml,.mht,.html,.htm" multiple hidden aria-hidden="true" tabindex="-1">` +
+      `<details class="ticker-more"><summary aria-label="More ticker actions" title="More actions">⋯</summary><div class="ticker-more-menu">` +
+        `${button("Refresh SEC filings","filings",`data-symbol="${esc(state.ticker)}"`)}` +
+        `${hasBrief ? button("Delete brief & start fresh…","fresh-brief",`data-symbol="${esc(state.ticker)}"`) + button("Delete brief…","delete-brief",`data-symbol="${esc(state.ticker)}"`) : ""}</div></details>` +
+      `</div>` +
+      `</div>` +
+      `<div class="ticker-meta-line">` +
+      `${q ? statusBadge(q.status) : ""}` +
+      `<span id="holdingAction">${actionPill(state.data.actions?.[state.ticker], esc, { log: false })}</span>` +
+      `<span class="header-trend">${miniSignal(state.data.signals?.[state.ticker], state.ticker, esc)}</span>` +
+      `${h ? `<span class="muted ticker-weight" title="${esc(positionTitle(h))}">${positionLine(h)}</span>` : ""}` +
       `</div></div>` +
       `<div class="merrill-ticker-freshness" data-merrill-freshness data-ticker="${esc(state.ticker)}">${tickerCollectionFreshness(state, esc)}</div>` +
       actionContext(state.data.actions?.[state.ticker], esc) +

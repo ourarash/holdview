@@ -256,6 +256,10 @@ class Store:
             rel = path.relative_to(self.root)
             if rel.parts[:2] == ('reviews', 'runs'):
                 continue  # Exact provider inputs belong to run inspection, not the source library.
+            if rel.parts[:2] == ('research', 'review'):
+                continue  # Flagged Merrill PDFs are not research until the user keeps one.
+            if rel.parts[:3] == ('research', 'news', 'articles'):
+                continue  # Cached news reader copies are attached from news cards, not listed in the source library.
             if path.is_file() and path.suffix.lower() in {".md", ".txt", ".csv", ".pdf"} and (len(rel.parts) == 1 or rel.parts[0] in roots):
                 result.append({"path": identities.get(str(rel),str(rel)), "location":str(rel), "name": path.name, "size": path.stat().st_size, "type": path.suffix[1:], **capabilities(str(rel))})
         return sorted(result, key=lambda x: x["path"])

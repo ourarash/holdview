@@ -220,7 +220,9 @@ class WeeklyReviews:
             except Exception as exc:
                 item.update(status='failed', error=str(exc))
             self._save(run)
-        run['status'] = 'cancelled' if stop.is_set() else 'completed'
+        # Completed only when every holding has its review; failures must not read as success.
+        run['status'] = ('cancelled' if stop.is_set() else
+                         'completed' if all(item['status'] == 'completed' for item in run['items']) else 'partial')
         self._save(run)
 
     def list(self):
@@ -229,6 +231,9 @@ class WeeklyReviews:
             for ident, run in saved.items():
                 if ident not in self.runs and run['status'] in {'queued', 'running'}:
                     run['status'] = 'interrupted'
+                    for item in run.get('items', []):
+                        if item.get('status') in {'queued', 'running'}:
+                            item['status'] = 'interrupted'
             return json.loads(json.dumps(sorted(saved.values(), key=lambda r: r['created'], reverse=True)[:5]))
 
     def stop(self, ident):

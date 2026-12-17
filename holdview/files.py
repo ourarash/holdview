@@ -48,6 +48,10 @@ def rename_file(store, path, name, expected_hash):
 
 
 def create_note(store, name, content=""):
+    name = str(name or "").strip()
+    # A name typed without an extension ("Audit note") becomes a Markdown note.
+    if name and not Path(name).suffix:
+        name += ".md"
     if Path(name).name != name or not name.strip() or any(ord(c) < 32 or c in "/\\" for c in name) or Path(name).suffix.lower() not in {".md", ".txt"}:
         raise ValueError("Choose a Markdown (.md) or text (.txt) filename without folders")
     path = "notes/" + name

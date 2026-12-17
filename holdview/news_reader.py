@@ -5,10 +5,12 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from html.parser import HTMLParser
 import json
+import os
 import re
 
 from .news import _clean_text, _news_write_lock, _parse_iso_dt, iter_ticker_news_paths, load_news_record, sanitize_url
 from .news_net import DEFAULT_USER_AGENT, MAX_READER_BYTES, PayloadTooLargeError, SSRFBlockedError, SafeFetchError, extract_domain, safe_fetch
+from .store import digest, markdown_record
 from .web_capture import _decode_bytes
 
 READER_POSITIVE_TTL_SECONDS = 7 * 86400
@@ -142,9 +144,41 @@ def article_lead(paragraphs) -> str:
     return out[:LEAD_MAX_CHARS]
 
 
+def _article_slug(article_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]", "_", str(article_id or "").strip())[:96] or "unknown"
+
+
 def _article_cache_path(article_id: str) -> str:
-    slug = re.sub(r"[^A-Za-z0-9._-]", "_", str(article_id or "").strip())[:96] or "unknown"
-    return f"research/news/articles/{slug}.json"
+    return f"research/news/articles/{_article_slug(article_id)}.json"
+
+
+def article_markdown_path(article_id: str) -> str:
+    """Workspace-relative Markdown path for attaching a cached article to an agent chat."""
+    return f"research/news/articles/{_article_slug(article_id)}.md"
+
+
+def _ensure_article_markdown(store, entry: dict) -> dict:
+    """Persist a clean Markdown copy of a readable article and return its path and hash."""
+    canon_id = str(entry.get("article_id") or "").strip()
+    rel = article_markdown_path(canon_id)
+    title = str(entry.get("title") or entry.get("page_title") or "").strip()
+    meta = {
+        "kind": "news_article",
+        "article_id": canon_id,
+        "ticker": str(entry.get("ticker") or ""),
+        "title": title,
+        "source": str(entry.get("source") or ""),
+        "published_at": str(entry.get("published_at") or ""),
+        "source_url": str(entry.get("final_url") or entry.get("url") or ""),
+        "captured": str(entry.get("fetched_at") or ""),
+    }
+    text_body = str(entry.get("text") or "").strip()
+    body = f"# {title}\n\n{text_body}" if title and text_body else (text_body or title)
+    rendered = markdown_record(meta, body)
+    target = store.path(rel)
+    if not target.is_file() or target.read_text(encoding="utf-8") != rendered:
+        store.write(rel, rendered)
+    return {**entry, "path": rel, "hash": digest(target.read_bytes())}
 
 
 class _ReaderSectionExtractor(HTMLParser):
@@ -420,7 +454,28 @@ def read_article_content(
                 # Google-link failures from before decoding existed should not block a fresh try.
                 stale_wrapper = not cached.get("ok") and cached.get("domain") == "news.google.com"
                 if exp is not None and cur_dt < exp and not stale_wrapper:
-                    return {**tidy_article(cached), "cached": True}
+                    tidied = tidy_article(cached)
+                    if tidied.get("ok"):
+                        tidied = _ensure_article_markdown(store, tidied)
+                    return {**tidied, "cached": True}
+
+    if (
+        fetcher is None
+        and resolver is None
+        and connection_factory is None
+        and (store.path("DEMO.md").exists() or os.environ.get("HOLDVIEW_E2E") == "1")
+    ):
+        return {
+            "ok": False,
+            "gated": True,
+            "article_id": canon_id,
+            "title": item.get("title") or "",
+            "source": item.get("source") or "",
+            "published_at": item.get("published_at") or item.get("published") or "",
+            "url": target_url,
+            "message": GATED_NOTICE,
+            "cached": False,
+        }
 
     if fetcher is None and extract_domain(target_url) == "news.google.com":
         from .news_net import resolve_url
@@ -544,6 +599,7 @@ def read_article_content(
     entry = tidy_article(entry)
     with _news_write_lock(store):
         store.write(cache_rel, json.dumps(entry, indent=2, ensure_ascii=False))
+        entry = _ensure_article_markdown(store, entry)
     return {**entry, "cached": False}
 
 
@@ -553,11 +609,14 @@ def _is_unreadable_wrapper(item: dict) -> bool:
 
 
 def attach_leads(store, items: list[dict]) -> list[dict]:
-    """Add the cached "In brief" lead and readability to feed cards (one small cache read per card)."""
+    """Add the cached "In brief" lead, readability, and preview image to feed cards (small cache reads per card)."""
+    from .news_images import attach_preview_images
+
     out = []
     for item in items or []:
         card = dict(item)
         ids = [str(card.get("article_id") or ""), *(str(a) for a in (card.get("aliases") or []))]
+        read_ok = False
         for ident in [i for i in ids if i]:
             path = store.path(_article_cache_path(ident))
             if not path.is_file():
@@ -567,13 +626,17 @@ def attach_leads(store, items: list[dict]) -> list[dict]:
             except (OSError, ValueError):
                 continue
             if isinstance(cached, dict) and cached.get("ok"):
+                read_ok = True
                 lead = cached.get("lead") or tidy_article(cached).get("lead")
                 if lead:
                     card["lead"] = lead
                 break
-        card["readable"] = not _is_unreadable_wrapper(card)
+        # Subscriber stories open on the publisher's site, where the reader's own login works; the in-app
+        # reader would only hit the paywall. A subscriber story already read cleanly stays readable here.
+        paywalled = card.get("access") == "known_subscriber" and not read_ok
+        card["readable"] = not _is_unreadable_wrapper(card) and not paywalled
         out.append(card)
-    return out
+    return attach_preview_images(store, out)
 
 
 PREFETCH_MAX_ITEMS = 20
@@ -581,7 +644,6 @@ PREFETCH_MAX_ITEMS = 20
 
 def prefetch_leads(store, *, max_items: int = PREFETCH_MAX_ITEMS, workers: int = 4) -> dict:
     """Read today's Focus stories ahead of time so cards show an "In brief" without a click."""
-    import os
     from concurrent.futures import ThreadPoolExecutor
     from .news_feed import query_news_feed
     if store.path("DEMO.md").exists() or os.environ.get("HOLDVIEW_E2E") == "1":

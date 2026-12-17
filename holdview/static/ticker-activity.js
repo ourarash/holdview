@@ -40,21 +40,43 @@ export function insidersPanel(a, esc, { refreshing = false } = {}) {
     `<button class="pill-btn" data-ta-refresh="${esc(a.ticker)}"${refreshing ? " disabled" : ""}>${refreshing ? "Checking the SEC…" : "Check for new filings"}</button></div>`;
   if (!i.trades.length)
     return `<p class="help">No insider buys or sales of ${esc(a.ticker)} in the filings Holdview has${i.routine ? ` (${i.routine} routine ones like option exercises and tax withholding are left out)` : ""}.</p>` + check;
-  const rows = i.trades.slice(0, 12).map((t) => {
-    const r = role(t);
+  // One line per person and direction, so nine sales by one director read as one line with the total.
+  const groups = [];
+  const byKey = new Map();
+  for (const t of i.trades) {
+    const key = `${t.person || ""}|${t.type}`;
+    let g = byKey.get(key);
+    if (!g) {
+      g = { first: t, trades: [], amount: 0, shares: 0, planned: false };
+      byKey.set(key, g);
+      groups.push(g);
+    }
+    g.trades.push(t);
+    g.amount += Number(t.amount) > 0 ? Number(t.amount) : 0;
+    g.shares += Number(t.shares) || 0;
+    g.planned = g.planned || Boolean(t.planned);
+  }
+  const span = (g) => {
+    const days = g.trades.map(when).filter(Boolean).sort();
+    if (!days.length) return "";
+    return days[0] === days[days.length - 1] ? fullDate(days[0]) : `${fullDate(days[0])} – ${fullDate(days[days.length - 1])}`;
+  };
+  const rows = groups.slice(0, 12).map((g) => {
+    const t = g.first, r = role(t), n = g.trades.length;
     const href = /^https:\/\//.test(t.source_url || "") ? t.source_url : "";
+    const avg = g.shares > 0 && g.amount > 0 ? g.amount / g.shares : Number(t.price);
     return (
       `<li class="ta-row"><span class="insider-type" data-type="${esc(t.type)}">${t.type === "buy" ? "Bought" : "Sold"}</span>` +
-      `<span class="ta-who"><strong>${esc(personName(t.person || ""))}</strong><span class="help">${esc(r)}${t.planned ? ` · <span title="Set up in advance under a 10b5-1 plan, so it says less about their view">pre-planned</span>` : ""}</span></span>` +
-      `<span class="ta-amt">${Number(t.amount) > 0 ? money(t.amount) : "—"}<span class="help">${Number(t.shares).toLocaleString()} sh${Number(t.price) > 0 ? ` at $${Number(t.price).toFixed(2)}` : ""}</span></span>` +
-      `<span class="ta-date help">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="Open the SEC filing">${esc(fullDate(when(t)))} ↗</a>` : esc(fullDate(when(t)))}</span></li>`
+      `<span class="ta-who"><strong>${esc(personName(t.person || ""))}</strong><span class="help">${esc(r)}${g.planned ? ` · <span title="Set up in advance under a 10b5-1 plan, so it says less about their view">pre-planned</span>` : ""}</span></span>` +
+      `<span class="ta-amt">${g.amount > 0 ? money(g.amount) : "—"}<span class="help">${n > 1 ? `${n} trades · ` : ""}${g.shares.toLocaleString()} sh${avg > 0 ? ` at ${n > 1 ? "avg " : ""}$${avg.toFixed(2)}` : ""}</span></span>` +
+      `<span class="ta-date help">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="Open the latest SEC filing">${esc(span(g))} ↗</a>` : esc(span(g))}</span></li>`
     );
   });
   return (
     `<div class="hp-chart-head"><h4>Last 90 days</h4><span class="help">${i.buyers_90d} buyer${i.buyers_90d === 1 ? "" : "s"} · ${i.sellers_90d} seller${i.sellers_90d === 1 ? "" : "s"}</span></div>` +
     flow(i.bought_90d, i.sold_90d, esc) +
     `<ul class="ta-list">${rows.join("")}</ul>` +
-    (i.trades.length > 12 ? `<p class="help">${i.trades.length - 12} earlier trades not shown.</p>` : "") +
+    (groups.length > 12 ? `<p class="help">${groups.length - 12} more people not shown.</p>` : "") +
     `<p class="help hp-note">Executives, directors and 10% owners must report trades in their own company’s stock within 2 business days (SEC Form 4).` +
     `${i.routine ? ` ${i.routine} routine filings (option exercises, tax withholding, grants, gifts) are left out.` : ""}</p>` +
     check

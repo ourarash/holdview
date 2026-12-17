@@ -59,6 +59,9 @@
   --warning: #fbbf24;
   --danger: #f87171;
   --bg-app: #1a1d1e;
+  /* The installed app's title bar and tab strip. Chrome draws the inactive tabs in this colour and the active
+     tab close to the page, so it must be clearly darker than the page for the active tab to stand out. */
+  --bg-titlebar: #0b0c0d;
   --surface-sidebar: #1f2223;
   --surface-card: #242729;
   --surface-muted: #2e3133;
@@ -2080,7 +2083,7 @@ textarea:focus-visible {
   overflow: auto;
 }
 .main-scroll {
-  max-width: 1500px;
+  max-width: none;
   margin: auto;
   padding: 20px 24px 60px;
 }

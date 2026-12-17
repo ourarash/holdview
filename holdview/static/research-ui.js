@@ -108,7 +108,9 @@ export function setupResearchTools({
     let selected=-1;
     $("#searchInput").onkeydown = async (e) => {
       if(["ArrowDown","ArrowUp","Enter"].includes(e.key)){e.preventDefault();clearTimeout(timer);if(e.target.value.trim()!==renderedQuery)await run();}
-      const choices=[...$("#searchResults").querySelectorAll("button")];
+      // The search may have closed while results were loading (Enter opened a stock); nothing left to move through.
+      const list=$("#searchResults");if(!list)return;
+      const choices=[...list.querySelectorAll("button")];
       if(["ArrowDown","ArrowUp"].includes(e.key) && choices.length){e.preventDefault();selected=(selected+(e.key==="ArrowDown"?1:-1)+choices.length)%choices.length;choices.forEach((b,i)=>b.classList.toggle("search-selected",i===selected));choices[selected].scrollIntoView({block:"nearest"});return;}
       if(e.key==="Enter" && selected>=0 && choices[selected]){e.preventDefault();choices[selected].click();return;}
       if(e.key==="Enter") {const exact=choices.find(b=>b.dataset.command?.toLowerCase()===e.target.value.trim().toLowerCase());if(exact){e.preventDefault();exact.click();return;}}

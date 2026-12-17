@@ -34,9 +34,12 @@ from .file_catalog import catalog as file_catalog
 from .guided_downloads import seed_playbooks, playbooks, checklist, instructions, create_playbook
 from .daily_refresh import DailyRefresh
 from .merrill_batch import MerrillBatch
+from .market_outlook import MarketOutlook, evidence_snapshot as market_outlook_snapshot
 from .news import refresh_macro_news, refresh_news
 
 STATIC = Path(__file__).parent / "static"
+# The installable-app manifest (see static/manifest.webmanifest); browsers want this exact type.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 class App:
@@ -51,6 +54,7 @@ class App:
         self.weekly = WeeklyReviews(store, self.jobs)
         self.market_refresh = DailyRefresh(store)
         self.merrill_batch = MerrillBatch(store)
+        self.market_outlook = MarketOutlook(store)
         self.inbox = Inbox(store)
         seed_playbooks(store)
 
@@ -135,6 +139,8 @@ class App:
             from .following.service import view as following_view
             raw = portfolio(self.store, raw=True)
             return {"following": following_view(self.store, raw)}
+        if name == "home_radar":
+            return {"home_radar": home_radar(self.store, portfolio(self.store, raw=True))}
         if name == "filings":
             return {"filings": self.store.rows("filings/events.csv")}
         if name == "review_body":
@@ -170,7 +176,8 @@ class App:
             reviews = [{k: v for k, v in r.items() if k != "body"} for r in reviews]
             following_val = None
             filings_val = []
-            deferred.extend(['following', 'filings'])
+            # Today's radar (news, movers and why they moved) takes seconds; load it after the page draws.
+            deferred.extend(['following', 'filings', 'home_radar'])
         else:
             from .following.service import view as following_view
             following_val = following_view(self.store, raw)
@@ -184,7 +191,7 @@ class App:
                 "calendar": self.store.rows("calendar.csv"), "filings": filings_val, "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "research_runs": self.jobs.research_runs(), "remote": self.remote_info(is_phone=is_phone),
-                'home_radar': home_radar(self.store, raw),
+                'home_radar': None if lite else home_radar(self.store, raw),
                 'positions_confirmed': positions_confirmed(self.store, raw),
                 'capabilities': market_capabilities(self.store),
                 'merrill_batch': self.merrill_batch.status(),
@@ -193,6 +200,10 @@ class App:
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/market/outlook/refresh':
+            return self.market_outlook.start(force=bool(data.get('force')))
+        if route == '/api/market/outlook/snapshot':
+            return market_outlook_snapshot(s)
         if route.startswith('/api/claims/'):
             from .claims.store import capture, confirm
             if route == '/api/claims/capture':
@@ -291,6 +302,17 @@ class App:
             return {**result, 'evidence_requests':requests_view(s)}
         if route == '/api/inbox/pdf':
             return self.inbox.import_pdf(data)
+        if route == '/api/inbox/research':
+            return self.inbox.import_research(data)
+        if route == '/api/research/remove':
+            from .research_removal import remove_research
+            return remove_research(s, data)
+        if route == '/api/research/restore':
+            from .research_removal import restore_research
+            return restore_research(s, data.get('id'))
+        if route == '/api/research/files':
+            from .inbox import add_files_to_stock
+            return add_files_to_stock(s, data.get('ticker'), data.get('files'))
         if route == '/api/evidence/confirm-source':
             return confirm_saved_source(s, data)
         if route == '/api/evidence/skip':
@@ -314,10 +336,16 @@ class App:
             tickers = data.get('tickers') or []
             include_macro = bool(data.get('include_macro')) or any(str(t).upper() == 'MACRO' for t in tickers)
             non_macro = [t for t in tickers if str(t).upper() != 'MACRO']
-            res = refresh_news(s, non_macro) if (non_macro or not include_macro) else {'updated': 0, 'items': 0, 'tickers': [], 'errors': []}
+            # Only a request that names MACRO alone is macro-only; no tickers means every holding plus macro.
+            macro_only = bool(tickers) and not non_macro
+            res = {'updated': 0, 'items': 0, 'tickers': [], 'errors': []} if macro_only else refresh_news(s, non_macro or None)
             if include_macro:
                 res['macro'] = refresh_macro_news(s)
             return res
+        if route == '/api/news/images':
+            from .news_images import fetch_preview_images
+            ids = data.get('article_ids') if isinstance(data.get('article_ids'), list) else []
+            return fetch_preview_images(s, [str(i) for i in ids])
         if route == '/api/news/save':
             from .news_feed import save_news_citation
             return save_news_citation(s, data)
@@ -347,6 +375,8 @@ class App:
             return self.merrill_batch.stop(data.get('id'))
         if route == '/api/collect/merrill/resume':
             return self.merrill_batch.resume(data.get('id'))
+        if route == '/api/collect/merrill/review':
+            return self.merrill_batch.review(data.get('review_id'), data.get('decision'))
         if route == '/api/collect/merrill/browser':
             from .merrill_research import open_research_browser
             ticker = str(data.get('ticker') or '').strip().upper()
@@ -609,6 +639,8 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send(app.market_refresh.status())
                 if path.path == '/api/collect/merrill/status':
                     return self.send(app.merrill_batch.status())
+                if path.path == '/api/market/outlook':
+                    return self.send(app.market_outlook.view())
                 if path.path == "/api/remote":
                     info = app.remote_info(is_phone=remote_only)
                     if not info or not info.get("url"):
@@ -958,7 +990,7 @@ def make_server(app, port=0, *, remote_only=False):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("Request must be an object")
-                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/research/web/upload", "/api/files/reveal", '/api/following/congress/confirm', '/api/following/house/save'}):
+                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/research/web/upload", "/api/research/files", "/api/research/remove", "/api/research/restore", "/api/files/reveal", '/api/following/congress/confirm', '/api/following/house/save'}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
                 if remote_only and urlparse(self.path).path=='/api/jobs' and data.get('kind')=='chat':
                     from .chat_files import named_pdfs

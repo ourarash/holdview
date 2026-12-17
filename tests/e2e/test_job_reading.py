@@ -383,7 +383,7 @@ def test_batched_input_is_not_done_until_the_final_review_and_retains_delivery_d
     page.goto(app['url']+'/#view=job&id='+job['id']);page.reload()
     page.get_by_role('tab',name='Agy',exact=True).click()
     pane=page.locator('#researchThreads')
-    expect(pane).to_contain_text('1/3 batches verified')
+    expect(pane).to_contain_text('Reading your sources in parts · 1 of 3 done')
     expect(pane.locator('.research-thread-identity')).to_have_attribute('title',re.compile('Working'))
     job['agent_calls']['risk']['status']='failed';job['status']='failed'
     expect(pane).to_contain_text('Review incomplete · 1/3 batches verified')

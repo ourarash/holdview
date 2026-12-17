@@ -2,7 +2,13 @@ import { freshnessBadge } from "./file-freshness.js";
 
 const readerUrl = (source) => "/api/research/reader?path=" + encodeURIComponent(source.reader);
 const originalUrl = (source) => "/api/research/original?path=" + encodeURIComponent(source.archive);
-const captureDate = (source) => source.captured?.slice(0, 10) || "date unavailable";
+// The day and time a page was saved, e.g. "Dec 17, 2026, 3:58 AM".
+const captureDate = (source) => {
+  const d = new Date(source.captured || "");
+  return Number.isNaN(d.getTime())
+    ? source.captured?.slice(0, 10) || "date unavailable"
+    : d.toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+};
 
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "";
@@ -56,7 +62,8 @@ export function sourcePreparation({ sources, ticker, esc, workflow = "review", c
   const latest = new Map();
   for (const source of sources || []) {
     // Separate pages can share a kind. Only group newer captures of the same page.
-    const key = source.source_url || source.context;
+    // Merrill pages are one page per ticker even when the URL tab (/0, /5, ?Symbol=) differs.
+    const key = /^merrill_/.test(source.kind || "") ? source.kind : source.source_url || source.context;
     if (source.ticker === ticker && !latest.has(key)) latest.set(key, source);
   }
   const url =

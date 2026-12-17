@@ -154,7 +154,10 @@ def catalog(store):
             if when:title+=' · '+_analysis_date(when,timezone)
         group='policy' if role in {'policy','settings','playbook'} else 'data' if role in {'data','evidence','file_history','brief_history','claim_extract'} or folder=='chats' else 'company' if len(tickers)==1 else 'research'
         row={**f,'role':role,'tickers':tickers,'title':title,'group':group,'sort_date':str(when),'freshness':'current',
-             'description':meta.get('focus') or meta.get('description') or meta.get('report_type') or '', 'freshness_label':'','freshness_reason':'','older':role in {'brief_history','file_history'}}
+             'description':meta.get('focus') or meta.get('description') or meta.get('report_type') or '', 'freshness_label':'','freshness_reason':'','older':role in {'brief_history','file_history'},
+             # When the file came into Holdview (a report's own date is when it was published).
+             'added':str(meta.get('uploaded') or meta.get('captured') or '') if role in {'pdf','capture','capture_archive'} else '',
+             'provider':meta.get('provider','') if role=='pdf' else '','report_type':meta.get('report_type','') if role=='pdf' else ''}
         if role in {'capture','capture_archive'}:
             row.update(capture_context=meta['context'],capture_archive=meta['archive'],source_url=meta['source_url'],
                        description='Original saved webpage with embedded assets.' if role=='capture_archive' else 'Text extracted from the saved webpage for briefs; not an agent-written summary.')

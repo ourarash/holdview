@@ -42,6 +42,11 @@ def prepare_pdf(store, name, data):
         evidence['provider']={'page':1,'quote':copyright_line[0]};evidence['report_type']={'page':1,'quote':stock_header[0]}
         listing=re.search(r'(?:NYSE|NASDAQ)\s*:\s*([A-Z][A-Z0-9.-]{0,9})\b',text[:400])
         if listing:values['tickers']=listing[1];evidence['tickers']={'page':1,'quote':listing[0]}
+    if not values['report_date'] and values['provider'] in ('CFRA','Morningstar'):
+        # Same printed header dates the Merrill collector reads ("Stock Report | November 28, 2026").
+        from .merrill_research import _report_date
+        printed=_report_date(text,values['provider'],store.today())
+        if printed:values['report_date']=printed;evidence['report_date']={'page':1,'quote':printed}
     form=re.search(r'^FORM\s+(10-[QK]|8-K)\s*$',text,re.M)
     if form:values['report_type']='Form '+form[1];evidence['report_type']={'page':1,'quote':form[0]}
     captured='';source_url='';derived=False;description=values['report_type'] or 'Original research PDF; document details have not been established.'

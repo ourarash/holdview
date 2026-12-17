@@ -72,6 +72,59 @@ dialog:has(.merrill-picker) .modal-body {display:flex;min-height:0;overflow:hidd
 .merrill-results h4 {margin:0 0 9px;font-size:11px}
 .merrill-results details {border-top:1px solid var(--border);padding:8px 0;font-size:11px}
 .merrill-results summary {cursor:pointer;display:flex;justify-content:space-between;gap:8px;font-size:10px}
+.merrill-results summary::-webkit-details-marker {display:none}
+.merrill-results summary strong::before {content:"▸";display:inline-block;width:1em;color:var(--text-soft);transition:transform .15s}
+.merrill-results details[open] summary strong::before {transform:rotate(90deg)}
+.merrill-results details>p {padding-left:1em}
+.merrill-result-row {border-top:1px solid var(--border);padding:8px 0;display:flex;justify-content:space-between;gap:8px;font-size:10px}
+.merrill-result-row strong {padding-left:1em}
 .merrill-results p {font-size:11px;line-height:1.6;overflow-wrap:anywhere}
 @media(max-width:600px) {.merrill-picker-summary{align-items:flex-start}.merrill-picker-summary>span{max-width:50%;text-align:right}.merrill-picker footer{flex-wrap:wrap}.merrill-search .pill-btn{font-size:11px}dialog:has(.merrill-picker) .modal-body{padding:16px}}
 @media(max-height:600px) {dialog:has(.merrill-picker) .modal-body{overflow:auto}.merrill-picker{overflow:visible}.merrill-picker footer{position:sticky;bottom:-16px;background:var(--surface-card);padding-bottom:12px}.merrill-ticker-options{max-height:180px;flex-shrink:0}}
+
+/* Per-stock collection checklist: done, running now, or failed at a glance. */
+.merrill-run {border:1px solid var(--border);border-radius:12px;padding:10px 12px;margin:10px 0;background:color-mix(in srgb,var(--surface,transparent) 60%,transparent)}
+.merrill-run.is-live {border-color:color-mix(in srgb,var(--primary) 55%,var(--border))}
+.merrill-run header {display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.merrill-run header strong {font-size:13px;letter-spacing:.02em}
+.merrill-run header small {margin-left:auto;color:var(--text-muted);font-size:11px}
+.merrill-run-badge {font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:color-mix(in srgb,var(--text-muted) 16%,transparent);color:var(--text-muted)}
+.merrill-run-badge.is-done {background:color-mix(in srgb,#2fb36d 18%,transparent);color:#2fb36d}
+.merrill-run-badge.is-warn {background:color-mix(in srgb,#e0a030 18%,transparent);color:#d39528}
+.merrill-run-badge.is-live {background:color-mix(in srgb,var(--primary) 18%,transparent);color:var(--primary)}
+.merrill-steps {list-style:none;margin:0;padding:0}
+.merrill-step {display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;padding:4px 0;font-size:12px;line-height:1.45}
+.merrill-step-label {overflow-wrap:anywhere}
+.merrill-step-detail {font-size:11px;color:var(--text-muted);text-align:right;max-width:28ch}
+.merrill-step-icon {width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:700;line-height:1}
+.merrill-step.is-done .merrill-step-icon, .merrill-step.is-saved .merrill-step-icon {color:var(--text-muted);background:color-mix(in srgb,var(--text-muted) 16%,transparent)}
+.merrill-step.is-done, .merrill-step.is-saved {color:var(--text-muted)}
+.merrill-step.is-new .merrill-step-icon {color:#fff;background:#2fb36d}
+.merrill-step.is-new .merrill-step-detail {color:#2fb36d;font-weight:600}
+.merrill-step.is-error .merrill-step-icon {color:#fff;background:#e5534b}
+.merrill-step.is-error .merrill-step-detail {color:#e5534b;grid-column:2 / -1;text-align:left;line-height:1.5;max-width:none}
+.merrill-step.is-stopped .merrill-step-icon {color:#d39528;background:color-mix(in srgb,#e0a030 18%,transparent)}
+.merrill-step.is-running {font-weight:600}
+.merrill-step.is-running .merrill-step-icon {border:2px solid color-mix(in srgb,var(--primary) 30%,transparent);border-top-color:var(--primary);animation:merrill-spin .8s linear infinite}
+.merrill-step.is-running .merrill-step-detail {color:var(--primary)}
+@keyframes merrill-spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.merrill-step.is-running .merrill-step-icon {animation:none;border-top-color:color-mix(in srgb,var(--primary) 30%,transparent);background:var(--primary)}}
+/* A collection request is a fixed instruction to the collector, shown as a form rather than a chat bubble. */
+.merrill-request {border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin:10px 0;background:var(--surface-card)}
+.merrill-request header {display:flex;justify-content:space-between;gap:8px;align-items:baseline;margin-bottom:8px}
+.merrill-request header strong {font-size:12px}
+.merrill-request header span {font-size:10px;color:var(--text-muted)}
+.merrill-request dl {display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:11px;line-height:1.5}
+.merrill-request dt {color:var(--text-muted)}
+.merrill-request dd {margin:0;overflow-wrap:anywhere}
+.merrill-request-actions {display:flex;gap:8px;align-items:center;margin-top:10px}
+/* A step only the user can take: amber while it waits, like an approval card; grey once it is past. */
+.merrill-action {border:1px solid #d29922;border-radius:9px;padding:10px 12px;margin:10px 0;background:color-mix(in srgb,#d29922 8%,var(--surface-card))}
+.merrill-action h3 {margin:0 0 6px;font-size:12px}
+.merrill-action p {margin:0;font-size:11px;line-height:1.6}
+.merrill-action-buttons {display:flex;gap:8px;margin-top:10px}
+.merrill-action.is-settled {border-color:var(--border);background:var(--surface-card)}
+.merrill-action.is-settled h3, .merrill-action.is-settled p {color:var(--text-muted)}
+.merrill-step.is-review .merrill-step-icon {color:#fff;background:#d29922}
+.merrill-step.is-review .merrill-step-detail {color:#d29922}
+.merrill-action-buttons {align-items:center;flex-wrap:wrap}

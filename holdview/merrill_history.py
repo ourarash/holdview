@@ -17,14 +17,16 @@ def _summary(record, path):
     reports = record.get('reports') or []
     story = record.get('story') or {}
     captured_story = bool(story.get('archive'))
-    complete = (record.get('status') == 'completed' and not record.get('error')
+    # A report held for the user's keep-or-discard decision was collected; the decision is theirs.
+    finished_run = record.get('status') in {'completed', 'needs_review'}
+    complete = (finished_run and not record.get('error')
                 and not record.get('missing') and not story.get('error')
                 and set(REPORT_LABELS.values()) <= {r.get('provider') for r in reports}
-                and all(r.get('status') in {'imported', 'unchanged'} for r in reports)
+                and all(r.get('status') in {'imported', 'unchanged', 'unconfirmed', 'discarded'} for r in reports)
                 and (not record.get('capture_story') or captured_story))
     return ticker, {
         'finished': finished.astimezone(timezone.utc).isoformat(timespec='microseconds'),
-        'status': 'partial' if record.get('status') == 'completed' and not complete else record.get('status', 'unknown'),
+        'status': 'completed' if complete else 'partial' if finished_run else record.get('status', 'unknown'),
         'capture_story': captured_story, 'run': 'research/collections/' + path.name,
         'imported': sum(r.get('status') == 'imported' for r in reports),
         'unchanged': sum(r.get('status') == 'unchanged' for r in reports),

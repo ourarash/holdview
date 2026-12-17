@@ -47,7 +47,7 @@ function points(nodes) {
 }
 
 // sections: [{title, nodes, index}] where index matches data-brief-section on the rendered <details>.
-export function briefGlance(sections, {ticker, lead, esc}) {
+export function briefGlance(sections, {ticker, lead, saved, esc}) {
   const used = new Set();
   const rows = ROWS.map((row) => {
     const section = sections.find((s) => s.title && !used.has(s) && row.pattern.test(s.title));
@@ -59,7 +59,7 @@ export function briefGlance(sections, {ticker, lead, esc}) {
   }).filter(Boolean);
   if (rows.length < 2) return '';
   const item = (p) => `<li>${p.label ? `<strong>${esc(p.label)}</strong>${p.text ? ' — ' : ''}` : ''}${esc(p.text)}${p.kind ? ` <span class="brief-glance-kind">${esc(p.kind)}</span>` : ''}</li>`;
-  return `<section class="brief-glance" aria-label="Brief summary"><p class="brief-eyebrow">${esc(ticker)} · AT A GLANCE</p>` +
+  return `<section class="brief-glance" aria-label="Brief summary"><p class="brief-eyebrow">${esc(ticker)} · AT A GLANCE${saved ? `<span class="brief-eyebrow-date">Brief from ${esc(new Date(saved).toLocaleDateString([], {year:'numeric', month:'short', day:'numeric'}))}</span>` : ''}</p>` +
     (lead ? `<section class="brief-takeaway brief-glance-takeaway" aria-label="Brief takeaway"><h3>Takeaway</h3><div class="markdown reading-sheet">${lead}</div></section>` : '') +
     `<dl class="brief-glance-rows">` + rows.map((row) => {
       const more = row.items.length > SHOWN ? `All ${row.items.length}` : 'Details';
