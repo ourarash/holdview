@@ -408,7 +408,6 @@ class App:
             return (preview if route.endswith('/preview') else import_pack)(s, data.get('files', []), data.get('activity_accounts'))
         if route == "/api/import/xlsx":
             # Spreadsheet downloads (Schwab's Equity Award Center) become CSV text, then import like any other.
-            import base64
             from .schwab_awards import xlsx_to_csv
             return {"content": xlsx_to_csv(base64.b64decode(data.get("data", "")))}
         if route == "/api/import/inspect":
