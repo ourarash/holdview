@@ -9,6 +9,7 @@ const FIRST_ROWS = 5;
 import { filingButtons } from "./filing-reader.js";
 import { marketOutlookCard } from "./market-outlook.js";
 import { portfolioMoversCard } from "./portfolio-movers.js";
+import { accountScopeBar, currentScope } from "./account-scope.js";
 import { formatHumanDate, formatNewsTimestamp, renderMacroStrip, safeExternalUrl } from "./market-panels.js";
 export function homeDashboard({
   state,
@@ -272,7 +273,8 @@ export function homeDashboard({
   const panels = {
     today:
       `<div data-market-outlook>${marketOutlookCard(state.data.market_outlook, esc)}</div>` +
-      `<div data-portfolio-movers>${portfolioMoversCard(state, esc)}</div>` +
+      accountScopeBar(state, esc) +
+      `<div data-portfolio-movers>${portfolioMoversCard(state, esc, currentScope(state))}</div>` +
       snapshot(`${coverage}${changes}`, { compact: true }) +
       `<details class="card home-session" open><summary>Daily review · ${flagged} flagged</summary>${session}</details>` +
       upcomingCard +

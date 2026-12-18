@@ -2,25 +2,16 @@ import { homeOverview } from "./home-overview.js";
 import { miniSignal } from "./signal-ui.js";
 import { actionPill } from "./action-ui.js";
 import { scopeDayChange } from "./portfolio-movers.js";
+import { accountScopeBar, currentScope } from "./account-scope.js";
 // All amounts and weights come from Decimal calculations in balances.py.
 export function balanceViews({ state, esc, money, percent, button }) {
   const colors = ["#cf7772", "#69a9c5", "#77af95", "#a599c8", "#c7ac75", "#8e9da1"];
   function scope() {
-    const scopes = state.data.portfolio.balance_scopes;
-    return scopes.find((s) => s.key === state.accountScope) || scopes[0];
+    return currentScope(state);
   }
+  // The account picker; with a single account there is nothing to choose.
   function selector() {
-    return (
-      `<label class="balance-selector">Account <select name="accountScope" aria-label="Balance` +
-      ` account">` +
-      `${state.data.portfolio.balance_scopes
-        .map(
-          (s) =>
-            `<option value="${esc(s.key)}" ${s.key === scope().key ? "selected" : ""}>${esc(s.label)}</option>`,
-        )
-        .join("")}` +
-      `</select></label>`
-    );
+    return accountScopeBar(state, esc);
   }
   function allocation(s) {
     if (!s.values_complete)
@@ -202,7 +193,6 @@ export function balanceViews({ state, esc, money, percent, button }) {
       ` account` +
       `${s.accounts.length === 1 ? "" : "s"}` +
       `</p></div><div class="button-row">` +
-      `${selector()}` +
       `${compact ? '<button class="pill-btn" data-action="ask-portfolio">Ask Analyst about Portfolio →</button><button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
       `</div></div><div class="hero-line"><div class="hero-value">` +
       `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}</div>` +

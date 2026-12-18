@@ -97,6 +97,9 @@ export function setupSessionUI({
       : card;
   }
   function mount() {
+    // Remember the reader's choice, so a redraw when background data arrives does not fold it shut.
+    const picker = $(".session-overview");
+    if (picker) picker.ontoggle = () => (state.sessionPickerOpen = picker.open);
     const form = $("#overviewSelection");
     if (form)
       form.onsubmit = (e) => {
@@ -187,7 +190,7 @@ export function setupSessionUI({
           .map(([k, label]) => `<option value="${esc(k)}" ${s.tax_preference === k ? "selected" : ""}>${esc(label)}</option>`)
           .join("") +
         `</select></label></div>` +
-        `</details><details class="setup-section"><summary>Rename accounts <span` +
+        `</details><details class="setup-section setup-rename"${state.openRename ? " open" : ""}><summary>Rename accounts <span` +
         ` class="muted">optional</span></summary>` +
         `${s.accounts.map((a, i) => field(`${a.label} · ${a.masked}`, `account_${i}`, "text", a.label)).join("")}` +
         `</details><details class="setup-section" id="setupOptions"><summary>Options</summary><p` +
@@ -317,7 +320,10 @@ export function setupSessionUI({
   }
   async function action(name, symbol) {
     if (name === "goals") goalsDialog();
-    else if (name === "setup" || (name === "review" && !state.data.setup.ready)) setup();
+    else if (name === "setup" || (name === "review" && !state.data.setup.ready)) {
+      setup();
+      state.openRename = false;
+    }
     else if (name === "filings") await refreshFilings(symbol);
     else if (name === "new-session") {
       await api("/api/session", { restart: true });

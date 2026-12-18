@@ -1,4 +1,5 @@
-import { portfolioMoversCard, scopeDayChange } from "./portfolio-movers.js";
+import { portfolioMoversCard, scopeDayChange, scopeDayText } from "./portfolio-movers.js";
+import { currentScope } from "./account-scope.js";
 import { when, closeLabel, delayText, updatedLine } from "./card-updated.js";
 const question = phase => ({premarket:"What could shape the day ahead?", open:"What’s the outlook for the rest of today?",
   after_hours:"What drove today’s session, and what comes next?", closed:"What could shape the next trading session?"})[phase] || "What does the available market context suggest?";
@@ -95,11 +96,15 @@ export function setupMarketOutlook({state, api, esc, attach, agentUI, toast}) {
       open.forEach(name => slot.querySelector(`details.${name.split(' ')[0]}`)?.setAttribute('open', ''));
     }
     const movers = document.querySelector('[data-portfolio-movers]');
-    if (movers) movers.innerHTML = portfolioMoversCard(state, esc);
+    if (movers) movers.innerHTML = portfolioMoversCard(state, esc, currentScope(state));
     // The snapshot total's day change uses the same quotes, so refresh it in place too.
     for (const slot of document.querySelectorAll('[data-hero-day]')) {
       const scope = (state.data?.portfolio?.balance_scopes || []).find(s => s.key === slot.dataset.heroDay);
       if (scope) slot.innerHTML = scopeDayChange(state, scope, esc);
+    }
+    for (const slot of document.querySelectorAll('[data-scope-day]')) {
+      const scope = (state.data?.portfolio?.balance_scopes || []).find(s => s.key === slot.dataset.scopeDay);
+      if (scope) slot.innerHTML = scopeDayText(state, scope, esc);
     }
     const checked = state.data?.market_outlook?.updated_at;
     for (const slot of document.querySelectorAll('[data-snapshot-checked]'))

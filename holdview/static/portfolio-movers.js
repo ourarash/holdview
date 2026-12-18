@@ -5,8 +5,14 @@ const TOP = 5;
 const ET_DAY = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 
 // One row per held ticker, all from the same (latest) session, so an old quote never mixes into today.
-export function portfolioMoves(state) {
-  const holdings = (state.data?.portfolio?.holdings || []).filter(
+// With a scope (a set of accounts), shares and weights are that scope's own.
+export function portfolioMoves(state, scope = null) {
+  const all = state.data?.portfolio?.holdings || [];
+  const info = Object.fromEntries(all.map((h) => [h.ticker, h]));
+  const source = scope && scope.key !== "all"
+    ? scope.holdings.map((h) => ({ ...info[h.ticker], ...h, weight_total: h.weight_scope }))
+    : all;
+  const holdings = source.filter(
     (h) => !["cash", "money_market"].includes(h.asset_type) && Number(h.value) > 0 && Number(h.shares) > 0,
   );
   const live = state.data?.market_outlook?.holdings || {};
@@ -50,7 +56,8 @@ function whenLabel({ day, at }) {
 }
 
 // Today's change for a set of accounts (a balance scope), from the same session quotes as the movers card, so the two agree.
-export function scopeDayChange(state, scope, esc) {
+// The percent is of the scope's whole value, cash included.
+export function scopeDay(state, scope) {
   const quotes = Object.fromEntries(portfolioMoves(state).rows.map((r) => [r.ticker, r]));
   let change = 0, base = 0, priced = 0;
   for (const h of scope?.holdings || []) {
@@ -59,8 +66,19 @@ export function scopeDayChange(state, scope, esc) {
       change += shares * (q.price - q.prev); base += shares * q.prev; priced += 1;
     } else base += Number(h.value) || 0;
   }
-  if (!priced || !(base > 0)) return "";
-  const share = (change / base) * 100;
+  return priced && base > 0 ? { change, share: (change / base) * 100, priced } : null;
+}
+
+// "+$412 +0.25%" for an account tile, toned like the movers.
+export function scopeDayText(state, scope, esc) {
+  const d = scopeDay(state, scope);
+  return d ? `<span class="${tone(d.change)}">${esc(usd(d.change))} <small>${esc(pct(d.share))}</small></span>` : "";
+}
+
+export function scopeDayChange(state, scope, esc) {
+  const d = scopeDay(state, scope);
+  if (!d) return "";
+  const { change, share, priced } = d;
   const cls = change > 0.000001 ? "day-up" : change < -0.000001 ? "day-down" : "";
   return `<span class="hero-day ${cls}" title="${esc(`Today’s change on ${priced} priced holding${priced === 1 ? "" : "s"} in ${scope.label}, versus the previous close; the percent is of the whole value including cash`)}">` +
     `${esc(usd(change, 2))} <small>${esc(pct(share))} today</small></span>`;
@@ -81,16 +99,16 @@ function moverList(title, rows, esc, empty) {
 }
 
 // Tiles sized by portfolio weight and shaded by the day's move, so a big red block means a big position fell.
-function heatmap(rows, esc) {
+function heatmap(rows, esc, of = "portfolio") {
   const tiles = [...rows].sort((a, b) => b.weight - a.weight).map((r) => {
     const strength = Math.round(14 + Math.min(Math.abs(r.pct) / 3, 1) * 62);
     const color = r.pct > 0.000001 ? "var(--success)" : r.pct < -0.000001 ? "var(--danger)" : "var(--text-muted)";
     return `<button type="button" class="heat-tile" data-ticker="${esc(r.ticker)}" ` +
       `style="--basis:${Math.round(70 + r.weight * 12)}px;flex:${Math.max(r.weight, 0.3).toFixed(2)} 1 var(--basis);--heat:color-mix(in srgb, ${color} ${r.pct ? strength : 10}%, var(--surface-note))" ` +
-      `title="${esc(`${r.ticker} · ${r.weight.toFixed(1)}% of portfolio · ${pct(r.pct)} · ${usd(r.usd, 2)}`)}">` +
+      `title="${esc(`${r.ticker} · ${r.weight.toFixed(1)}% of ${of} · ${pct(r.pct)} · ${usd(r.usd, 2)}`)}">` +
       `<strong>${esc(r.ticker)}</strong><span class="heat-nums"><small>${esc(pct(r.pct, 1))}</small><small>${esc(usd(r.usd))}</small></span></button>`;
   }).join("");
-  return `<div class="movers-heatmap"><h3>All ${rows.length} holdings · sized by weight</h3>` +
+  return `<div class="movers-heatmap"><h3>${rows.length === 1 ? "1 holding" : `All ${rows.length} holdings`} · sized by weight</h3>` +
     `<div class="heat-grid">${tiles}<span class="heat-fill" aria-hidden="true"></span></div></div>`;
 }
 
@@ -112,12 +130,15 @@ function moversUpdated(state, moves, esc) {
   });
 }
 
-export function portfolioMoversCard(state, esc) {
-  const moves = portfolioMoves(state);
+export function portfolioMoversCard(state, esc, scope = null) {
+  const moves = portfolioMoves(state, scope);
+  const scoped = scope && scope.key !== "all";
+  const scopeBadge = scoped ? `<span class="badge badge-neutral movers-scope" title="${esc(`Only ${scope.label}`)}">${esc(scope.name || scope.label)}</span>` : "";
   if (!moves.rows.length) {
     if (!(state.data?.portfolio?.holdings || []).length) return "";
-    return `<section class="card portfolio-movers" aria-label="Portfolio movers"><div class="movers-head"><h2>Your movers</h2></div>` +
-      `<p class="help">${state.data?.market_outlook?.running || !state.data?.market_outlook ? "Checking today’s prices for your holdings…" : "No same-day prices for your holdings yet. Refresh market outlook to try again."}</p></section>`;
+    const onlyCash = scoped && !moves.missing.length;
+    return `<section class="card portfolio-movers" aria-label="Portfolio movers"><div class="movers-head"><h2>Your movers</h2>${scopeBadge}</div>` +
+      `<p class="help">${onlyCash ? "These accounts hold only cash or money market funds, so nothing moves with the market." : state.data?.market_outlook?.running || !state.data?.market_outlook ? "Checking today’s prices for your holdings…" : "No same-day prices for your holdings yet. Refresh market outlook to try again."}</p></section>`;
   }
   // Ranked by what the move did to your dollars; the percent sits beside it, so no ranking switch is needed.
   const gainers = moves.rows.filter((r) => r.pct > 0.000001).sort((a, b) => b.usd - a.usd).slice(0, TOP);
@@ -125,7 +146,7 @@ export function portfolioMoversCard(state, esc) {
   const total = moves.rows.reduce((s, r) => s + r.usd, 0);
   // The value and percent are of the whole portfolio, cash included, so they match Portfolio snapshot:
   // cash and holdings without a same-day price count at their saved value and add nothing to the change.
-  const whole = (state.data?.portfolio?.balance_scopes || []).find((x) => x.key === "all");
+  const whole = scope || (state.data?.portfolio?.balance_scopes || []).find((x) => x.key === "all");
   const byTicker = Object.fromEntries(moves.rows.map((r) => [r.ticker, r]));
   let base = 0;
   for (const h of whole?.holdings || []) {
@@ -142,10 +163,10 @@ export function portfolioMoversCard(state, esc) {
     ? ` · <span title="${esc(moves.missing.join(", "))}">${moves.missing.length} without a same-day price</span>` : "";
   return `<section class="card portfolio-movers" aria-label="Portfolio movers">` +
     `<div class="movers-summary">` +
-      `<div class="movers-title"><h2>Your movers</h2><span class="badge badge-neutral">${esc(whenLabel(moves))}</span></div>` +
+      `<div class="movers-title"><h2>Your movers</h2>${scopeBadge}<span class="badge badge-neutral">${esc(whenLabel(moves))}</span></div>` +
       `<div class="movers-total ${tone(total)}">` +
-      `<b class="movers-value" title="${esc(`Whole portfolio, cash included — the same total as Portfolio snapshot`)}">${esc(price(value))}</b>` +
-      `<strong>${esc(usd(total, 2))}</strong><span title="Today’s change as a share of the whole portfolio, cash included">${base > 0 ? esc(pct((total / base) * 100)) : ""}</span>` +
+      `<b class="movers-value" title="${esc(scoped ? `${scope.label}, cash included — the same total as Portfolio snapshot` : `Whole portfolio, cash included — the same total as Portfolio snapshot`)}">${esc(price(value))}</b>` +
+      `<strong>${esc(usd(total, 2))}</strong><span title="${scoped ? "Today’s change as a share of these accounts, cash included" : "Today’s change as a share of the whole portfolio, cash included"}">${base > 0 ? esc(pct((total / base) * 100)) : ""}</span>` +
       `<small title="${esc(others ? `${others} holding${others === 1 ? "" : "s"} (cash, or without a same-day price) count at their saved value and add nothing to today’s change` : "")}">from ${n} holding${n === 1 ? "" : "s"} with a same-day price${missing}</small></div>` +
       `<div class="movers-breadth" aria-label="${up} up, ${down} down, ${flat} unchanged">` +
         `<div class="breadth-bar" aria-hidden="true"><span class="is-up" style="flex-grow:${up}"></span><span class="is-flat" style="flex-grow:${flat}"></span><span class="is-down" style="flex-grow:${down}"></span></div>` +
@@ -155,7 +176,7 @@ export function portfolioMoversCard(state, esc) {
       moverList("Top gainers", gainers, esc, "Nothing you hold is up.") +
       moverList("Top losers", losers, esc, "Nothing you hold is down.") +
     `</div>` +
-    heatmap(moves.rows, esc) +
+    heatmap(moves.rows, esc, scoped ? "these accounts" : "portfolio") +
     moversUpdated(state, moves, esc) +
     `</section>`;
 }

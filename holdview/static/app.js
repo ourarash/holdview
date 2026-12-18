@@ -1,3 +1,4 @@
+import { chooseScope, toggleAccountList } from "./account-scope.js";
 import {setupReviewDiagrams} from "./review-diagrams.js";
 import {setupDailyRefresh} from "./daily-refresh.js";
 import {setupDiagrams} from "./diagrams.js";
@@ -584,10 +585,6 @@ document.addEventListener("change", (event) => {
     journalTo: "to",
     journalSort: "sort",
   };
-  if (name === "accountScope") {
-    state.accountScope = event.target.value;
-    renderView();
-  }
   if (filters[name]) {
     state.journalFilter = {
       ...state.journalFilter,
@@ -1038,9 +1035,19 @@ document.addEventListener("click", async (e) => {
     if (t.dataset.reviewPath)
       return navigate("ticker", t.dataset.reviewTicker, "review", t.dataset.reviewPath);
     if (t.dataset.chartTicker) return openTickerChart(t.dataset.chartTicker);
+    // The account picker's rename link opens setup on its Rename accounts section.
+    if (t.dataset.openRename) state.openRename = true;
+    if (t.dataset.accountScope) {
+      chooseScope(state, t.dataset.accountScope);
+      return renderView();
+    }
+    if (t.dataset.accountList !== undefined) {
+      toggleAccountList(state);
+      return renderView();
+    }
     if (t.dataset.holdingFilter) {
       if (["IRA", "taxable"].includes(t.dataset.holdingFilter)) {
-        state.accountScope = t.dataset.holdingFilter;
+        chooseScope(state, t.dataset.holdingFilter);
         state.portfolioFilter = "all";
       } else state.portfolioFilter = t.dataset.holdingFilter;
       return renderView();

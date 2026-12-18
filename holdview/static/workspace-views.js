@@ -164,10 +164,10 @@ export function workspaceViews({
       ) +
       `</tbody></table></div></div>`;
     return (
+      `${balances.selector()}` +
       `<div class="card"><div class="card-header"><div><h2>Portfolio</h2><p class="card-subtitle">` +
       `${esc(balances.scope().label)}` +
       ` · weights use the whole portfolio · latest cached quotes</p></div><div class="button-row">` +
-      `${balances.selector()}` +
       `${button("Review all flagged", "review-all")}` +
       `${button("Import", "import")}` +
       `</div></div><div class="portfolio-grouping filter-pills" aria-label="Portfolio` +

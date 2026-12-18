@@ -956,7 +956,7 @@ def test_portfolio_filters_weights_freshness_and_desktop_header(browser_page,app
     expect(page.locator('.holdings-table')).not_to_contain_text('VTI')
     page.get_by_role('button',name='% of single stocks',exact=True).click()
     expect(page.locator('.holdings-table th')).to_contain_text(['Ticker','Placement','Shares','Value','% of single stocks','Unrealized gain'])
-    page.get_by_role('combobox',name='Balance account',exact=True).select_option('IRA')
+    page.locator('.scope-pill[data-account-scope=IRA]').click()
     expect(page.locator('.holdings-table')).to_contain_text('NVDA')
     expect(page.locator('.sector-bars .cap-marker')).to_have_count(1)
     page.set_viewport_size({'width':390,'height':844})
@@ -1110,7 +1110,8 @@ def test_sec_contact_is_requested_only_when_refreshing_filings(browser_page,app)
 
 def test_account_balances_categories_and_clickable_allocations(browser_page,app):
     page=browser_page
-    page.get_by_label('Balance account',exact=True).select_option(label='Merrill · Rollover IRA')
+    page.locator('.account-tile',has_text='Rollover IRA').click()
+    expect(page.locator('.movers-scope, .snapshot-card .card-subtitle').first).to_contain_text('Rollover IRA')
     expect(page.locator('.snapshot-card .hero-value')).to_have_text('$21,840.00')
     expect(page.locator('.home-ranked')).not_to_contain_text('VTI')
     expect(page.locator('[data-balance-category=stock]')).to_contain_text('$21,840.00')
@@ -1120,7 +1121,7 @@ def test_account_balances_categories_and_clickable_allocations(browser_page,app)
     page.locator('.home-ranked [data-ticker=MSFT]').click()
     expect(page.locator('.ticker-title-line h1')).to_have_text('MSFT')
     page.get_by_role('button',name='Home',exact=False).first.click()
-    page.get_by_label('Balance account',exact=True).select_option('all')
+    page.locator('.scope-pill[data-account-scope=all]').click()
     page.locator('[data-balance-category=cash]').click()
     expect(page.locator('.holdings-table')).to_contain_text('CASH')
     expect(page.locator('.holdings-table')).not_to_contain_text('NVDA')
@@ -1134,12 +1135,13 @@ def test_account_balances_categories_and_clickable_allocations(browser_page,app)
     expect(ira.locator('tr').filter(has_text='NVDA').locator('td').nth(2)).to_have_text('60')
     expect(taxable.locator('tr').filter(has_text='NVDA').locator('td').nth(2)).to_have_text('100')
     expect(ira.locator('th')).to_contain_text(['Ticker','Placement','Shares','Value','% of account','% of total','Unrealized gain'])
-    page.get_by_label('Balance account',exact=True).select_option('IRA')
+    page.locator('.scope-pill[data-account-scope=IRA]').click()
     expect(cards).to_have_count(1)
     page.get_by_role('button',name='Merged (by ticker)',exact=True).click()
     expect(page.locator('.holdings-table tr').filter(has_text='NVDA').locator('td').nth(3)).to_have_text('$8,880.00')
     page.set_viewport_size({'width':390,'height':844})
-    assert page.get_by_label('Balance account',exact=True).bounding_box()['width'] < 390
+    assert page.locator('.account-scope').bounding_box()['width'] <= 390
+    assert page.evaluate('document.documentElement.scrollWidth') <= 390
 
 
 def test_review_is_scannable_without_losing_evidence_or_reviewer_detail(browser_page,app):
