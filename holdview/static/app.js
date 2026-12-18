@@ -1935,6 +1935,7 @@ const inboxUI = setupInboxUI({
   editFile,
 });
 const importUI = setupImportUI({
+  state,
   api,
   esc,
   modal,

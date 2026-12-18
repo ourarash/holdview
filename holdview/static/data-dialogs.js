@@ -37,7 +37,7 @@ export function setupDataDialogs({
         `${field("Preamble rows to skip (explicit)", "skip_rows", "number", "0", 'min="0"')}` +
         `${field("Price-history ticker (prices only)", "ticker")}` +
         `</div><div class="form-grid">` +
-        `${select("Broker (if not in CSV)", "broker", [["", "Read from mapped column"], "Merrill", "Schwab"])}` +
+        `${select("Broker (if not in CSV)", "broker", [["", "Read from mapped column"], "Merrill", "Schwab", "Fidelity", "Vanguard"])}` +
         `${field("Account name (if not in CSV)", "account")}` +
         `${select("Account type (positions)", "account_type", [["", "Read from mapped column"], "IRA", "taxable"])}` +
         `${field("Positions / lots as-of date", "as_of", "date")}` +

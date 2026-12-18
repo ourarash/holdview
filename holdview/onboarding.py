@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from decimal import Decimal
 
 from .store import digest, markdown_record, now, read_record, uid
@@ -34,8 +35,10 @@ def sec_contact_ready(store):
 
 
 def setup_state(store):
+    from .balances import account_name
     policy, _ = read_record(store.path('AGENTS.md'))
     accounts = store.rows('accounts.csv')
+    registrations = {(p['broker'], p['account']): p['registration'] for p in store.snapshot()['positions'] if p.get('registration')}
     confirmation = read_record(store.path('setup.md'))[0] if store.path('setup.md').exists() else {}
     policy_missing = [label for key, label in POLICY_FIELDS.items() if not policy.get(key) or str(policy[key]).strip().lower() in {'', 'unknown', 'not specified', "i'm not sure yet"}]
     confirmed = bool(accounts) and confirmation.get('accounts_hash') == account_key(accounts)
@@ -53,8 +56,8 @@ def setup_state(store):
             'caps_confirmed': bool(confirmation.get('caps_confirmed')),
             'sec_ready': sec_contact_ready(store),
             'accounts_confirmed': confirmed,
-            'accounts': [{**a, 'label': a.get('nickname') or a.get('registration') or a['account'],
-                          'masked': '••••' + a['account'][-4:]} for a in accounts]}
+            'accounts': [{**a, 'label': account_name(a, registrations),
+                          'masked': '••••' + re.sub(r'^\W+', '', a['account'][-4:])} for a in accounts]}
 
 
 def market_capabilities(store):

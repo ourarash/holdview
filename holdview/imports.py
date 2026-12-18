@@ -17,7 +17,7 @@ SCHEMAS = {
     "prices": ["date", "open", "high", "low", "close", "volume", "adjusted_close"],
 }
 SCHEMAS['positions'] += EXTRA_POSITION_FIELDS
-SCHEMAS['lots'] += EXTRA_LOT_FIELDS
+SCHEMAS['lots'] += EXTRA_LOT_FIELDS + ['award_id', 'award_date', 'award_shares']
 SCHEMAS['transactions'] += EXTRA_ACTIVITY_FIELDS
 SCHEMAS['realized'] = REALIZED_FIELDS
 REQUIRED = {"positions": {"ticker", "shares", "asset_type"}, "lots": {"ticker", "lot_id", "acquired", "shares", "cost_basis"}, "transactions": {"date", "ticker", "action", "shares", "transaction_id"}, "prices": {"date", "open", "high", "low", "close", "volume"}}
@@ -48,7 +48,49 @@ def dec(value, label, optional=False):
     return str(result)
 
 
-def inspect_csv(text, skip_rows=0):
+def broker_reader(text, part="positions"):
+    """The broker module that reads this download (Fidelity, Schwab, Vanguard), for its positions or its activity."""
+    from . import fidelity, hsbc, schwab, schwab_awards, vanguard
+    for module in (fidelity, schwab_awards, schwab, vanguard, hsbc):
+        if (module.detect_text if part == "positions" else module.detect_activity)(text):
+            return module
+    return None
+
+
+def inspect_csv(text, skip_rows=0, filename="", asset_types=None, accounts=None):
+    from . import fidelity, schwab
+    positions = broker_reader(text) if skip_rows == 0 else None
+    if positions:
+        return {"broker": positions.BROKER, **positions.preview(text, filename, asset_types), "headers": []}
+    activity = broker_reader(text, "activity") if skip_rows == 0 else None
+    if activity:
+        act = activity.parse_activity(text, filename)
+        name = activity.BROKER.lower()
+        return {"format": f"{name}-activity", "broker": activity.BROKER, "headers": [], "rows": len(act["rows"]), "start": act["start"], "end": act["end"],
+                "downloaded": act["downloaded"], "accounts": len(act["accounts"]), "actions": act["actions"],
+                # Schwab history names one account (or none: the dialog then asks); Fidelity's covers every account.
+                "account": (act.get("covers") or [""])[0] if activity.BROKER == "Schwab" else "",
+                "identical": sum(bool(r["identical_group"]) for r in act["rows"]), "sales": sum(r["action"] == "sell" for r in act["rows"])}
+    if skip_rows == 0 and fidelity.detect_closed(text):
+        closed = fidelity.parse_closed(text)
+        return {"format": "fidelity-closed", "broker": "Fidelity", "headers": [], "year": closed["year"],
+                "rows": [{k: str(v) if v is not None else "" for k, v in r.items()} for r in closed["rows"]]}
+    from . import hsbc
+    if skip_rows == 0 and hsbc.detect_lots(text):
+        lots = hsbc.parse_lots(text, filename)
+        return {"format": "hsbc-lots", "broker": "HSBC", "headers": [], "account": lots["account"], "as_of": lots["as_of"],
+                "warnings": lots["warnings"], "lots": [{k: l[k] for k in ("ticker", "acquired", "shares", "cost_basis", "reported_term")} for l in lots["lots"]]}
+    if skip_rows == 0 and hsbc.detect_realized(text):
+        realized = hsbc.parse_realized(text)
+        return {"format": "hsbc-realized", "broker": "HSBC", "headers": [], "sales": len(realized["sales"])}
+    if skip_rows == 0 and schwab.detect_lots(text):
+        lots = schwab.parse_lots(text, [a["account"] for a in accounts or [] if a["broker"] == "Schwab"])
+        return {"format": "schwab-lots", "broker": "Schwab", "headers": [], **{k: lots[k] for k in ("ticker", "account", "account_name", "as_of")},
+                "lots": [{k: l[k] for k in ("acquired", "shares", "cost_basis", "reported_term")} for l in lots["lots"]]}
+    if skip_rows == 0 and fidelity.detect_lots(text):
+        lots = fidelity.parse_lots(text, filename)
+        return {"format": "fidelity-lots", "broker": "Fidelity", "headers": [], **{k: lots[k] for k in ("ticker", "account", "account_name", "as_of")},
+                "lots": [{k: l[k] for k in ("acquired", "shares", "cost_basis", "reported_term")} for l in lots["lots"]]}
     rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
     if skip_rows < 0 or skip_rows >= len(rows):
         raise ValueError("This needs a CSV header row")
@@ -90,8 +132,8 @@ def parse_csv(kind, text, metadata=None, mapping=None, skip_rows=0):
         row = {field: str(raw[mapping[field]] if field in mapping else metadata.get(field, "")).strip() for field in SCHEMAS[kind]}
         try:
             if kind != "prices":
-                if row["broker"] not in {"Merrill", "Schwab"} or not row["account"]:
-                    raise ValueError("this needs an explicit Merrill or Schwab broker and account name")
+                if row["broker"] not in {"Merrill", "Schwab", "Fidelity", "Vanguard"} or not row["account"]:
+                    raise ValueError("this needs an explicit Merrill, Schwab, Fidelity or Vanguard broker and account name")
                 row["ticker"] = row["ticker"].upper()
                 if not row["ticker"] or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^" for c in row["ticker"]):
                     raise ValueError("this needs a valid ticker")
@@ -163,8 +205,74 @@ def import_csv(store, data):
         from .merrill_import import import_pack
         return import_pack(store, [{'name': data.get('filename', 'Merrill export.csv'), 'content': text}])
     metadata = data.get("metadata") or {}
-    rows = parse_csv(kind, text, metadata, data.get("mapping"), int(data.get("skip_rows", 0)))
-    identity = digest(json.dumps({"content": text, "kind": kind, "accounts": sorted({(r["broker"], r["account"]) for r in rows}) if kind != "prices" else [data.get("ticker", ""), data.get("source", "Imported CSV")]}, sort_keys=True))
+    from . import fidelity
+    # A Vanguard download holds both tables; the dialog imports its holdings, then its activity (part "activity").
+    from . import hsbc, schwab, schwab_awards
+    reader = broker_reader(text) if metadata.get("part") not in {"activity", "lots"} else None
+    activity_reader = broker_reader(text, "activity")
+    if reader:
+        # A broker's positions download: recognized by its columns, so no mapping is needed.
+        kind = "positions"
+        types = {r["ticker"]: r["asset_type"] for r in store.rows("asset-types.csv")}
+        extra = {"cash": metadata.get("cash", "")} if reader is schwab_awards else {}
+        rows = reader.parse(text, metadata.get("as_of", ""), metadata.get("account_types"), types, data.get("filename", ""), **extra)[0]
+    elif hsbc.detect_realized(text):
+        with store.lock:
+            result = hsbc.apply_realized(store, text)
+        filled = len(result["filled"])
+        return {"duplicate": False, "rows": filled, "unresolved": result["unresolved"],
+                "message": f"Realized gains added to {filled} sale{'' if filled == 1 else 's'}" + (f"; {len(result['unresolved'])} not matched to a sale" if result["unresolved"] else "")}
+    elif hsbc.detect_lots(text):
+        # HSBC's Unrealized Gain/Loss covers the whole account, so it replaces that account's earlier lots.
+        kind = "lots"
+        parsed = hsbc.parse_lots(text, data.get("filename", ""), metadata.get("as_of", ""))
+        rows, metadata = parsed["lots"], {**metadata, "as_of": parsed["as_of"]}
+    elif fidelity.detect_closed(text):
+        with store.lock:
+            result = fidelity.apply_closed(store, text)
+        filled = len(result["filled"])
+        return {"duplicate": False, "rows": filled, "unresolved": result["unresolved"],
+                "message": f"Realized gains added to {filled} sale{'' if filled == 1 else 's'}" + (f"; {len(result['unresolved'])} need sale-level detail" if result["unresolved"] else "")}
+    elif activity_reader and not fidelity.detect_lots(text):
+        # The stated coverage applies to every account the download covers, including ones with no activity.
+        kind = "transactions"
+        broker = activity_reader.BROKER
+        extra = {"account": metadata["account"]} if broker == "Schwab" and metadata.get("account") else {}
+        parsed = activity_reader.parse_activity(text, data.get("filename", ""), **extra)
+        rows = parsed["rows"]
+        covers = parsed.get("covers")
+        if broker == "Schwab" and not covers:
+            raise ValueError("this needs the Schwab account this history belongs to")
+        stated = bool(metadata.get("coverage_start") and metadata.get("coverage_end"))
+        metadata = {"coverage_start": parsed["start"], "coverage_end": parsed["end"], **{k: v for k, v in metadata.items() if v and k not in {"account", "part"}}}
+        if "coverage_accounts" not in metadata:
+            metadata["coverage_accounts"] = covers or [a["account"] for a in store.rows("accounts.csv") if a["broker"] == broker]
+        if not rows and not stated:
+            raise ValueError(f"this {broker} activity file has no rows")
+        # A period with no activity still counts as covered once its dates are stated.
+        activity_broker = broker
+    elif metadata.get("part") == "lots" and schwab_awards.detect_text(text):
+        # Schwab's Equity Details: every vest still held is a lot; replaces that account's earlier lots.
+        kind = "lots"
+        parsed = schwab_awards.parse_lots(text, data.get("filename", ""), metadata.get("as_of", ""))
+        rows, metadata = parsed["lots"], {**metadata, "as_of": parsed["as_of"]}
+    elif schwab.detect_lots(text):
+        # Schwab's Lot Details: one holding in one account, named by its last digits.
+        kind = "lots"
+        parsed = schwab.parse_lots(text, [a["account"] for a in store.rows("accounts.csv") if a["broker"] == "Schwab"])
+        rows, metadata = parsed["lots"], {**metadata, "as_of": parsed["as_of"]}
+    elif fidelity.detect_lots(text):
+        # One holding's lots in one account; dated by the download line, like Fidelity's positions file.
+        kind = "lots"
+        parsed = fidelity.parse_lots(text, data.get("filename", ""))
+        rows, metadata = parsed["lots"], {**metadata, "as_of": parsed["as_of"]}
+    else:
+        rows = parse_csv(kind, text, metadata, data.get("mapping"), int(data.get("skip_rows", 0)))
+    # An entered cash balance is part of what was imported: a new amount for the same file is a new import.
+    if kind == "transactions" and not rows:
+        # An empty download is the same text for every period: the period itself is what was imported.
+        metadata["empty_period"] = [metadata.get("coverage_start", ""), metadata.get("coverage_end", "")]
+    identity = digest(json.dumps({"content": text, "kind": kind, **({"period": metadata["empty_period"]} if metadata.get("empty_period") else {}), **({"cash": str(metadata["cash"])} if kind == "positions" and metadata.get("cash") else {}), "accounts": sorted({(r["broker"], r["account"]) for r in rows}) if kind != "prices" else [data.get("ticker", ""), data.get("source", "Imported CSV")]}, sort_keys=True))
     with store.lock:
         if any(x["hash"] == identity for x in store.rows("exports/imports.csv")):
             return {"duplicate": True, "message": "Already imported; original and snapshot preserved"}
@@ -192,6 +300,9 @@ def import_csv(store, data):
             positions, lots = snap["positions"], snap["lots"]
             accounts = {(a["broker"], a["account"]): a for a in store.rows("accounts.csv")}
             scopes = {(r["broker"], r["account"]) for r in rows}
+            if kind == "transactions" and metadata.get("coverage_accounts"):
+                # An all-accounts download also covers accounts that had no activity in that period.
+                scopes |= {(activity_broker, account) for account in metadata["coverage_accounts"]}
             if kind != "positions" and not scopes.issubset(accounts):
                 raise ValueError("Import positions for these accounts first")
             if kind == "positions":
@@ -200,11 +311,15 @@ def import_csv(store, data):
                     key = row["broker"], row["account"]
                     old = accounts.get(key, {})
                     accounts[key] = {**old, "broker": key[0], "account": key[1], "account_type": row["account_type"], "as_of": row["as_of"], "transactions_from": old.get("transactions_from", ""), "transactions_through": old.get("transactions_through", ""), "lots_as_of": old.get("lots_as_of", "")}
+                    if row.get("registration"):  # Fidelity's account name, so the account shows by name, not number.
+                        accounts[key]["registration"] = row["registration"]
                 for key in scopes:
                     if len({r["as_of"] for r in rows if (r["broker"], r["account"]) == key}) != 1 or len({r["account_type"] for r in rows if (r["broker"], r["account"]) == key}) != 1:
                         raise ValueError("Each account needs one as-of date and account type")
             elif kind == "lots":
-                lots = [r for r in lots if (r["broker"], r["account"]) not in scopes] + rows
+                # Fidelity and Schwab download lots one holding at a time, so its file replaces only that holding's lots.
+                held = {(r["broker"], r["account"], r["ticker"]) for r in rows} if rows[0].get("source_format") in {"fidelity", "schwab-lots"} else None
+                lots = [r for r in lots if ((r["broker"], r["account"], r["ticker"]) not in held if held is not None else (r["broker"], r["account"]) not in scopes)] + rows
                 as_of = metadata.get("as_of", "")
                 as_of = required_date(as_of, "lots as-of date")
                 for key in scopes:
@@ -229,6 +344,10 @@ def import_csv(store, data):
                 for row in rows:
                     key_data = {k: v for k, v in row.items() if k not in {"transaction_id"}}
                     txn_id = digest(json.dumps([row["broker"], row["account"], row["transaction_id"]], sort_keys=True)) if row["transaction_id"] else digest(json.dumps(key_data, sort_keys=True))
+                    prior = by_id.get(txn_id)
+                    if prior and row.get("source_format") == "fidelity" and not row["realized_gain"] and prior.get("realized_gain"):
+                        # A later download of the same period: keep the gain Closed positions supplied.
+                        row = {**row, "realized_gain": prior["realized_gain"], "description2": prior.get("description2", row["description2"])}
                     if txn_id in by_id and any(by_id[txn_id].get(k) != v for k, v in row.items()):
                         raise ValueError("A transaction ID conflicts with an earlier import")
                     by_id[txn_id] = {**row, "_id": txn_id}

@@ -1,4 +1,5 @@
 """Account slices and category balances, calculated before JSON conversion."""
+import re
 from decimal import Decimal
 
 from .store import digest
@@ -10,15 +11,51 @@ def total_if_known(rows, field):
     return sum((r[field] for r in rows), Decimal(0)) if all(r[field] is not None for r in rows) else None
 
 
+# What an account is, from the broker's own account name; the first match wins.
+KINDS = [
+    (r'\bROTH\b', 'Roth IRA'), (r'\bROLLOVER\b', 'Rollover IRA'), (r'\bSEP\b', 'SEP IRA'), (r'\bSIMPLE\b', 'SIMPLE IRA'),
+    (r'\bHSA\b|HEALTH SAVINGS', 'Health savings account'), (r'401\s*\(?A\)?', '401(a) plan'), (r'401\s*\(?K\)?', '401(k) plan'),
+    (r'403\s*\(?B\)?', '403(b) plan'), (r'\b457\b', '457 plan'), (r'\bIRA\b', 'IRA'), (r'\bCMA\b', 'Cash management account'),
+    (r'\bJOINT\b|\bJTWROS\b', 'Joint brokerage'), (r'\bTRUST\b', 'Trust'), (r'\bCUSTODIAL\b|\bUTMA\b|\bUGMA\b', 'Custodial'),
+    (r'\bINDIVIDUAL\b', 'Individual brokerage'), (r'EQUITY AWARD', 'Stock awards (RSUs)'),
+]
+
+
+def account_name(account, registrations=None):
+    return account.get('nickname') or account.get('registration') or (registrations or {}).get((account['broker'], account['account'])) or account['account']
+
+
+def account_kind(account, name=''):
+    text = ' '.join([name, account.get('registration', '')]).upper()
+    kind = next((label for pattern, label in KINDS if re.search(pattern, text)), '')
+    if not kind and account['broker'] == 'Fidelity' and account['account'].isdigit() and len(account['account']) <= 6:
+        kind = 'Workplace plan'  # Fidelity's NetBenefits plans use short plan numbers and the employer's name.
+    kind = kind or ('Taxable brokerage' if account['account_type'] == 'taxable' else 'Retirement account')
+    # TOD: transfer on death, passed to named beneficiaries without probate. Taxed like any individual account.
+    # Schwab calls the same thing "Designated Beneficiary".
+    return kind + ', transfer on death' if re.search(r'\bTOD\b|DESIGNATED BENE', text) else kind
+
+
 def scopes_for(portfolio):
     from .portfolio import pct
     accounts = portfolio['snapshot']['accounts']
-    definitions = [('all', 'All accounts', accounts)]
-    definitions += [(kind, label, [a for a in accounts if a['account_type']==kind]) for kind, label in [('taxable','Taxable accounts'), ('IRA','IRA accounts')]]
-    definitions += [('account-'+digest(a['broker']+'\0'+a['account'])[:16], a['broker']+' · '+(a.get('nickname') or a.get('registration') or a['account']), [a]) for a in accounts]
+    # Older imports kept the account's name only on its holdings; use it so the picker never shows a bare number.
+    registrations = {(r['broker'], r['account']): r['registration'] for h in portfolio['holdings'] for r in h['accounts'] if r.get('registration')}
+    brokers = list(dict.fromkeys(a['broker'] for a in accounts))
+    definitions = [('all', 'All accounts', accounts, {'group': 'all'})]
+    definitions += [(kind, label, [a for a in accounts if a['account_type']==kind], {'group': 'type'}) for kind, label in [('taxable','Taxable accounts'), ('IRA','Retirement accounts')]]
+    if len(brokers) > 1:
+        definitions += [('broker-'+digest(b)[:12], b, [a for a in accounts if a['broker'] == b], {'group': 'broker'}) for b in brokers]
+    for a in accounts:
+        name = account_name(a, registrations)
+        definitions.append(('account-'+digest(a['broker']+'\0'+a['account'])[:16], a['broker']+' · '+name, [a],
+                            {'group': 'account', 'name': name, 'broker': a['broker'], 'kind': account_kind(a, name),
+                             'account_type': a['account_type'],
+                             # An account kept under its name (not a number) has nothing to mask.
+                             'masked': '••' + re.sub(r'^\W+', '', a['account'][-4:]) if any(c.isdigit() for c in a['account']) and a['account'] != name else ''}))
     scopes = []
     full_total = portfolio['total'] if portfolio['values_complete'] else None
-    for key, label, selected in definitions:
+    for key, label, selected, extra in definitions:
         included = {(a['broker'],a['account']) for a in selected}
         holdings = []
         for h in portfolio['holdings']:
@@ -54,7 +91,7 @@ def scopes_for(portfolio):
                 'partial':not classified and kind!='unclassified'})
         candidates = [h for h in holdings if h['asset_type']=='stock']
         largest = max(candidates,key=lambda h:h['value'],default=None) if classified and complete else None
-        scopes.append({'key':key,'label':label,'accounts':selected,'holdings':holdings,
+        scopes.append({**extra,'key':key,'label':label,'accounts':selected,'holdings':holdings,
             'total':total,'known_value':known,'values_complete':complete,'classifications_complete':classified,
             'categories':categories,'largest_stock':largest,'weight_total':pct(total,full_total)})
     return scopes

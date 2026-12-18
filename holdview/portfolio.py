@@ -41,6 +41,52 @@ def pct(value, total):
     return value / total * 100 if total else Decimal(0)
 
 
+# Equity-award deliveries, named in the broker's activity text ("YOU BOUGHT RSU####", "ESPP### AS OF 09-30-26").
+PLAN_KINDS = [(r'\bRSU', 'RSU vest'), (r'\bE?SPP', 'ESPP purchase')]
+
+
+def _money(value):
+    return f"${number(value):,.2f}"
+
+
+def lot_origin(lot, transactions):
+    """Where a lot came from, when the activity shows an RSU vest or ESPP purchase for it; {} otherwise."""
+    import re
+    if lot.get('source_format') == 'schwab-awards':
+        granted = date.fromisoformat(lot['award_date']) if lot.get('award_date') else None
+        detail = f"Award {lot.get('award_id') or ''}" + (f" granted {granted:%b} {granted.day}, {granted.year}" if granted else '')
+        if lot.get('award_shares') and number(lot['award_shares']) != number(lot['shares']):
+            detail += f"; {number(lot['shares']):,} of {number(lot['award_shares']):,} vested shares held"
+        return {'origin': 'RSU vest', 'origin_detail': detail.strip()}
+    acquired = date.fromisoformat(lot['acquired'])
+    same = [t for t in transactions if (t['broker'], t['account'], t['ticker']) == (lot['broker'], lot['account'], lot['ticker'])]
+    for t in same:
+        text = t.get('description', '').upper()
+        kind = next((label for pattern, label in PLAN_KINDS if re.search(pattern, text)), None)
+        if t['action'] != 'buy' or not kind:
+            continue
+        posted = date.fromisoformat(t['date'])
+        stated = re.search(r'AS OF (\d\d)-(\d\d)-(\d\d)', text)
+        on = date(2000 + int(stated.group(3)), int(stated.group(1)), int(stated.group(2))) if stated else posted
+        if on != acquired and not 0 <= (posted - acquired).days <= 5:
+            continue
+        if kind == 'ESPP purchase':
+            detail = f"Bought at {_money(t['price'])} a share through the stock purchase plan" if t.get('price') else 'Bought through the stock purchase plan'
+            return {'origin': kind, 'origin_detail': detail}
+        detail = f"{number(t['shares']):,} shares vested"
+        sales = [s for s in same if s['action'] == 'sell' and 0 <= (date.fromisoformat(s['date']) - posted).days <= 3]
+        if sales:
+            sold = sum((number(s['shares']) for s in sales), Decimal(0))
+            when = date.fromisoformat(sales[0]['date'])
+            detail += f"; {sold:,} sold {when:%b} {when.day} for {_money(sum((number(s['amount']) for s in sales), Decimal(0)))}"
+            withheld = [j for j in transactions if (j['broker'], j['account']) == (lot['broker'], lot['account']) and j['action'] == 'journal'
+                        and 'RSU' in j.get('description', '').upper() and 0 <= (date.fromisoformat(j['date']) - when).days <= 7 and j.get('amount')]
+            if withheld:
+                detail += f" to cover {_money(-sum((number(j['amount']) for j in withheld), Decimal(0)))} of tax withholding"
+        return {'origin': kind, 'origin_detail': detail}
+    return {}
+
+
 def long_term_date(acquired):
     acquired = date.fromisoformat(acquired)
     try:
@@ -85,6 +131,7 @@ def portfolio(store, today=None, *, raw=False):
     today = today or store.today()
     snap = store.snapshot()
     labels = {(a['broker'], a['account']): a for a in store.rows('accounts.csv')}
+    activity = store.rows('transactions.csv')
     snap['accounts'] = [{**a, **labels.get((a['broker'], a['account']), {})} for a in snap['accounts']]
     previous = {"positions": store.positions_baseline(snap["positions"])}
     settings = store.settings()
@@ -142,7 +189,8 @@ def portfolio(store, today=None, *, raw=False):
             if lot.get('source_format') == 'merrill' and (using_import or lot.get('reported_gain')==''):
                 gain=number(lot['reported_gain']) if lot.get('reported_gain') else None
             lot.update(shares=number(lot["shares"]), cost_basis=lot_basis,
-                       account_label=account.get('nickname') or account.get('registration') or row['account'],
+                       account_label=account.get('nickname') or account.get('registration') or row.get('registration') or row['account'],
+                       **lot_origin(lot, activity),
                        gain=gain,
                        term="IRA" if row["account_type"] == "IRA" else "long" if today >= lt else "short",
                        long_term_on=lt.isoformat(), days_to_long_term=max(0, (lt - today).days),

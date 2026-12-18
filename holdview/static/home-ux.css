@@ -701,3 +701,6 @@ button.risk-pill{cursor:pointer}
 .file-preview .button-row{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 /* On a phone the returns table can be wider than the card: let it scroll inside the card instead of being cut off. */
 .pp-table > div{overflow-x:auto;max-width:100%}
+
+.lot-origin{display:block;max-width:260px;margin-top:2px;font-size:11px;line-height:1.35;color:var(--text-muted)}
+.lot-origin b{color:var(--text-soft);font-weight:600}

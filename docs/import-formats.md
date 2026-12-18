@@ -35,8 +35,92 @@ Merrill's table does not identify stocks versus ETFs. A sourced/user-confirmed
 unclassified securities are retained and stock/sector checks are unavailable.
 The explicit cash sweeps and documented delisted Fisker CUSIP are recognized.
 
+## Fidelity positions
+
+Fidelity's **Positions → Download** file (`Portfolio_Positions_Mon-DD-YYYY.csv`)
+is recognized by its columns (Account Number, Account Name, Symbol, Quantity,
+Last Price, Current Value; the older combined Account Name/Number column works
+too). Drop it on **Import**: the preview lists each account with its value and
+a Taxable or IRA / retirement choice, guessed from the account name (IRA, Roth,
+Rollover, 401(k), 403(b), HSA and similar count as retirement). The holdings date
+comes from the file's "Date downloaded" line, and you can change it.
+
+- Each account is kept under its Fidelity account number, labeled with its name.
+- Core money market rows (`SPAXX**` and similar) import as money market at $1.
+- The same security held in an account's cash and margin parts is combined.
+- Bonds and CDs listed by CUSIP keep Fidelity's value; they have no market quote.
+- Cost Basis Total becomes the position's cost basis. Tax lots come from a
+  separate download (below).
+- Pending activity is skipped, and options and short positions are skipped with
+  a note.
+- Holdings without a stock/fund label get one from **Fill missing categories**.
+
+Importing again replaces the earlier Fidelity holdings for the same accounts.
+
+### Fidelity tax lots, activity and closed positions
+
+Drop any of these together with the Positions file, or on their own once the
+accounts exist. The dialog imports positions first, then lots, then activity
+in date order, then closed positions.
+
+- **Tax lots** — open a holding on the Positions page and choose **Download tax
+  lots** (`NVDA_Tax_Lots_Acct_1234_Mon-DD-YYYY.csv`). One file per holding and
+  account; importing it replaces only that holding's lots.
+- **Activity** — **Activity & Orders**, pick a period, then the download icon
+  and **Download as CSV** (`Accounts_History.csv`). Fidelity allows 93 days per
+  download, so take one quarter at a time (Q1, Q2, … or a Custom range). The
+  file doesn't state its period, so the dialog suggests the quarter its rows
+  fall in, ending on the download day; change the dates if you chose a
+  different range. Each download covers every account shown, so the stated
+  period counts for all Fidelity accounts, including ones with no activity.
+  Periods must join up with no gap. Buys, sales, reinvestments, dividends and
+  capital gain distributions, interest, contributions, fees and journals are
+  kept with Fidelity's own wording; rows that repeat exactly are each kept.
+- **Closed positions** — on Positions, switch the view to **Closed positions**,
+  pick the year and download. Fidelity gives one realized gain per security
+  and account; Holdview adds it to the sale when that year has exactly one
+  matching sale with the same proceeds, and otherwise leaves the gain unknown.
+
 Other CSVs retain the explicit mapping/schema path below. These values are a
 data contract, never a broker-format guess.
+
+## Schwab positions and history
+
+- **Positions** — **Accounts → Positions**, choose All accounts, then **Export**
+  (`All-Accounts-Positions-2026-12-18-101623.csv`). Each account appears under
+  its name line ("Individual ...123"); Holdview keeps that line as the account
+  and shows its name. The date comes from the file's title line. Cash &amp; Cash
+  Investments imports as cash; options are skipped with a note. Cost Basis
+  becomes the position's basis; Schwab's export has no tax lots.
+- **History** — **Accounts → History**, pick one account and a date range, then
+  **Export** (CSV). Each file is one account: the dialog reads it from the file
+  name (`Individual_XXX123_Transactions_….csv`) or asks you to choose. The
+  suggested period runs from the first row to the export date; change it if
+  you chose a wider range. Buys, sales, reinvestments, dividends and capital
+  gain distributions, interest, transfers and fees keep Schwab's wording.
+
+## Vanguard download
+
+**Download center** (from your accounts menu): choose "A spreadsheet-compatible
+CSV file", the accounts and a date range, then **Download** (`OfxDownload.csv`).
+The one file has two tables, holdings and then transactions, and Holdview
+imports both: holdings first, then the activity. Vanguard names accounts only
+by number and leaves out cost basis and the download date, so the dialog asks
+for each account's tax treatment, the holdings date and the activity period.
+Rename accounts afterwards from the Today page's account list. Settlement funds
+(VMFXX and similar) import as money market; sweeps in and out of them are kept
+as transfers.
+
+A workplace plan Vanguard runs for an employer (a 401(k)) downloads in its own
+layout: Plan Number, Plan Name and Fund Name, then history with Transaction
+Activity and Dollar Amount. Its funds are often collective trusts with no ticker,
+so Holdview gives each a stable id from its name (such as `TAR-RET-2045-TR`) and
+keeps the plan's own price instead of looking up a quote. The plan imports as a
+retirement account named after the plan. Purchases (your contributions and any
+match) import as deposits that buy shares, and investment expenses as fees. The
+download can list the whole history several times over, every line the same
+number of times; Holdview keeps one copy and says so. Accounts with a $0 balance
+can be left unticked.
 
 ## Positions
 
@@ -126,3 +210,32 @@ an unsupported field is intentional. A bad row rejects the import as a whole.
   daily chart responses provide timestamps, exchange timezone, OHLCV and
   adjusted close without a user-supplied API key. Holdview calls the public
   endpoint directly; it does not depend on yfinance or pandas.
+
+## Schwab Equity Award Center
+
+Equity Awards → View Equity Details → Export (select all award types) downloads an Excel file
+(`EquityAwardsCenter_EquityDetails_YYYYMMDD….xlsx`). Holdview reads it without Excel: it becomes the
+Schwab account "Equity Award Center", with one holding per stock (the shares still available to sell,
+at Schwab's market value) and one tax lot per vest still held. Each lot's cost basis is the acquisition
+price on its vest date, and the Lots & tax tab labels it as an RSU vest with its award. The export has
+no cash balance, so cash in the Equity Award Center is not imported.
+
+## HSBC Securities (USA)
+
+HSBC's investment pages (investments4.personal-banking.us.hsbc.com) have no
+export; **Manage my brokerage account** opens Pershing's NetXInvestor site, where
+each page's download icon offers **Export to Excel** (.xlsx). Holdview reads the
+workbook directly. Import these in order:
+
+1. **Accounts → Holdings** (`Holdings.xlsx`): every holding, cash and the money
+   market fund. Cost basis is market value less HSBC's gain; a fund HSBC shows
+   with no gain and no amount invested (shares transferred in without basis)
+   imports with its basis unknown.
+2. **Accounts → Gain/Loss**, Unrealized (`UnrealizedGainLoss_MM_DD_YYYY.xlsx`):
+   the tax lots for the whole account, replacing its earlier lots. Each holding
+   starts with a total line, which Holdview skips; lots with no purchase date
+   (transferred in without basis) are reported and left out.
+3. **Accounts → History**, Custom Range (`History.xlsx`): about two years back at
+   most. Import it with the range you chose.
+4. **Gain/Loss → Realized**, per year (`RealizedGainLoss_MM_DD_YYYY.xlsx`): fills
+   in the realized gain on each sale in the history.

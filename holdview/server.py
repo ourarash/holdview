@@ -406,8 +406,14 @@ class App:
         if route in {'/api/import/merrill/preview','/api/import/merrill'}:
             from .merrill_import import preview, import_pack
             return (preview if route.endswith('/preview') else import_pack)(s, data.get('files', []), data.get('activity_accounts'))
+        if route == "/api/import/xlsx":
+            # Spreadsheet downloads (Schwab's Equity Award Center) become CSV text, then import like any other.
+            import base64
+            from .schwab_awards import xlsx_to_csv
+            return {"content": xlsx_to_csv(base64.b64decode(data.get("data", "")))}
         if route == "/api/import/inspect":
-            return inspect_csv(data["content"], int(data.get("skip_rows", 0)))
+            return inspect_csv(data["content"], int(data.get("skip_rows", 0)), data.get("filename", ""),
+                               {r["ticker"]: r["asset_type"] for r in s.rows("asset-types.csv")}, s.rows("accounts.csv"))
         if route == "/api/import":
             return import_csv(s, data)
         if route == "/api/research/details":

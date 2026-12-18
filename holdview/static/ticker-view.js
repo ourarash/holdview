@@ -319,6 +319,7 @@ export function setupTickerView({
                         "".concat(index + 1) +
                         `</span></td><td>` +
                         "".concat(l.acquired) +
+                        (l.origin ? `<small class="lot-origin" title="${esc(l.origin_detail || "")}"><b>${esc(l.origin)}</b> · ${esc(l.origin_detail || "")}</small>` : "") +
                         `</td><td>` +
                         "".concat(l.shares) +
                         `</td><td>` +
