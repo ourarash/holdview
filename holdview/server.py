@@ -642,6 +642,9 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send(app.state_section(q.get("name", [""])[0], path=q.get("path", [""])[0]))
                 if path.path == '/api/refresh/status':
                     return self.send(app.market_refresh.status())
+                if path.path == '/api/broker-refresh/plan':
+                    from .broker_refresh import refresh_plan
+                    return self.send(refresh_plan(app.store))
                 if path.path == '/api/collect/merrill/status':
                     return self.send(app.merrill_batch.status())
                 if path.path == '/api/market/outlook':
