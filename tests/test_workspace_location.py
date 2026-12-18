@@ -71,3 +71,56 @@ def test_e2e_guard_refuses_the_default_private_workspace(tmp_path, monkeypatch):
         guard_test_workspace(workspace.default_workspace(), {
             'HOLDVIEW_E2E': '1', 'HOLDVIEW_TEST_ROOT': str(tmp_path),
         })
+
+
+def test_current_workspace_then_last_then_legacy_default(tmp_path, monkeypatch):
+    launch = tmp_path / 'launch'; launch.mkdir()
+    monkeypatch.chdir(launch)
+    monkeypatch.setattr(Path, 'home', classmethod(lambda cls: tmp_path / 'home'))
+    assert workspace.resolve_workspace() == workspace.default_workspace()
+    remembered = tmp_path / 'remembered'; remembered.mkdir()
+    workspace.remember_workspace(remembered)
+    assert workspace.resolve_workspace() == remembered
+    (launch / 'setup.md').write_text('# Synthetic setup')
+    assert workspace.resolve_workspace() == launch
+    assert workspace.resolve_workspace(remembered) == remembered
+
+
+def test_open_and_new_remember_only_the_selected_workspace(tmp_path, monkeypatch, capsys):
+    selected = tmp_path / 'new workspace'
+    main(['new', str(selected), '--no-serve'])
+    assert workspace.looks_like_workspace(selected)
+    assert workspace.last_workspace() == selected
+    assert workspace.state_file().is_relative_to(tmp_path / 'app-state')
+    assert not workspace.state_file().is_relative_to(selected)
+    assert str(selected) in capsys.readouterr().err
+    other = tmp_path / 'other'
+    main(['--data', str(other), 'new', str(tmp_path / 'ignored'), '--no-serve'])
+    assert workspace.last_workspace() == other and not (tmp_path / 'ignored').exists()
+    main(['open', str(selected), '--no-serve'])
+    assert workspace.last_workspace() == selected
+    with pytest.raises(SystemExit):
+        main(['new', str(selected), '--no-serve'])
+    untouched = tmp_path / 'untouched'; untouched.mkdir(); (untouched / 'note.txt').write_text('Original')
+    with pytest.raises(SystemExit):
+        main(['new', str(untouched), '--no-serve'])
+    with pytest.raises(SystemExit):
+        main(['open', str(untouched), '--no-serve'])
+    assert sorted(p.name for p in untouched.iterdir()) == ['note.txt']
+    assert workspace.last_workspace() == selected
+
+
+def test_missing_and_invalid_remembered_state_fall_back(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = workspace.state_file(); target.parent.mkdir(parents=True)
+    for content in ('{', '[]', '{"last": null}', '{"last": "/missing-synthetic-workspace"}'):
+        target.write_text(content)
+        assert workspace.resolve_workspace() == workspace.default_workspace()
+
+
+def test_state_cannot_be_written_inside_either_repository(tmp_path, monkeypatch):
+    selected = tmp_path / 'workspace'; selected.mkdir()
+    for target in (selected / 'state', workspace.SOURCE_ROOT / '.state'):
+        monkeypatch.setenv('HOLDVIEW_STATE_HOME', str(target))
+        with pytest.raises(ValueError, match='state must stay outside'):
+            workspace.remember_workspace(selected)

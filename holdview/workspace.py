@@ -1,5 +1,8 @@
 """Keep private workspaces separate from the installed application or checkout."""
+import json
+import os
 from pathlib import Path
+import tempfile
 
 
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
@@ -9,8 +12,46 @@ def default_workspace():
     return Path.home() / 'holdview-workspace'
 
 
+def state_file():
+    base = Path(os.environ.get('HOLDVIEW_STATE_HOME') or
+                Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state') / 'holdview')
+    return base.expanduser() / 'workspaces.json'
+
+
+def looks_like_workspace(path):
+    return any((Path(path) / name).is_file() for name in ('accounts.csv', 'setup.md'))
+
+
+def last_workspace():
+    try:
+        path = Path(json.loads(state_file().read_text(encoding='utf-8'))['last']).expanduser()
+        return path if path.is_dir() else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def remember_workspace(path):
+    path = Path(path).resolve()
+    target = state_file().resolve()
+    source = SOURCE_ROOT.resolve()
+    if target.is_relative_to(source) or target.is_relative_to(path):
+        raise ValueError('Holdview state must stay outside the code and workspace folders')
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=target.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        json.dump({'last': str(path)}, stream)
+        stream.write('\n')
+    try:
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def resolve_workspace(requested=None):
-    workspace = Path(requested if requested is not None else default_workspace()).expanduser().resolve()
+    selected = requested
+    if selected is None:
+        selected = Path.cwd() if looks_like_workspace(Path.cwd()) else last_workspace() or default_workspace()
+    workspace = Path(selected).expanduser().resolve()
     source = SOURCE_ROOT.resolve()
     if workspace.is_relative_to(source) or source.is_relative_to(workspace):
         raise ValueError('Keep private workspaces separate from the Holdview code folder. '

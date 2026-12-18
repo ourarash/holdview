@@ -25,6 +25,9 @@ spec.loader.exec_module(commands)
     '/usr/bin/python3.13 -m holdview --data /tmp/workspace serve --no-browser',
     '/usr/bin/python3 -m holdview --data /tmp/private workspace serve --port 8788',
     'holdview serve',
+    'holdview',
+    'holdview --data /tmp/workspace open /tmp/workspace --no-browser',
+    'holdview new /tmp/empty --no-browser',
 ])
 def test_recognizes_server_entry_points(command):
     assert commands.is_holdview_server(command)
@@ -67,6 +70,19 @@ def test_empty_port_is_a_successful_no_op(monkeypatch, capsys):
     monkeypatch.setattr(commands.os, 'kill', lambda *args: pytest.fail('Nothing should be stopped'))
     assert commands.main(['--port', '8788']) == 0
     assert 'not running' in capsys.readouterr().out
+
+
+def test_stop_uses_the_same_remembered_workspace_when_not_explicit(tmp_path, monkeypatch):
+    from holdview.workspace import remember_workspace
+    from holdview.server_runtime import remember_server
+    from holdview.store import Store
+    store = Store(tmp_path / 'remembered')
+    remember_workspace(store.root)
+    _, record = remember_server(store, 8788, 8792)
+    calls = []
+    monkeypatch.setattr(commands, 'stop_server', lambda port, **kw: calls.append((port, kw)) or 'Stopped')
+    assert commands.main([]) == 0
+    assert calls == [(8792, {'expected_pid': record['pid'], 'expected_started': record['started']})]
 
 
 def test_signals_only_a_verified_listener_and_waits_for_its_port_to_close(monkeypatch):
@@ -114,7 +130,8 @@ def cleanup(process):
 
 @pytest.mark.skipif(not shutil.which('make') or not shutil.which('lsof'), reason='Requires make and lsof')
 @pytest.mark.parametrize('occupied', [False, True])
-def test_make_shortcuts_launch_and_stop_a_real_server_in_a_temporary_workspace(tmp_path, occupied):
+@pytest.mark.parametrize('remembered', [False, True])
+def test_make_shortcuts_launch_and_stop_a_real_server_in_a_temporary_workspace(tmp_path, occupied, remembered):
     port_file = tmp_path / 'port'
     env = {**os.environ, 'HOLDVIEW_E2E': '1', 'HOLDVIEW_TEST_ROOT': str(tmp_path)}
     # Python stands in for uv after launch arguments have been checked below;
@@ -129,9 +146,16 @@ def test_make_shortcuts_launch_and_stop_a_real_server_in_a_temporary_workspace(t
         blocker.bind(('127.0.0.1', 0))
         blocker.listen()
     preferred = blocker.getsockname()[1] if occupied else 0
+    workspace = tmp_path / 'private workspace'
+    workspace_args = [f'WORKSPACE={workspace}']
+    if remembered:
+        from holdview.workspace import remember_workspace
+        workspace.mkdir()
+        remember_workspace(workspace)
+        workspace_args = []
     process = subprocess.Popen([
         'make', '--no-print-directory', 'run', f'UV={launcher}',
-        f'WORKSPACE={tmp_path / "private workspace"}', f'PORT={preferred}',
+        *workspace_args, f'PORT={preferred}',
         f'ARGS=--no-browser --port-file {port_file}',
     ], cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
@@ -140,7 +164,7 @@ def test_make_shortcuts_launch_and_stop_a_real_server_in_a_temporary_workspace(t
             assert port != preferred
         stopped = subprocess.run([
             'make', '--no-print-directory', 'stop', f'PORT={preferred}',
-            f'WORKSPACE={tmp_path / "private workspace"}', f'PYTHON={sys.executable}',
+            *workspace_args, f'PYTHON={sys.executable}',
         ], cwd=ROOT, env=env, capture_output=True, text=True, timeout=20)
         assert stopped.returncode == 0, stopped.stderr
         assert f'Stopped Holdview on port {port}' in stopped.stdout

@@ -9,20 +9,31 @@ from pathlib import Path
 
 from .env import load_dotenv
 from .store import Store
-from .workspace import default_workspace, resolve_workspace
+from .workspace import looks_like_workspace, remember_workspace, resolve_workspace
+
+
+def _serve_options(parser):
+    parser.add_argument('--port', type=int, default=8788, help='Preferred port; try another if occupied (default: 8788)')
+    parser.add_argument('--port-file', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--remote', action='store_true', help='Serve privately over Tailscale')
+    parser.add_argument('--remote-https-port', type=int, default=443, help='Private tailnet HTTPS port; use 8443 to preserve another service on 443')
 
 
 def main(argv=None):
     load_dotenv()
     parser = argparse.ArgumentParser(prog="holdview", description="Personal investment research and decisions, locally")
-    parser.add_argument("--data", type=Path, help="Private workspace folder outside the code tree (default: ~/holdview-workspace)")
+    parser.add_argument("--data", type=Path, help="Workspace folder (overrides current folder, last opened, and ~/holdview-workspace)")
     sub = parser.add_subparsers(dest="command")
     serve = sub.add_parser("serve", help="Open the web app")
-    serve.add_argument("--port", type=int, default=8788, help="Preferred port; try another if occupied (default: 8788)")
-    serve.add_argument("--port-file", type=Path, help=argparse.SUPPRESS)
-    serve.add_argument("--no-browser", action="store_true")
-    serve.add_argument("--remote", action="store_true", help="Serve privately over Tailscale")
-    serve.add_argument("--remote-https-port", type=int, default=443, help="Private tailnet HTTPS port; use 8443 to preserve another service on 443")
+    _serve_options(serve)
+    for name in ('open', 'new'):
+        command = sub.add_parser(name, help='Open and remember a workspace' if name == 'open' else 'Start and remember an empty workspace')
+        command.add_argument('path', type=Path)
+        command.add_argument('--no-serve', action='store_true', help='Remember the workspace without starting the web app')
+        _serve_options(command)
+    for command in (serve, sub.choices['open'], sub.choices['new']):
+        command.add_argument('--data', type=Path, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     sub.add_parser("init", help="Initialize an empty private workspace")
     sub.add_parser("demo", help="Create an explicitly synthetic demo in an empty workspace")
     sub.add_parser("status", help="Portfolio, diff and data availability as JSON")
@@ -61,8 +72,27 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         from .test_workspace import guard_test_workspace
-        guard_test_workspace(args.data if args.data is not None else default_workspace())
-        store = Store(resolve_workspace(args.data))
+        requested = args.data
+        if requested is None and args.command in {'open', 'new'}:
+            requested = args.path
+        if requested is not None:
+            guard_test_workspace(requested)
+        root = resolve_workspace(requested)
+        guard_test_workspace(root)
+        if args.command == 'new' and root.exists() and (not root.is_dir() or any(root.iterdir())):
+            raise ValueError('A new workspace needs an empty or missing folder; this folder already has files')
+        if args.command == 'open' and (not root.is_dir() or not looks_like_workspace(root)):
+            raise ValueError('Open an existing workspace containing accounts.csv or setup.md')
+        store = Store(root)
+        if args.command == 'new':
+            from .merrill_import import ACCOUNT_FIELDS
+            store.put_rows('accounts.csv', [], ACCOUNT_FIELDS)
+        if root != Path.cwd().resolve():
+            print(f'Opening workspace: {root}', file=sys.stderr)
+        if args.command in {'open', 'new'} and args.no_serve:
+            remember_workspace(root)
+            print(json.dumps({'workspace': str(root)}))
+            return
         if args.command == "init":
             result = {"workspace": str(store.root)}
         elif args.command == "demo":
@@ -161,6 +191,7 @@ def main(argv=None):
                     threading.Thread(target=remote_server.serve_forever, daemon=True).start()
                     remote.start(remote_server.server_address[1])
                 saved_server = remember_server(store, preferred_port, port)
+                remember_workspace(store.root)
                 url = remote.identity.url if remote else f"http://127.0.0.1:{port}"
                 if getattr(args, "port_file", None):
                     args.port_file.write_text(str(port))

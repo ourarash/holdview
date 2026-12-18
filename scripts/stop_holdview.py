@@ -14,6 +14,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from holdview.server_runtime import record_path, read_record, process_started, forget_server
+from holdview.workspace import resolve_workspace
 
 
 OTHER_COMMANDS = {'init', 'demo', 'status', 'import', 'import-merrill', 'merrill-research',
@@ -43,17 +44,17 @@ def is_holdview_server(command):
     # mistaken for a server just because its question contains "serve".
     if args[:1] == ['--data']:
         args = args[2:]
-        while args and args[0] != 'serve':
+        while args and args[0] not in {'serve', 'open', 'new'}:
             if args[0] in OTHER_COMMANDS or args[0].startswith('-'):
                 return False
             args = args[1:]
     elif args and args[0].startswith('--data='):
         args = args[1:]
-        while args and args[0] != 'serve':
+        while args and args[0] not in {'serve', 'open', 'new'}:
             if args[0] in OTHER_COMMANDS or args[0].startswith('-'):
                 return False
             args = args[1:]
-    return bool(args and args[0] == 'serve')
+    return not args or args[0] in {'serve', 'open', 'new'}
 
 
 def run_command(args):
@@ -125,10 +126,10 @@ def main(argv=None):
     parser.add_argument('--port', type=int, default=8788)
     parser.add_argument('--workspace', type=Path, help='Use the actual port saved for this workspace')
     args = parser.parse_args(argv)
-    if not 0 <= args.port <= 65535 or (args.port == 0 and args.workspace is None):
-        parser.error('--port must be between 1 and 65535, or 0 with --workspace')
+    if not 0 <= args.port <= 65535:
+        parser.error('--port must be between 0 and 65535')
     try:
-        path = record_path(args.workspace, args.port) if args.workspace is not None else None
+        path = record_path(resolve_workspace(args.workspace), args.port)
         record = read_record(path) if path else None
         if record:
             print(stop_server(record['port'], expected_pid=record['pid'], expected_started=record['started']))

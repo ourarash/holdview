@@ -45,8 +45,9 @@ make stop      # Stop the running server from another terminal
 make restart   # Stop, then start it again
 ```
 
-`make run` (also `make start`, or just `make`) uses `~/holdview-workspace`
-with Claude support. Press **Ctrl-C** in its terminal to stop it. `make stop`
+`make run` (also `make start`, or just `make`) uses the workspace in the current
+folder, otherwise the last one opened, otherwise `~/holdview-workspace`, with
+Claude support. `make stop` uses the same choice. Press **Ctrl-C** in its terminal to stop it. `make stop`
 automatically finds the actual port of the most recent instance started for
 this workspace and preferred port, even after a port conflict. It sends
 Ctrl-C's signal and refuses to stop an unrelated process. It also works for a
@@ -68,6 +69,15 @@ record are found directly on the specified port.
 ### Your private workspace
 
 Broker exports, research PDFs, briefs, and journal entries belong in your private workspace (`~/holdview-workspace` by default, or pass `--data /path/to/workspace`). Holdview refuses a workspace inside the code tree so personal financial files never mix with source code.
+
+Run `holdview open /path/to/workspace` once to open and remember a workspace,
+or `holdview new /path/to/empty-folder` to start one. Plain `holdview` and
+`holdview serve` prefer the current folder when it contains `accounts.csv` or
+`setup.md`, then the last workspace opened, then `~/holdview-workspace`.
+`--data PATH` always takes precedence. The last path is kept outside your code
+and workspace in `~/.local/state/holdview/workspaces.json` (under
+`$XDG_STATE_HOME/holdview` when set). `HOLDVIEW_STATE_HOME` can choose a different
+state directory. Holdview prints the workspace path when opening another folder.
 
 > **Upgrading from an older `data/` folder inside the repo?** Stop Holdview and run `mv data ~/holdview-workspace` (if `~/holdview-workspace` does not already exist) instead of merging folders.
 
@@ -190,7 +200,9 @@ Open the printed `https://….ts.net` URL (or scan the QR code in **Settings**) 
 
 | Command | Description |
 | :--- | :--- |
-| `holdview serve` | Start the local web app (`--port`, `--no-browser`, `--remote`, `--remote-https-port`) |
+| `holdview` / `holdview serve` | Open the current workspace, else the last opened, else `~/holdview-workspace` (`--data PATH` overrides) |
+| `holdview open PATH` | Open and remember an existing workspace (`--port`, `--no-browser`, `--remote`; `--no-serve` only remembers) |
+| `holdview new PATH` | Create and remember an empty workspace; refuse a folder with files (`--no-serve` only creates) |
 | `holdview init` | Initialize an empty private workspace |
 | `holdview demo` | Populate an empty workspace with synthetic holdings, lots, prices, PDF, and brief |
 | `holdview status` | Print portfolio, diff, and data availability as JSON |
