@@ -172,6 +172,11 @@ export function fileTree({ files, state, esc }) {
         ({ policy: 0, settings: 2, playbook: 1 })[a.role] - { policy: 0, settings: 2, playbook: 1 }[b.role] ||
         a.title.localeCompare(b.title),
     );
+  const imports = files.filter((f) => f.group === "imports");
+  const importRows = [...new Set(imports.map((f) => f.broker))].sort().map((broker) => {
+    const rows = imports.filter((f) => f.broker === broker).sort((a, b) => b.sort_date.localeCompare(a.sort_date));
+    return group("imports:" + broker, `${esc(broker)} <span class="tree-folder-count">${rows.length}</span>`, list(rows), true);
+  }).join("");
   return (
     controls +
     (`<section class="tree-role-section" aria-label="Companies"><h3>Companies</h3>` +
@@ -179,7 +184,7 @@ export function fileTree({ files, state, esc }) {
       `</section><section class="tree-role-section" aria-label="Research & Notes"><h3>Research &` +
       ` Notes</h3>` +
       `${researchRows || '<p class="tree-empty">Create a note or add research.</p>'}` +
-      `</section><section class="tree-role-section" aria-label="Policy & Setup"><h3>Policy &` +
+      `</section>${imports.length ? `<section class="tree-role-section" aria-label="Imported originals"><h3>Imported originals</h3>${importRows}</section>` : ""}<section class="tree-role-section" aria-label="Policy & Setup"><h3>Policy &` +
       ` Setup</h3>` +
       `${policy.map((f) => row(f)).join("")}` +
       `</section>`) +

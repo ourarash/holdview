@@ -147,7 +147,12 @@ def main(argv=None):
             else:
                 from .imports import import_csv
                 metadata = {key: getattr(args, key) for key in ("broker", "account", "account_type", "as_of", "coverage_start", "coverage_end") if getattr(args, key)}
-                result = import_csv(store, {"kind": args.kind, "content": args.file.read_text(encoding="utf-8-sig"), "metadata": metadata, "mapping": json.loads(args.mapping.read_text()) if args.mapping else None, "skip_rows": args.skip_rows, "ticker": args.ticker})
+                if suffix == '.xlsx':
+                    from .schwab_awards import xlsx_to_csv
+                    content = xlsx_to_csv(args.file.read_bytes())
+                else:
+                    content = args.file.read_text(encoding='utf-8-sig')
+                result = import_csv(store, {"kind": args.kind, "content": content, "filename": args.file.name, "metadata": metadata, "mapping": json.loads(args.mapping.read_text()) if args.mapping else None, "skip_rows": args.skip_rows, "ticker": args.ticker})
         elif args.command == "journal":
             from .portfolio import portfolio
             result = store.log_decision(vars(args), portfolio(store))

@@ -84,6 +84,16 @@ in date order, then closed positions.
 Other CSVs retain the explicit mapping/schema path below. These values are a
 data contract, never a broker-format guess.
 
+### Saved originals and names
+
+Every broker import records its original filename, broker, account IDs and part
+(positions, activity, lots or realized gains) in `exports/imports.csv`. The Files
+panel groups these originals by broker and opens the saved workspace copy,
+so it still works after the Downloads file moves. Excel downloads keep their
+original filename; their saved table opens as CSV text. Fidelity Closed positions
+and HSBC Realized Gain/Loss files are preserved too, including unmatched sales.
+Older registry rows remain valid when new provenance columns are added.
+
 ## Schwab positions and history
 
 - **Positions** — **Accounts → Positions**, choose All accounts, then **Export**

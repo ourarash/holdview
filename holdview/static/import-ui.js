@@ -163,16 +163,16 @@ export function setupImportUI({ state, api, esc, modal, refresh, toast, manualIm
         if (unnamed) throw Error(`Choose the Schwab account for ${unnamed.file.name}`);
         if (positions) {
           const account_types = Object.fromEntries([...target.querySelectorAll("[data-fidelity-account]")].map((el) => [el.dataset.fidelityAccount, el.value]));
-          const result = await api("/api/import", { content: positions.text, filename: positions.file.name, metadata: { as_of: $("#fidelityAsOf").value, account_types, part: "positions", ...($("#awardCash")?.value ? { cash: $("#awardCash").value } : {}) } });
+          const result = await api("/api/import", { content: positions.text, filename: positions.file.originalName || positions.file.name, metadata: { as_of: $("#fidelityAsOf").value, account_types, part: "positions", ...($("#awardCash")?.value ? { cash: $("#awardCash").value } : {}) } });
           done.push(result.duplicate ? "positions already imported" : `${result.rows} holdings`);
           if (info.lots) {
-            const lots = await api("/api/import", { content: positions.text, filename: positions.file.name, metadata: { as_of: $("#fidelityAsOf").value, part: "lots" } });
+            const lots = await api("/api/import", { content: positions.text, filename: positions.file.originalName || positions.file.name, metadata: { as_of: $("#fidelityAsOf").value, part: "lots" } });
             done.push(lots.duplicate ? "tax lots already imported" : `${lots.rows} tax lots`);
           }
         }
         let lotCount = 0;
         for (const item of lotFiles) {
-          const result = await api("/api/import", { content: item.text, filename: item.file.name });
+          const result = await api("/api/import", { content: item.text, filename: item.file.originalName || item.file.name });
           if (!result.duplicate) lotCount += result.rows;
         }
         if (lotFiles.length) done.push(lotCount ? `${lotCount} tax lots` : "tax lots already imported");
@@ -182,13 +182,13 @@ export function setupImportUI({ state, api, esc, modal, refresh, toast, manualIm
           if (item.info.part) metadata.part = item.info.part;
           const account = target.querySelector(`[data-activity-account="${i}"]`);
           if (account) metadata.account = account.value;
-          const result = await api("/api/import", { content: item.text, filename: item.file.name, metadata });
+          const result = await api("/api/import", { content: item.text, filename: item.file.originalName || item.file.name, metadata });
           if (!result.duplicate) activityCount += result.rows;
         }
         if (activity.length)
           done.push(activityCount ? `${activityCount} activity rows (${day(target.querySelector("[data-activity-start]").value)} to ${day(target.querySelector(`[data-activity-end="${activity.length - 1}"]`).value)})` : "activity already imported");
         for (const item of closed) {
-          const result = await api("/api/import", { content: item.text, filename: item.file.name });
+          const result = await api("/api/import", { content: item.text, filename: item.file.originalName || item.file.name });
           done.push(result.message.charAt(0).toLowerCase() + result.message.slice(1));
         }
         $("#modal").close();

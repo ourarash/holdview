@@ -95,7 +95,7 @@ def test_the_import_helper_sends_dated_activity_and_spreadsheet_lots(monkeypatch
     book.write_bytes(b'not really a workbook')
     assert helper.main(['lots', str(book)]) == 0
     assert [p for p, _ in sent[-2:]] == ['/api/import/xlsx', '/api/import']
-    assert sent[-1][1]['metadata'] == {'part': 'lots'} and sent[-1][1]['filename'].endswith('.csv')
+    assert sent[-1][1]['metadata'] == {'part': 'lots'} and sent[-1][1]['filename'] == book.name
     assert json.loads(capsys.readouterr().out.splitlines()[-1])['rows'] == 1
 
 

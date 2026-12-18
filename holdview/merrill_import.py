@@ -135,6 +135,7 @@ def preview(store, files, activity_accounts=None):
 
 def import_pack(store, files, activity_accounts=None):
     from .imports import SCHEMAS
+    from .import_history import record_import
     with store.lock:
         result = prepare(store, files, activity_accounts)
         if not result['parsed']:
@@ -162,7 +163,9 @@ def import_pack(store, files, activity_accounts=None):
             if not target.exists():
                 with target.open('xb') as f:
                     f.write(pack['raw'])
-            store.append('exports/imports.csv', {'hash': pack['hash'], 'kind': pack['kind'], 'rows': str(len(pack['rows'])), 'created': now(), 'snapshot': ident})
+            record_import(store, pack['hash'], pack['kind'], len(pack['rows']), ident,
+                          filename=pack['name'], broker='Merrill', accounts={r['account'] for r in pack['rows']},
+                          path=str(target.relative_to(store.root)))
         store.append('snapshots/index.csv', {'id': ident, 'created': now(), 'import_hash': digest(json.dumps([p['hash'] for p in result['parsed']]))})
         return {'duplicate': False, 'rows': sum(len(p['rows']) for p in result['parsed']), 'snapshot': ident, 'summary': result['summary'],
                 'message': 'Imported Merrill pack: '+', '.join(f'{result["summary"][k]} {k.replace("_", " ")}' for k in ('positions','lots','activity_rows','realized_lots'))}

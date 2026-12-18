@@ -138,6 +138,7 @@ export function setupDataDialogs({
         const result = await api("/api/import", {
           kind: values.kind,
           content: text,
+          filename: $("#csvFile").files[0]?.name || "",
           metadata,
           mapping,
           skip_rows: Number(values.skip_rows),

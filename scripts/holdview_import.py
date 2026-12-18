@@ -46,7 +46,7 @@ def content(path):
         converted = call('/api/import/xlsx', {'data': base64.b64encode(path.read_bytes()).decode()})
         if 'error' in converted:
             sys.exit(f"{path.name}: {converted['error']}")
-        return converted['content'], path.with_suffix('.csv').name
+        return converted['content'], path.name
     return path.read_text(encoding='utf-8-sig'), path.name
 
 

@@ -205,6 +205,8 @@ def import_csv(store, data):
         from .merrill_import import import_pack
         return import_pack(store, [{'name': data.get('filename', 'Merrill export.csv'), 'content': text}])
     metadata = data.get("metadata") or {}
+    from .import_history import record_import
+    activity_broker = ''
     from . import fidelity
     # A Vanguard download holds both tables; the dialog imports its holdings, then its activity (part "activity").
     from . import hsbc, schwab, schwab_awards
@@ -217,22 +219,14 @@ def import_csv(store, data):
         extra = {"cash": metadata.get("cash", "")} if reader is schwab_awards else {}
         rows = reader.parse(text, metadata.get("as_of", ""), metadata.get("account_types"), types, data.get("filename", ""), **extra)[0]
     elif hsbc.detect_realized(text):
-        with store.lock:
-            result = hsbc.apply_realized(store, text)
-        filled = len(result["filled"])
-        return {"duplicate": False, "rows": filled, "unresolved": result["unresolved"],
-                "message": f"Realized gains added to {filled} sale{'' if filled == 1 else 's'}" + (f"; {len(result['unresolved'])} not matched to a sale" if result["unresolved"] else "")}
+        return _import_realized(store, data, hsbc)
     elif hsbc.detect_lots(text):
         # HSBC's Unrealized Gain/Loss covers the whole account, so it replaces that account's earlier lots.
         kind = "lots"
         parsed = hsbc.parse_lots(text, data.get("filename", ""), metadata.get("as_of", ""))
         rows, metadata = parsed["lots"], {**metadata, "as_of": parsed["as_of"]}
     elif fidelity.detect_closed(text):
-        with store.lock:
-            result = fidelity.apply_closed(store, text)
-        filled = len(result["filled"])
-        return {"duplicate": False, "rows": filled, "unresolved": result["unresolved"],
-                "message": f"Realized gains added to {filled} sale{'' if filled == 1 else 's'}" + (f"; {len(result['unresolved'])} need sale-level detail" if result["unresolved"] else "")}
+        return _import_realized(store, data, fidelity)
     elif activity_reader and not fidelity.detect_lots(text):
         # The stated coverage applies to every account the download covers, including ones with no activity.
         kind = "transactions"
@@ -361,5 +355,38 @@ def import_csv(store, data):
             store.put_rows("accounts.csv", list(accounts.values()), account_fields)
             store.append("snapshots/index.csv", {"id": snapshot_id, "created": now(), "import_hash": identity})
         store.write("exports/" + identity + ".csv", text, immutable=True)
-        store.append("exports/imports.csv", {"hash": identity, "kind": kind, "rows": str(len(rows)), "created": now(), "snapshot": snapshot_id})
+        brokers = sorted({r['broker'] for r in rows}) if kind != 'prices' else []
+        import_accounts = {r['account'] for r in rows} if kind != 'prices' else set()
+        if kind == 'transactions':
+            import_accounts.update(metadata.get('coverage_accounts') or [])
+        record_import(store, identity, kind, len(rows), snapshot_id, filename=data.get('filename', ''),
+                      broker=', '.join(brokers) or activity_broker or metadata.get('broker', ''),
+                      accounts=import_accounts, part=kind)
         return {"duplicate": False, "rows": len(rows), "snapshot": snapshot_id, "message": f"Imported {len(rows)} {kind} rows"}
+
+
+def _import_realized(store, data, reader):
+    from . import fidelity
+    from .import_history import record_import
+    text = data['content']
+    closed = reader is fidelity
+    parsed = reader.parse_closed(text) if closed else reader.parse_realized(text)
+    accounts = {r['account'] for r in parsed['rows']} if closed else {key[0] for key in (*parsed['sales'], *parsed['totals'])}
+    part = 'closed' if closed else 'realized'
+    identity = digest(json.dumps({'content': text, 'broker': reader.BROKER, 'part': part}, sort_keys=True))
+    with store.lock:
+        if any(r['hash'] == identity for r in store.rows('exports/imports.csv')):
+            return {'duplicate': True, 'rows': 0, 'message': 'Already imported; original and record preserved'}
+        path = f'exports/{identity}.csv'
+        if store.path(path).exists() and store.path(path).read_bytes() != text.encode('utf-8'):
+            raise ValueError('Stored original differs from this import')
+        result = reader.apply_closed(store, text) if closed else reader.apply_realized(store, text)
+        if not store.path(path).exists():
+            store.write(path, text, immutable=True)
+        count = len(parsed['rows']) if closed else len(parsed['sales'])
+        record_import(store, identity, 'realized', count, filename=data.get('filename', ''),
+                      broker=reader.BROKER, accounts=accounts, part=part)
+    filled = len(result['filled'])
+    return {'duplicate': False, 'rows': filled, 'unresolved': result['unresolved'],
+            'message': f"Realized gains added to {filled} sale{'' if filled == 1 else 's'}" +
+                       (f"; {len(result['unresolved'])} need sale-level detail" if result['unresolved'] else '')}

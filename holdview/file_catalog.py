@@ -133,6 +133,8 @@ def catalog(store):
         if path in reports: role='pdf';meta=reports[path]
         if path in captures: role='capture';meta=captures[path]
         if path in archives: role='capture_archive';meta=archives[path]
+        if f.get('import_original'):
+            role='import_original';meta={'name': f['title'], 'created': f['imported']}
         raw=meta.get('tickers') or meta.get('ticker') or list(confirmed.get(path,[]) or associated.get(path,[]))
         tickers=raw.split(',') if isinstance(raw,str) else raw if isinstance(raw,list) else []
         tickers=sorted({t.strip().upper() for t in tickers if isinstance(t,str) and re.fullmatch(r'[A-Za-z0-9.^-]{1,25}',t.strip())})
@@ -145,7 +147,7 @@ def catalog(store):
         names={'policy':'Investment policy','settings':'Settings','playbook':PurePosixPath(path).stem.title(),
                'review':'Review','overview':'Portfolio overview','digest':'Digest','brief':'Brief',
                'investigation':'Investigation','signal':'Signal research','brief_proposal':'Proposed brief','brief_history':'Previous brief','file_history':'Previous edit','weekly_batch':'Weekly reviews','claim_evaluate':'Claim check','claim_extract':'Internal claim extraction'}
-        title=meta.get('name') if role in {'pdf','capture','capture_archive'} else names.get(role)
+        title=meta.get('name') if role in {'pdf','capture','capture_archive','import_original'} else names.get(role)
         if not title: title=PurePosixPath(path).name
         if role in {'review','overview','digest','investigation','signal','weekly_batch','claim_evaluate'} and when:title+=' · '+_analysis_date(when,timezone)
         if role=='pdf' and report_date and report_date not in title:title+=' · '+_short(report_date,timezone)
@@ -153,6 +155,7 @@ def catalog(store):
             title+=' · '+('Original page' if role=='capture_archive' else 'Extracted text')
             if when:title+=' · '+_analysis_date(when,timezone)
         group='policy' if role in {'policy','settings','playbook'} else 'data' if role in {'data','evidence','file_history','brief_history','claim_extract'} or folder=='chats' else 'company' if len(tickers)==1 else 'research'
+        if role == 'import_original': group = 'imports'
         row={**f,'role':role,'tickers':tickers,'title':title,'group':group,'sort_date':str(when),'freshness':'current',
              'description':meta.get('focus') or meta.get('description') or meta.get('report_type') or '', 'freshness_label':'','freshness_reason':'','older':role in {'brief_history','file_history'},
              # When the file came into Holdview (a report's own date is when it was published).
