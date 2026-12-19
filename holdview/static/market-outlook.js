@@ -1,3 +1,4 @@
+import { marketVix } from "./market-vix.js";
 import { marketClock, setupMarketClock } from "./market-clock.js";
 import { portfolioMoversCard, scopeDayChange, scopeDayText } from "./portfolio-movers.js";
 import { currentScope } from "./account-scope.js";
@@ -55,9 +56,7 @@ export function marketOutlookCard(data, esc, {preparing=false, error=""}={}) {
     COLUMNS.map(([index, future, name]) => `<div class="outlook-row" role="row"><span class="outlook-row-label" role="rowheader">${name}</span>${cell(bySymbol[kind === "index" ? index : future])}</div>`).join("") + `</div></section>`;
   const indexColumn = column("index", atClose ? "Cash indices · At close" : "Cash indices");
   const futuresColumn = column("futures", "Futures");
-  const quotes = rows.length
-    ? `<div class="outlook-grid" role="group" aria-label="Index and futures quotes">${cash ? indexColumn + futuresColumn : futuresColumn + indexColumn}</div>`
-    : '<p class="help outlook-grid">Loading market context…</p>';
+  const quotes = `<div class="outlook-grid" role="group" aria-label="Index and futures quotes">${cash ? indexColumn : futuresColumn}${cash ? futuresColumn : indexColumn}${marketClock(data, esc)}</div>`;
   const newest = rows.map(row => row.as_of).filter(Boolean).sort().pop();
   const agenda = data?.calendar;
   const events = agenda?.events || [];
@@ -71,7 +70,7 @@ export function marketOutlookCard(data, esc, {preparing=false, error=""}={}) {
     `<div class="outlook-heading"><h2>Market outlook</h2>` +
     `<span class="badge badge-neutral" title="U.S. regular stock-market hours">${esc(data?.session?.label || "Checking session…")}</span>` +
     `${data?.demo ? '<span class="badge badge-neutral">Demo · saved data</span>' : ""}</div>` +
-    marketClock(data, esc) + quotes +
+    quotes + marketVix(data, esc) +
     `<div class="outlook-actions">` +
     `<button class="primary-pill" data-action="market-outlook-ask" ${!data || preparing ? "disabled" : ""}` +
     ` title="${esc(question(phase))} Attaches market data, available news, today’s calendar, and your imported holdings to a draft in chat">${preparing ? "Preparing snapshot…" : "Ask agent"}</button></div>` +

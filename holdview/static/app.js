@@ -309,7 +309,7 @@ async function loadDeferredSections(seq, deferred) {
           if (state._refreshSeq !== seq || !state.data) return;
           state.data.filings = res.filings || [];
           state.data.deferred = (state.data.deferred || []).filter((k) => k !== "filings");
-          if (state.view === "ticker" && state.tab === "chart") renderView();
+          // Open charts load their own filing context; keep their controls and pending history intact.
         })
         .catch(() => {}),
     );
@@ -432,6 +432,7 @@ async function refresh(render = true, { reloadDeferred = false, startup = false,
     if (JSON.stringify(reviews(prev)) !== JSON.stringify(reviews(data))) loadTickerTab().catch(showError);
   }
   refreshAccountPicker();
+  if (state.view === 'ticker') updateTickerCollectionFreshness(state, esc);
   if (!deferLoads && deferred.length) loadDeferredSections(seq, deferred);
 }
 // Cmd/Ctrl-click or middle-click on a stock or a main view opens it in a new tab

@@ -635,6 +635,9 @@ def test_search_keyless_chart_provider_failure_and_cached_fallback(browser_page,
     search('BAD')
     expect(page.locator('#tickerContent')).to_contain_text('Yahoo Finance is unavailable')
     expect(page.locator('#chartMount canvas')).to_have_count(0)
+    page.wait_for_function('document.querySelector("#chartMount")?.dataset.calculationsReady === "true"')
+    expect(page.locator('#tickerContent')).to_contain_text('Yahoo Finance is unavailable')
+    assert len([request for request in requests if request['ticker'] == 'BAD']) == 1
     offline=True;search('NVDA')
     expect(page.locator('#chartMount canvas').first).to_be_visible()
     expect(page.locator('#tickerContent')).to_contain_text('Showing saved prices')
@@ -791,12 +794,23 @@ def test_fulltext_search_pdf_routes_and_browser_back(browser_page,app):
 def test_chart_comparison_settings_csv_and_actual_agent_evidence(browser_page,app):
     import csv
     page=browser_page
+    calculations = []
+    page.route('**/api/signals/read', lambda route: calculations.append(route))
     page.get_by_role('button',name='Portfolio',exact=True).click()
     page.get_by_role('button',name='NVDA',exact=True).click()
     page.get_by_role('button',name='Chart & indicators',exact=True).click()
     expect(page.locator('#agentContexts')).to_contain_text('Chart · 1d')
     if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.get_by_label('Comparison ticker',exact=True).fill('SPY')
+    assert calculations, 'The initial chart calculation should be pending'
+    with page.expect_response('**/api/signals/read') as calculated:
+        for route in calculations:
+            route.continue_()
+    calculated.value.finished()
+    page.unroute('**/api/signals/read')
+    page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    expect(page.get_by_label('Comparison ticker',exact=True)).to_be_focused()
+    expect(page.get_by_label('Comparison ticker',exact=True)).to_have_value('SPY')
     page.locator('#chartCompareForm').get_by_role('button',name='Apply',exact=True).click()
     if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     expect(page.get_by_label('Chart display',exact=True)).to_have_value('percent')
@@ -809,6 +823,7 @@ def test_chart_comparison_settings_csv_and_actual_agent_evidence(browser_page,ap
     page.get_by_label('sma50 period',exact=True).fill('20')
     page.get_by_role('button',name='Apply indicators',exact=True).click()
     expect(page.locator('#technicalFacts')).to_contain_text('SMA 20')
+    expect(page.locator('#exportChartData')).to_be_enabled()
     page.locator('summary').filter(has_text='View chart data').click()
     with page.expect_download() as downloaded:
         page.get_by_role('button',name='Download chart CSV',exact=True).click()

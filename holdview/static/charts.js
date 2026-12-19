@@ -6,6 +6,7 @@ import { extraOverlays, extraPanes, selectStudy, sequentialMarkers, cloudDrawing
 import { overlayChoices, paneNames, defaultMarks, applyPreset } from "./chart-controls.js";
 import { chartExperience } from "./chart-experience.js";
 import { paintQuote, quoteStatus } from './ticker-quotes.js';
+import { vixChartPreview } from './vix-chart-preview.js';
 
 export function setupCharts({ state, api, esc, money, showError, refresh, renderContexts, modal }) {
   const $ = (s) => document.querySelector(s),
@@ -113,16 +114,26 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
       sequence === state.chartSeq;
     const key=JSON.stringify([ticker,source,interval,p,state.chartCompare || ""]);
     const saved=prepared || cache.get(key);
-    if(!saved) target.innerHTML = `<div class="card chart-loading" role="status"><span class="shimmer-text">Opening saved ${esc(ticker)} prices…</span></div>`;
-    let warning=saved?.warning || "", fetched=false;
+    const preview = !saved && ticker === "^VIX" && interval === "1d"
+      ? vixChartPreview(target, state.data.market_outlook?.vix, esc, () => render(target).catch(showError))
+      : null;
+    if (preview) state.chartCleanup = preview.dispose;
+    if(!saved && !preview) target.innerHTML = `<div class="card chart-loading" role="status"><span class="shimmer-text">Opening saved ${esc(ticker)} prices…</span></div>`;
+    let warning=saved?.warning || "", refreshAttempted=false;
     const cachedHistory=(symbol)=>api(`/api/prices?ticker=${encodeURIComponent(symbol)}&source=${source}&interval=${interval}`);
     let r=saved?.r, signal=saved?.signal, comparison=saved?.comparison;
     if(!r) {
       try { r=await cachedHistory(ticker); } catch(e) { warning=e.message;r={rows:[],source:[]}; }
       if(!current()) return;
       if(!r.rows.length && source === "yahoo") {
-        target.innerHTML=`<div class="card chart-loading" role="status"><span class="shimmer-text">Fetching ${esc(ticker)} ${esc(candleLabel(interval).toLowerCase())} prices…</span></div>`;
-        try {await api("/api/prices/refresh",{ticker,source,interval,use_cache:true});fetched=true;r=await cachedHistory(ticker);}catch(e){warning=e.message;}
+        if (!preview) target.innerHTML=`<div class="card chart-loading" role="status"><span class="shimmer-text">Fetching ${esc(ticker)} ${esc(candleLabel(interval).toLowerCase())} prices…</span></div>`;
+        refreshAttempted = true;
+        try {await api("/api/prices/refresh",{ticker,source,interval,use_cache:true});r=await cachedHistory(ticker);}catch(e){warning=e.message;}
+        if (!current()) return;
+      }
+      if (!r.rows.length && preview) {
+        preview.failed(warning);
+        return;
       }
     }
     const summary=state.data.signals?.[ticker];
@@ -141,8 +152,8 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     const complete=async(force=false)=>{
       if(prepared && !force)return;
       if(!pending.has(key)) pending.set(key,(async()=>{
-        let message="";
-        if(source === "yahoo" && !fetched)try{await api("/api/prices/refresh",{ticker,source,interval,use_cache:true});}catch(e){message=e.message;}
+        let message=refreshAttempted ? warning : "";
+        if(source === "yahoo" && !refreshAttempted)try{await api("/api/prices/refresh",{ticker,source,interval,use_cache:true});}catch(e){message=e.message;}
         const results=await Promise.allSettled([cachedHistory(ticker),api("/api/signals/read",{ticker,interval,source,periods:p}),compare?cachedHistory(compare):Promise.resolve(null),api("/api/chart/context?ticker="+encodeURIComponent(ticker))]);
         const next={r:results[0].status==="fulfilled"?results[0].value:r,signal:results[1].status==="fulfilled"?results[1].value:null,comparison:results[2].status==="fulfilled"?results[2].value:null,warning:message};
         if(results[1].status==="rejected")next.warning+=(next.warning?" · ":"")+"Indicators could not be updated. "+results[1].reason.message;
@@ -152,7 +163,9 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         cache.set(key,next);return next;
       })().finally(()=>pending.delete(key)));
       try {const next=await pending.get(key);
-        while(current() && target._chartPointerDown) await new Promise(resolve=>setTimeout(resolve,50));
+        while(current() && (target._chartPointerDown ||
+          (target.contains(document.activeElement) && document.activeElement.matches('input,select,textarea'))))
+          await new Promise(resolve=>setTimeout(resolve,50));
         if(current())await render(target,next);
       }catch(e){if(current())showError(e);}
     };
@@ -185,6 +198,10 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         " of total";
     const status=quoteStatus(quote,money);
     const expanded=[...target.querySelectorAll('details[open]')].filter(el=>prepared||!openAtStart.has(el)).map(menuKey).filter(Boolean);
+    if (preview) {
+      preview.dispose();
+      if (state.chartCleanup === preview.dispose) state.chartCleanup = null;
+    }
     target.innerHTML =
       `<div class="card chart-card"><div class="card-header"><div><h2>` +
       `${esc(ticker)}` +

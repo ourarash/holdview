@@ -1216,6 +1216,15 @@
   padding: 7px 10px;
 }
 
+@media (min-width: 701px) {
+  .hv-account-scope { padding: 12px 16px; }
+  .hv-account-scope .account-scope-head { margin-bottom: 12px; }
+  .hv-scope-filters { gap: 8px; }
+  .hv-selected-section { margin-top: 10px; padding-top: 10px; }
+  .hv-selected-chips { gap: 8px; }
+  .hv-account-scope .hv-scope-button { min-height: 48px; }
+}
+
 @media (max-width: 700px) {
   .hv-account-scope {
     padding: 16px;

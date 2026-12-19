@@ -1335,7 +1335,8 @@ function sourceFreshnessBadges(fundData, esc) {
   return stalenessBadge(fundData?.fetched_at, fundData?.stale, esc);
 }
 
-function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
+export function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
+  if (fundData == null) return `<section class="card market-card market-fund-card" aria-busy="true"><div class="card-header"><h3>Key numbers</h3></div><p class="help" role="status">Loading saved numbers…</p></section>`;
   const metrics = fundData.metrics || {};
   const has = (k) => metrics[k] && metrics[k].value != null;
   const growth = GROWTH_KEYS.filter(([k]) => has(k));
@@ -1395,11 +1396,10 @@ function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
   );
 }
 
-export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, price = null, quote = null, money = null, esc, button }) {
+export function renderTickerNewsCard({ ticker, newsData = {}, esc }) {
+  if (newsData == null) return `<section class="card market-card market-news-card" aria-busy="true"><div class="card-header"><h3>Latest news</h3></div><p class="help" role="status">Loading saved news…</p></section>`;
   const items = Array.isArray(newsData.items) ? newsData.items : [];
-  const fundCard = renderKeyNumbersCard({ ticker, fundData, price, esc, button });
-
-  const newsCard =
+  return (
     `<section class="card market-card market-news-card">` +
     `<div class="card-header"><div><h3>Latest news</h3>` +
     `<p class="help">${stalenessBadge(newsData.fetched_at, newsData.stale, esc, newsData.provider || "")}</p></div>` +
@@ -1411,13 +1411,20 @@ export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, 
           .join("")}</ul>` +
         `${newsData.has_more ? `<div class="news-load-more-wrap"><button type="button" class="pill-btn" id="tickerNewsLoadMore" data-cursor="${esc(newsData.next_cursor || "")}">Show more (${Math.max(0, Number(newsData.total_matching || 0) - items.length)} remaining)</button></div>` : ""}`
       : `<p class="help">No dated headlines cached yet. Use <strong>Refresh ${esc(ticker)}</strong> at the top to fetch recent stories.</p>`}` +
-    `</section>`;
+    `</section>`
+  );
+}
+
+export function renderTickerMarketPanel({ ticker, newsData = {}, fundData = {}, price = null, quote = null, money = null, esc, button }) {
+  const index = ticker.startsWith("^");
+  const fundCard = index ? "" : renderKeyNumbersCard({ ticker, fundData, price, esc, button });
+  const newsCard = renderTickerNewsCard({ ticker, newsData, esc });
 
   // Filled by following-ui.js (ticker-activity.js) once the page is on screen.
-  const activityCard = `<section class="card market-card ticker-activity" data-ticker-activity="${esc(ticker)}" aria-label="${esc(`Insiders, funds and Congress trading ${ticker}`)}"></section>`;
+  const activityCard = index ? "" : `<section class="card market-card ticker-activity" data-ticker-activity="${esc(ticker)}" aria-label="${esc(`Insiders, funds and Congress trading ${ticker}`)}"></section>`;
   // Filled by price-performance.js once prices load.
   const priceCard = pricePerformanceSlot(ticker, esc);
-  const stripCard = quote && money ? quoteStripCard({ ticker, quote, esc, money }) : "";
+  const stripCard = money ? quoteStripCard({ ticker, quote, esc, money }) : "";
   return `${stripCard}${priceCard}<div class="market-grid">${fundCard}${newsCard}</div>${activityCard}`;
 }
 

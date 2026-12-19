@@ -1,20 +1,22 @@
-// The exchange calendar supplies boundaries; the browser only advances the display.
-const ZONE = "America/New_York";
+// The exchange calendar supplies boundaries; display times in the browser's local zone.
 const validTime = (value) =>
   value && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
 const day = (value) =>
   new Intl.DateTimeFormat("en-CA", {
-    timeZone: ZONE,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(new Date(value));
-const time = (value) =>
+const time = (value, withZone = false) =>
   new Intl.DateTimeFormat(undefined, {
-    timeZone: ZONE,
     hour: "numeric",
     minute: "2-digit",
+    ...(withZone ? { timeZoneName: "short" } : {}),
   }).format(new Date(value));
+const zone = (value) =>
+  new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
+    .formatToParts(new Date(value))
+    .find((part) => part.type === "timeZoneName").value;
 const duration = (milliseconds) => {
   const minutes = Math.max(1, Math.ceil(milliseconds / 60000));
   if (minutes >= 1440)
@@ -35,12 +37,11 @@ function nextLabel(value, now) {
       : next === tomorrow
         ? "Tomorrow"
         : new Intl.DateTimeFormat(undefined, {
-            timeZone: ZONE,
             weekday: "short",
             month: "short",
             day: "numeric",
           }).format(new Date(value));
-  return `${label} · ${time(value)} ET`;
+  return `${label} · ${time(value, true)}`;
 }
 export function marketClockFace(session, now, esc) {
   const opened = validTime(session.open),
@@ -53,7 +54,6 @@ export function marketClockFace(session, now, esc) {
     : 0;
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", {
-      timeZone: ZONE,
       hour: "numeric",
       minute: "2-digit",
       hourCycle: "h23",
@@ -79,9 +79,9 @@ export function marketClockFace(session, now, esc) {
       ? `Opens in ${duration(next - now)}`
       : "U.S. regular session";
   const track = isOpen
-    ? `<div class="market-session-track" role="progressbar" aria-label="U.S. trading day elapsed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress)}" aria-valuetext="${Math.round(progress)}% elapsed; closes at ${esc(time(closed))} ET"><span style="width:${progress.toFixed(2)}%"></span></div><div class="market-session-axis"><span>${esc(time(opened))} ET</span><span>${esc(time(closed))} ET close</span></div>`
+    ? `<div class="market-session-track" role="progressbar" aria-label="U.S. trading day elapsed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress)}" aria-valuetext="${Math.round(progress)}% elapsed; closes at ${esc(time(closed, true))}"><span style="width:${progress.toFixed(2)}%"></span></div><div class="market-session-axis"><span>${esc(time(opened, true))}</span><span>${esc(time(closed, true))} close</span></div>`
     : "";
-  return `${clock}<div class="market-clock-content"><div class="market-clock-top"><strong class="market-clock-status${isOpen ? " is-open" : ""}"><i aria-hidden="true"></i>${status}</strong><time datetime="${new Date(now).toISOString()}">${esc(time(now))} <span>New York</span></time></div><div class="market-clock-detail">${esc(detail)}</div>${track}${nextOpen}</div>`;
+  return `${clock}<div class="market-clock-content"><div class="market-clock-top"><strong class="market-clock-status${isOpen ? " is-open" : ""}"><i aria-hidden="true"></i>${status}</strong><time datetime="${new Date(now).toISOString()}" title="Your local time">${esc(time(now))} <span>${esc(zone(now))}</span></time></div><div class="market-clock-detail">${esc(detail)}</div>${track}${nextOpen}</div>`;
 }
 export function marketClock(data, esc) {
   const session = data?.session || {},

@@ -88,7 +88,7 @@ function niceTicks(lo, hi, n = 4) {
   return out;
 }
 
-export function mountPricePerformance(el, { api, ticker, holding, esc }) {
+export function mountPricePerformance(el, { api, ticker, holding, esc, initialData = null }) {
   const state = {
     range: localStorage.getItem(STORE_KEY) || "1Y",
     compare: false,
@@ -100,19 +100,25 @@ export function mountPricePerformance(el, { api, ticker, holding, esc }) {
   const shares = Number(holding?.shares) || 0;
   const avgCost = shares && holding?.basis_complete !== false && Number(holding?.cost_basis) ? Number(holding.cost_basis) / shares : null;
 
-  api(`/api/prices?ticker=${encodeURIComponent(ticker)}`)
-    .then((data) => {
-      if (!el.isConnected) return;
-      state.series = seriesFrom(data);
-      if (!available(state.series, state.range)) state.range = RANGES.map(([k]) => k).reverse().find((k) => available(state.series, k)) || "1M";
-      paint();
-    })
-    .catch(() => {
-      state.series = [];
-      paint();
-    });
+  function showData(data) {
+    if (!el.isConnected) return;
+    const series = seriesFrom(data);
+    if (!series.length && state.series.length) return;
+    state.series = series;
+    if (!available(state.series, state.range)) state.range = RANGES.map(([k]) => k).reverse().find((k) => available(state.series, k)) || "1M";
+    paint();
+  }
 
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => el.isConnected ? drawChart() : ro.disconnect()) : null;
+  if (initialData) showData(initialData);
+
+  api(`/api/prices?ticker=${encodeURIComponent(ticker)}`)
+    .then((data) => {
+      showData(data);
+    })
+    .catch(() => {
+      if (el.isConnected && !state.series.length) paint();
+    });
 
   function points() {
     return sliceRange(state.series, state.range);

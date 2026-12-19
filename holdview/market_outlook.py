@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from .portfolio import out, portfolio
 from .store import digest, markdown_record, uid
+from . import vix
 
 ET = ZoneInfo('America/New_York')
 CACHE = 'research/market-outlook.json'
@@ -193,6 +194,7 @@ def outlook_view(store, *, current=None, cache=None):
         holdings[ticker] = {**row, 'error': holding_errors.get(ticker),
                             **quote_freshness(at, holding_errors.get(ticker), current, closed_at)}
     return {'captured_at': current.isoformat(), 'session': session, 'quotes': rows, 'holdings': holdings,
+            'vix': vix.view(cache.get('vix') or {}, closed_at or instant(session.get('previous_close'))),
             'updated_at': cache.get('updated_at'), 'error': cache.get('error'), 'news_error': cache.get('news_error'),
             'calendar': {**agenda, 'events': [{**e, 'elapsed': instant(e['at']) <= current}
                           for e in agenda.get('events') or [] if instant(e.get('at')) and
@@ -224,10 +226,10 @@ class MarketOutlook:
             if not self.running and not disabled and (force or not at or not same_phase or (current - at).total_seconds() >= 300):
                 self.running = True
                 self.done.clear()
-                threading.Thread(target=self._run, daemon=True, name='holdview-market-outlook').start()
+                threading.Thread(target=self._run, kwargs={'force': force}, daemon=True, name='holdview-market-outlook').start()
             return self.view()
 
-    def _run(self):
+    def _run(self, *, force=False):
         current = datetime.now(timezone.utc)
         cache = load_cache(self.store)
         quotes, errors = dict(cache.get('quotes') or {}), {}
@@ -235,6 +237,9 @@ class MarketOutlook:
         # Sold positions drop out; held ones keep their last good quote if this refresh fails.
         held, held_errors = {t: q for t, q in (cache.get('holdings') or {}).items() if t in tickers}, {}
         agenda = dict(cache.get('calendar') or {})
+        volatility = dict(cache.get('vix') or {})
+        session = market_session(current)
+        expected_close = last_regular_close(session) or instant(session.get('previous_close'))
         fetch = self.fetcher or fetch_public_json
         try:
             calendar_at = instant(agenda.get('attempted_at'))
@@ -243,6 +248,8 @@ class MarketOutlook:
                 jobs.update({pool.submit(fetch, chart_url(yahoo_symbol(t))): ('holding', t) for t in tickers})
                 if not calendar_at or (current - calendar_at).total_seconds() >= 3600:
                     jobs[pool.submit(fetch, CALENDAR_URL)] = ('calendar', 'calendar')
+                if vix.refresh_due(volatility, current, expected_close, force=force):
+                    jobs[pool.submit(self.fetcher or vix.fetch_history, vix.HISTORY_URL)] = ('vix', 'vix')
                 for future in as_completed(jobs):
                     kind, symbol = jobs[future]
                     try:
@@ -250,6 +257,9 @@ class MarketOutlook:
                         if kind == 'calendar':
                             agenda = {**parse_calendar(data), 'fetched_at': current.isoformat(),
                                       'attempted_at': current.isoformat(), 'error': None}
+                        elif kind == 'vix':
+                            volatility = {'points': vix.parse_history(data, current), 'fetched_at': current.isoformat(),
+                                          'attempted_at': current.isoformat(), 'error': None}
                         elif kind == 'holding':
                             row = parse_quote(yahoo_symbol(symbol), data, current)
                             held[symbol] = {k: row[k] for k in ('price', 'previous_close', 'change', 'change_pct', 'as_of', 'source')}
@@ -258,11 +268,13 @@ class MarketOutlook:
                     except Exception:
                         if kind == 'calendar':
                             agenda.update(attempted_at=current.isoformat(), error='Economic calendar could not be refreshed; saved events are retained.')
+                        elif kind == 'vix':
+                            volatility.update(attempted_at=current.isoformat(), error='VIX could not be refreshed; saved daily closes are retained.')
                         elif kind == 'holding':
                             held_errors[symbol] = 'Quote could not be refreshed; any saved quote is retained.'
                         else:
                             errors[symbol] = 'Quote could not be refreshed; any saved quote is retained.'
-            self.store.write(CACHE, json.dumps({'quotes': quotes, 'errors': errors, 'calendar': agenda,
+            self.store.write(CACHE, json.dumps({'quotes': quotes, 'errors': errors, 'calendar': agenda, 'vix': volatility,
                 'holdings': held, 'holding_errors': held_errors,
                 'attempted_at': current.isoformat(), 'updated_at': current.isoformat(),
                 'phase': market_session(current)['phase']}))

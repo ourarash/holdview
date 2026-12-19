@@ -6,6 +6,10 @@ from urllib.parse import unquote, urlparse
 
 import pytest
 
+from holdview.vix import HISTORY_URL as VIX_URL
+
+VIX_CSV = "DATE,OPEN,HIGH,LOW,CLOSE\n12/10/2026,18,19,17,18\n12/11/2026,19,20,18,19\n"
+
 from holdview.market_outlook import (CACHE, CALENDAR_URL, INSTRUMENTS, MarketOutlook,
     evidence_snapshot, market_session, outlook_view, parse_calendar, parse_quote)
 
@@ -76,6 +80,8 @@ def test_partial_refresh_preserves_saved_quote_and_labels_it_stale(store):
     calls = []
     def fetch(url):
         calls.append(url)
+        if url == VIX_URL:
+            return VIX_CSV
         if url == CALENDAR_URL:
             return [{'country': 'USD', 'date': current.isoformat(), 'title': 'Synthetic event'}]
         symbol = unquote(urlparse(url).path.rsplit('/', 1)[-1])
@@ -89,12 +95,13 @@ def test_partial_refresh_preserves_saved_quote_and_labels_it_stale(store):
     assert rows['ES=F']['price'] == 101 and rows['ES=F']['stale'] and rows['ES=F']['error']
     assert rows['NQ=F']['price'] == 102 and not rows['NQ=F']['error']
     service.start()
-    assert len(calls) == 7  # A fresh attempt is cached even if one provider row failed.
+    assert len(calls) == 8  # A fresh attempt is cached even if one provider row failed.
 
 
 def test_demo_and_e2e_never_contact_live_providers(store, monkeypatch):
     monkeypatch.setenv('HOLDVIEW_E2E', '1')
     monkeypatch.setattr('holdview.market_outlook.fetch_public_json', lambda url: pytest.fail('No live provider'))
+    monkeypatch.setattr('holdview.vix.fetch_history', lambda url: pytest.fail('No live VIX provider'))
     assert MarketOutlook(store).start(force=True)['running'] is False
 
 
@@ -106,6 +113,8 @@ def test_overlapping_refresh_requests_share_one_provider_batch(store):
         calls.append(url)
         entered.set()
         assert release.wait(3)
+        if url == VIX_URL:
+            return VIX_CSV
         if url == CALENDAR_URL:
             return [{'country': 'USD', 'date': current.isoformat(), 'title': 'Synthetic event'}]
         symbol = unquote(urlparse(url).path.rsplit('/', 1)[-1])
@@ -118,17 +127,20 @@ def test_overlapping_refresh_requests_share_one_provider_batch(store):
     finally:
         release.set()
     assert service.done.wait(5)
-    assert len(calls) == 7
+    assert len(calls) == 8
 
 
 def test_news_outage_does_not_erase_new_market_quotes(store, monkeypatch):
     current = datetime.now(timezone.utc)
     def fetch(url):
+        if url == VIX_URL:
+            return VIX_CSV
         if url == CALENDAR_URL:
             return [{'country': 'USD', 'date': current.isoformat(), 'title': 'Synthetic event'}]
         symbol = unquote(urlparse(url).path.rsplit('/', 1)[-1])
         return quote_payload(symbol, price=105, stamp=current)
     monkeypatch.setattr('holdview.market_outlook.fetch_public_json', fetch)
+    monkeypatch.setattr('holdview.vix.fetch_history', lambda url: VIX_CSV)
     def fail(*args, **kwargs):
         raise OSError('Synthetic news outage')
     monkeypatch.setattr('holdview.news.refresh_macro_news', fail)
@@ -181,6 +193,8 @@ def test_refresh_adds_live_day_moves_for_held_tickers_and_keeps_old_ones_on_fail
     calls = []
     def fetch(url):
         calls.append(url)
+        if url == VIX_URL:
+            return VIX_CSV
         if url == CALENDAR_URL:
             return [{'country': 'USD', 'date': current.isoformat(), 'title': 'Synthetic event'}]
         symbol = unquote(urlparse(url).path.rsplit('/', 1)[-1])
@@ -191,7 +205,7 @@ def test_refresh_adds_live_day_moves_for_held_tickers_and_keeps_old_ones_on_fail
     service.start(force=True)
     assert service.done.wait(5)
     held = service.view()['holdings']
-    assert len(calls) == 7 + len(tickers)
+    assert len(calls) == 8 + len(tickers)
     assert set(held) == set(tickers)  # A position no longer held drops out.
     first = held[tickers[0]]
     assert first['change'] == 10 and round(first['change_pct'], 6) == 10 and not first['stale']

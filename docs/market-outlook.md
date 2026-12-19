@@ -5,13 +5,15 @@ Open **Home → Today** for the market context beside your portfolio.
 - Before the regular U.S. session, the card leads with S&P 500, Nasdaq-100,
   and Dow futures.
 - During the session, it leads with the corresponding cash indices and asks
-  about the rest of today. Futures remain in an expandable section.
+  about the rest of today. Indices and futures sit beside a narrower session-clock column on the right.
 - After the close, the question becomes a session recap. On non-trading days,
   it asks about the next regular session.
 
 Session labels use the NYSE calendar, including holidays, daylight saving
 time, and early closes. They describe regular stock-market hours; futures
 and extended-hours trading have different schedules.
+The clock and opening/closing times use your browser's local timezone, shown
+beside each time. Countdowns still follow the exchange's session boundaries.
 
 ## Ask agent
 
@@ -54,3 +56,22 @@ Saved holdings news and earnings dates retain their own source dates and statuse
 
 Demo and automated-test workspaces use saved data and never fetch live market
 providers automatically.
+
+## VIX
+
+A compact VIX row inside the same card shows Cboe’s latest daily close,
+its change from the previous available close, and the last 30 published
+closes as a small trend line. VIX reflects expected S&P 500 volatility over
+30 days; higher values mean more uncertainty, without predicting direction.
+
+The [Cboe daily history](https://www.cboe.com/tradable-products/vix/vix-historical-data/)
+needs no API key. The date is always visible: these are daily closing values.
+The latest expected close is reused; missing updates retry at most hourly,
+and **Refresh** can request a new copy. Provider failures retain dated saved
+values and label them accordingly. Missing data stays unavailable. VIX is
+included in the frozen evidence when **Ask agent** is used.
+
+Opening VIX's **Market** tab draws the saved Cboe closes immediately while
+saved price history and news load independently. A failed history read keeps
+those dated closes visible. Index pages omit company financials and ownership
+activity, which do not apply to an index.
