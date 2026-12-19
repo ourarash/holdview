@@ -456,18 +456,15 @@ button.risk-pill{cursor:pointer}
 
 /* Market outlook: heading · an aligned index/futures table · Ask agent, with the calendar and source underneath. */
 [data-market-outlook]{container-type:inline-size}
-.market-outlook{padding-top:12px;padding-bottom:10px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"head quotes actions" "meta meta meta";align-items:center;gap:6px 28px}
-.outlook-heading{grid-area:head;display:flex;flex-direction:column;align-items:flex-start;gap:6px}.outlook-heading h2{margin:0;font-size:17px;white-space:nowrap}
+.market-outlook{padding-top:12px;padding-bottom:10px;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"head actions" "quotes quotes" "meta meta";align-items:center;gap:6px 28px}
+.outlook-heading{grid-area:head;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px}.outlook-heading h2{margin:0;font-size:17px;white-space:nowrap}
 .outlook-actions{grid-area:actions;display:flex;gap:8px}
-.outlook-grid{grid-area:quotes;display:grid;grid-template-columns:max-content repeat(3,minmax(0,1fr));column-gap:18px;row-gap:2px;max-width:720px;margin:0;font-variant-numeric:tabular-nums}
-.outlook-row{display:contents}
-.outlook-columns span{font-size:11px;color:var(--text-muted);font-weight:600;letter-spacing:.02em}
-.outlook-row-label{font-size:11.5px;color:var(--text-muted);align-self:baseline;white-space:nowrap}
+.outlook-grid{grid-area:quotes;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin:8px 0;font-variant-numeric:tabular-nums}
+.outlook-column{min-width:0}.outlook-column+ .outlook-column{border-left:1px solid var(--border);padding-left:24px}.outlook-column h3{font-size:11px;color:var(--text-muted);font-weight:600;margin:0 0 7px}.outlook-column [role=rowgroup]{display:grid;gap:6px}.outlook-row{display:grid;grid-template-columns:minmax(85px,1fr) minmax(0,1.5fr);align-items:baseline;gap:12px}.outlook-row-label{font-size:12px;color:var(--text-soft);white-space:nowrap}
 .outlook-cell{display:flex;align-items:baseline;gap:7px;min-width:0;flex-wrap:nowrap;white-space:nowrap;text-decoration:none;color:inherit;border-radius:4px}
 .outlook-cell:hover strong{text-decoration:underline}.outlook-cell:focus-visible{outline:2px solid var(--chart-primary);outline-offset:2px}
 .outlook-cell.is-empty{color:var(--text-muted);font-size:12px}
-.outlook-row[data-kind] .outlook-cell strong{font-size:15px;letter-spacing:-.02em;color:var(--text-main)}
-.outlook-row[data-kind="futures"]:last-child .outlook-cell strong,.outlook-row[data-kind="index"]:last-child .outlook-cell strong{font-size:13px;font-weight:550;color:var(--text-soft)}
+.outlook-row .outlook-cell strong{font-size:15px;letter-spacing:-.02em;color:var(--text-main)}
 .outlook-change{font-size:12.5px;font-weight:600;white-space:nowrap}.outlook-change>span{font-size:9px}.outlook-change.is-up{color:var(--success)}.outlook-change.is-down{color:var(--danger)}
 .outlook-cell small{font-size:11px}.outlook-cell .outlook-issue{color:var(--warning)}
 .outlook-meta{grid-area:meta;display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:7px;margin-top:2px}
@@ -475,15 +472,7 @@ button.risk-pill{cursor:pointer}
 .outlook-calendar{font-size:12px}.outlook-calendar>summary{cursor:pointer;color:var(--text-muted)}.outlook-calendar>summary:hover{color:var(--text-main)}
 .outlook-meta details[open]{flex-basis:100%;order:5}
 .outlook-calendar ul{list-style:none;margin:8px 0;padding:0}.outlook-calendar li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:5px 0;color:var(--text-main)}.outlook-calendar small{color:var(--text-muted)}
-@container (max-width:900px){
-  .market-outlook{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"head actions" "quotes quotes" "meta meta"}
-  .outlook-heading{flex-direction:row;align-items:center;flex-wrap:wrap}
-  .outlook-grid{column-gap:12px;max-width:none}
-}
-@container (max-width:420px){
-  .outlook-row[data-kind] .outlook-cell strong{font-size:13.5px}
-  .outlook-cell{flex-direction:column;gap:0}
-}
+@container (max-width:700px){.outlook-grid{grid-template-columns:1fr;gap:16px}.outlook-column+ .outlook-column{border-left:0;padding-left:0;border-top:1px solid var(--border);padding-top:12px}.outlook-row{grid-template-columns:minmax(95px,1fr) minmax(0,1.7fr)}.outlook-cell{flex-wrap:wrap;gap:3px 7px}.outlook-row .outlook-cell strong{font-size:14px}}
 
 /* Portfolio movers: day P&L + breadth in one header line, compact top gainers/losers showing $ and % together, and a weight-sized heatmap. */
 .portfolio-movers{padding-top:14px}
@@ -740,3 +729,8 @@ button.risk-pill{cursor:pointer}
 }
 .lot-origin{display:block;max-width:260px;margin-top:2px;font-size:11px;line-height:1.35;color:var(--text-muted)}
 .lot-origin b{color:var(--text-soft);font-weight:600}
+
+/* One exchange clock for the U.S. session, using the existing calendar boundaries. */
+.market-outlook{grid-template-columns:auto minmax(280px,1fr) auto;grid-template-areas:"head clock actions" "quotes quotes quotes" "meta meta meta"}
+.market-clock{grid-area:clock;display:flex;align-items:center;gap:14px;min-width:0;width:100%;max-width:560px;justify-self:center}.market-analog-clock{width:64px;height:64px;flex:none}.clock-face{fill:var(--surface-note);stroke:var(--border-strong);stroke-width:1}.clock-tick{stroke:var(--text-muted);stroke-width:1}.clock-hour,.clock-minute{stroke:var(--text-main);stroke-width:2;stroke-linecap:round}.clock-hour{stroke-width:2.8}.clock-pin{fill:var(--primary)}.market-clock-content{flex:1;min-width:0}.market-clock-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}.market-clock-top time{font-size:12px;color:var(--text-soft);white-space:nowrap;font-variant-numeric:tabular-nums}.market-clock-top time span{font-size:11px;color:var(--text-muted)}.market-clock-status{display:inline-flex;align-items:center;gap:7px;font-size:14px;font-weight:600}.market-clock-status i{width:6px;height:6px;border-radius:50%;background:var(--text-muted)}.market-clock-status.is-open i{background:var(--success)}.market-clock-detail{font-size:14px;font-weight:550;color:var(--text-main);margin-top:5px}.market-session-track{height:4px;border-radius:3px;background:var(--surface-muted);overflow:hidden;margin-top:7px}.market-session-track>span{height:100%;display:block;background:var(--success);border-radius:inherit}.market-session-axis{display:flex;justify-content:space-between;gap:10px;margin-top:4px;font-size:9px;color:var(--text-muted)}.market-next-open{font-size:11px;color:var(--text-muted);margin-top:5px}.market-next-open strong{font-weight:450;color:var(--text-soft);margin-left:4px}
+@container(max-width:900px){.market-outlook{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"head actions" "clock clock" "quotes quotes" "meta meta"}.market-clock{max-width:560px;margin:6px 0;justify-self:start}.outlook-heading h2{font-size:16px}}

@@ -1,3 +1,4 @@
+import { marketClock, setupMarketClock } from "./market-clock.js";
 import { portfolioMoversCard, scopeDayChange, scopeDayText } from "./portfolio-movers.js";
 import { currentScope } from "./account-scope.js";
 import { when, closeLabel, delayText, updatedLine } from "./card-updated.js";
@@ -9,7 +10,7 @@ const clock = value => new Date(value).toLocaleTimeString(undefined, {hour:"nume
 const time = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString(undefined,
   {month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}) : "Time unavailable";
 
-// A small aligned table: one column per index, the cash index and its futures stacked, so every number lines up.
+// Cash indices and futures share one card, each in its own aligned column.
 const COLUMNS = [["^GSPC", "ES=F", "S&P 500"], ["^NDX", "NQ=F", "Nasdaq-100"], ["^DJI", "YM=F", "Dow"]];
 // "Futures 9:46 PM (10 min delay) · Indexes Wed close · Checked 9:56 PM"
 function outlookUpdated(data, rows, esc) {
@@ -50,16 +51,12 @@ export function marketOutlookCard(data, esc, {preparing=false, error=""}={}) {
   const indexes = COLUMNS.map(([symbol]) => bySymbol[symbol]).filter(Boolean);
   // Outside regular hours the index row is the last close; the row label says so once.
   const atClose = indexes.length > 0 && indexes.every(row => row.at_close && !row.error && !row.stale);
-  const line = (kind, label, hint) => `<div class="outlook-row" role="row" data-kind="${kind}">` +
-    `<span class="outlook-row-label" role="rowheader" title="${esc(hint)}">${label}</span>` +
-    COLUMNS.map(([index, future]) => cell(bySymbol[kind === "index" ? index : future])).join("") + `</div>`;
-  const indexLine = line("index", atClose ? "At close" : "Index", atClose ? "The regular session has ended; these are its closing prices" : "Cash index");
-  const futuresLine = line("futures", "Futures", "Index futures trade nearly around the clock");
+  const column = (kind, label) => `<section class="outlook-column" role="table" data-kind="${kind}" aria-label="${esc(label)}"><h3>${esc(label)}</h3><div role="rowgroup">` +
+    COLUMNS.map(([index, future, name]) => `<div class="outlook-row" role="row"><span class="outlook-row-label" role="rowheader">${name}</span>${cell(bySymbol[kind === "index" ? index : future])}</div>`).join("") + `</div></section>`;
+  const indexColumn = column("index", atClose ? "Cash indices · At close" : "Cash indices");
+  const futuresColumn = column("futures", "Futures");
   const quotes = rows.length
-    ? `<div class="outlook-grid" role="table" aria-label="Index and futures quotes">` +
-      `<div class="outlook-row outlook-columns" role="row"><span role="columnheader"></span>` +
-      COLUMNS.map(([, , name]) => `<span role="columnheader">${name}</span>`).join("") + `</div>` +
-      (cash ? indexLine + futuresLine : futuresLine + indexLine) + `</div>`
+    ? `<div class="outlook-grid" role="group" aria-label="Index and futures quotes">${cash ? indexColumn + futuresColumn : futuresColumn + indexColumn}</div>`
     : '<p class="help outlook-grid">Loading market context…</p>';
   const newest = rows.map(row => row.as_of).filter(Boolean).sort().pop();
   const agenda = data?.calendar;
@@ -74,7 +71,7 @@ export function marketOutlookCard(data, esc, {preparing=false, error=""}={}) {
     `<div class="outlook-heading"><h2>Market outlook</h2>` +
     `<span class="badge badge-neutral" title="U.S. regular stock-market hours">${esc(data?.session?.label || "Checking session…")}</span>` +
     `${data?.demo ? '<span class="badge badge-neutral">Demo · saved data</span>' : ""}</div>` +
-    quotes +
+    marketClock(data, esc) + quotes +
     `<div class="outlook-actions">` +
     `<button class="primary-pill" data-action="market-outlook-ask" ${!data || preparing ? "disabled" : ""}` +
     ` title="${esc(question(phase))} Attaches market data, available news, today’s calendar, and your imported holdings to a draft in chat">${preparing ? "Preparing snapshot…" : "Ask agent"}</button></div>` +
@@ -85,6 +82,7 @@ export function marketOutlookCard(data, esc, {preparing=false, error=""}={}) {
 }
 
 export function setupMarketOutlook({state, api, esc, attach, agentUI, toast}) {
+  setupMarketClock({esc});
   let inFlight = false, preparing = false, error = "", timer = null, lastCheck = 0;
   const visible = () => state.view === "home" && (!state.homeTab || state.homeTab === "today") && !document.hidden;
   function paint() {

@@ -34,12 +34,31 @@ def test_today_market_context_adapts_to_the_session(browser_page, app, stamp, la
     page.reload()
     card = page.get_by_role('region', name='Market outlook')
     expect(card).to_contain_text(label)
-    # One aligned table: a column per index, the quote that matters now on the first row, the other kind beneath it.
-    rows = card.locator('.outlook-row[data-kind]')
+    # Two columns in the same card, with the current session’s quotes first.
+    rows = card.locator('.outlook-column[data-kind]')
     expect(rows).to_have_count(2)
     expect(rows.first).to_have_attribute('data-kind', 'futures' if primary.endswith('futures') else 'index')
     expect(rows.first.locator('.outlook-quote').first).to_have_attribute('title', re.compile('^' + re.escape(primary) + ':'))
-    expect(card.get_by_role('columnheader')).to_contain_text(['', 'S&P 500', 'Nasdaq-100', 'Dow'])
+    expect(rows.first.get_by_role('rowheader')).to_have_text(['S&P 500', 'Nasdaq-100', 'Dow'])
+    page.wait_for_function("""sideBySide => {
+        const cols = [...document.querySelectorAll('.outlook-column')];
+        if (cols.length !== 2) return false;
+        const [left, right] = cols.map(el => el.getBoundingClientRect());
+        return left.width > 0 && right.width > 0 && (sideBySide
+          ? left.x < right.x && Math.abs(left.y-right.y) < 2
+          : left.y < right.y);
+    }""", arg=width > 700)
+    expect(card.locator('.market-analog-clock')).to_be_visible()
+    expect(card.locator('.market-clock')).to_contain_text('New York')
+    expect(card.locator('.market-next-open')).to_contain_text('ET')
+    if label == 'Market open':
+        expect(card.get_by_role('progressbar', name='U.S. trading day elapsed')).to_have_attribute('aria-valuenow', '23')
+        expect(card.locator('.market-session-axis')).to_contain_text('4:00 PM ET close')
+    else:
+        expect(card.get_by_role('progressbar', name='U.S. trading day elapsed')).to_have_count(0)
+        expect(card.locator('.market-clock-detail')).to_contain_text('Opens in')
+        if label == 'Regular market closed':
+            expect(card.locator('.market-clock-detail')).to_have_text(re.compile(r'Opens in \d+d \d+h'))
     expect(card.locator('.outlook-source')).to_have_attribute('title', re.compile('quotes may be delayed'))
     # Refreshing lives in the top bar's Refresh all stocks, so the card has no button of its own.
     expect(card.locator('[data-action="market-outlook-refresh"]')).to_have_count(0)
