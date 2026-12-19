@@ -26,6 +26,9 @@
   width: 32px; height: 32px; border-radius: 9px; border: 0; background: transparent; color: var(--text-muted);
 }
 .workspace-header .brand-row .icon-btn:hover { background: var(--button-hover); color: var(--text-main); }
+.app-history-controls { display: flex; align-items: center; gap: 2px; flex: none; }
+.workspace-header .app-history-controls .icon-btn { color: var(--text-soft); flex: none; }
+.workspace-header .app-history-controls .icon-btn svg { width: 20px; height: 20px; }
 .workspace-header .brand-title { display: inline-flex; align-items: center; gap: 10px; padding: 0; }
 /* Same family as Proseview: a flat red tile with a white two-tone glyph (rising holdings with a trend line
    where Proseview has its book and bird), and a book-face serif wordmark. */
@@ -176,6 +179,13 @@
 @container (max-width: 1120px) { .workspace-header #refreshDataButton { width: var(--tb-h); padding: 0; } }
 @container (max-width: 820px) { .app-header.workspace-header { gap: 8px; } .workspace-header .tab-nav .tab-btn { padding: 0 6px; font-size: 12.5px; } }
 @container (max-width: 420px) { .workspace-header .tab-nav .tab-btn { padding: 0 3px; gap: 4px; font-size: 12px; } .workspace-header .tab-count { min-width: 18px; padding: 0 4px; } }
+/* Let compact windows gain a row when the navigation and actions need it. */
+@container (max-width: 600px) {
+  .app-header.workspace-header { display: flex; flex-wrap: wrap; }
+  .workspace-header .brand-row { flex: 1 0 auto; }
+  .workspace-header .toolbar-actions { flex: 0 0 auto; width: auto; margin-left: auto; }
+  .workspace-header .tab-nav { flex-basis: 100%; order: 3; }
+}
 /* Right-click menu on stocks and main views. */
 .page-link-menu{position:fixed;z-index:1000;min-width:170px;padding:4px;display:flex;flex-direction:column;background:var(--surface-card);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 30px rgb(0 0 0 / .35)}
 .page-link-menu button{all:unset;padding:7px 10px;border-radius:7px;font-size:13px;color:var(--text-main);cursor:pointer}

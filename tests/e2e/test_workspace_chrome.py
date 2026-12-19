@@ -5,6 +5,29 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.e2e_browser
 
 
+def test_header_back_and_reload_follow_the_current_page(browser_page):
+    page = browser_page
+    controls = page.get_by_role('group', name='Page navigation', exact=True)
+    back = controls.get_by_role('button', name='Back', exact=True)
+    reload = controls.get_by_role('button', name='Reload Holdview', exact=True)
+    expect(back).to_be_visible()
+    expect(reload).to_be_visible()
+    page.get_by_role('button', name='Portfolio', exact=True).click()
+    page.get_by_role('button', name='NVDA', exact=True).click()
+    expect(page).to_have_title('NVDA · Brief — Holdview')
+    back.click()
+    expect(page).to_have_title('Portfolio — Holdview')
+    expect(page.locator('.holdings-table')).to_be_visible()
+    page.evaluate('window.holdviewReloadMarker = true')
+    with page.expect_navigation(wait_until='domcontentloaded'):
+        reload.click()
+    expect(page).to_have_title('Portfolio — Holdview')
+    expect(page.locator('.holdings-table')).to_be_visible()
+    assert page.evaluate('window.holdviewReloadMarker === undefined')
+    back.click()
+    expect(page).to_have_title('Today — Holdview')
+
+
 def test_agents_use_the_proseview_toolbar_toggle_and_keep_drafts(browser_page, tmp_path):
     page = browser_page
     launcher = page.get_by_role('button', name='Toggle agents', exact=True)
@@ -41,10 +64,16 @@ def test_workspace_controls_fit_and_agents_remain_reachable(browser_page, width,
     page.set_viewport_size({'width': width, 'height': height})
     launcher = page.get_by_role('button', name='Toggle agents', exact=True)
     expect(launcher).to_be_in_viewport()
+    for name in ['Back', 'Reload Holdview']:
+        control = page.get_by_role('button', name=name, exact=True)
+        expect(control).to_be_in_viewport()
+        assert control.evaluate('(el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }')
     expect(page.get_by_role('button', name='Refresh all stocks', exact=True)).to_be_in_viewport()
     assert page.locator('body').evaluate('(el) => el.scrollWidth <= innerWidth + 1')
     page.screenshot(path=str(tmp_path / f'header-{width}.png'))
-    assert page.locator('.workspace-header').bounding_box()['height'] < 115
+    # Compact content areas may wrap navigation and actions into separate rows.
+    compact = page.locator('.main-area').bounding_box()['width'] <= 600
+    assert page.locator('.workspace-header').bounding_box()['height'] < (155 if compact else 115)
     launcher.click()
     expect(launcher).to_have_attribute('aria-expanded', 'true')
     panel = page.locator('#discussPanel')

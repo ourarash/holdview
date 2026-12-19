@@ -1120,6 +1120,8 @@ document.addEventListener("click", async (e) => {
     const a = t.dataset.action,
       symbol = t.dataset.symbol || state.ticker;
     if (!a) return;
+    if (a === "app-back") return history.back();
+    if (a === "app-reload") return location.reload();
     if (a === "market-outlook-ask") return await marketOutlookUI.ask();
     // Any action closes the stock page's ⋯ menu, including the shortcuts that sit beside it.
     if (t.closest(".ticker-actions")) document.querySelectorAll(".ticker-more[open]").forEach((menu) => (menu.open = false));
