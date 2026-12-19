@@ -190,7 +190,7 @@ export function setupSessionUI({
         `</select></label></div>` +
         `</details><details class="setup-section setup-rename"${state.openRename ? " open" : ""}><summary>Rename accounts <span` +
         ` class="muted">optional</span></summary>` +
-        `${s.accounts.map((a, i) => `<div class="setup-account-fields">${field(`${a.label} · ${a.masked}`, `account_${i}`, "text", a.label)}${field(`Owner name for ${a.label}`, `owner_${i}`, "text", a.owner || "")}</div>`).join("")}` +
+        `${s.accounts.map((a, i) => `<div class="setup-account-fields">${field(`${a.label} · ${a.masked}`, `account_${i}`, "text", a.label)}${field(`Owner name for ${a.label}`, `owner_${i}`, "text", a.owner || "")}<label class="form-field">Belongs to<select name="owner_group_${i}" aria-label="Ownership for ${esc(a.label)}">${[["", "Not set"], ["me", "Me"], ["dependants", "Dependants"]].map(([value, label]) => `<option value="${value}"${a.owner_group === value ? " selected" : ""}>${label}</option>`).join("")}</select></label></div>`).join("")}` +
         `</details><details class="setup-section" id="setupOptions"><summary>Options</summary><p` +
         ` class="help">These are configurable review defaults, not confirmed personal investment` +
         ` limits.</p>` +
@@ -238,6 +238,7 @@ export function setupSessionUI({
           account_type: a.account_type,
           label: data["account_" + i],
           owner: data["owner_" + i],
+          owner_group: data["owner_group_" + i],
         }));
         for (const key of ["position_cap_pct", "stock_sector_cap_pct"])
           if (data[key] === s.caps[key]) delete data[key];

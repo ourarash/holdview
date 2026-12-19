@@ -110,8 +110,14 @@ def save_setup(store, data):
     labels = {(a['broker'], a['account']): str(a.get('label') or '').strip() for a in supplied}
     supplied_by_key = {(a['broker'], a['account']): a for a in supplied}
     for a in accounts:
-        if 'owner' in supplied_by_key[a['broker'], a['account']]:
-            a['owner'] = str(supplied_by_key[a['broker'], a['account']].get('owner') or '').strip()
+        source = supplied_by_key[a['broker'], a['account']]
+        if 'owner' in source:
+            a['owner'] = str(source.get('owner') or '').strip()
+        if 'owner_group' in source:
+            group = str(source.get('owner_group') or '').strip()
+            if group not in {'', 'me', 'dependants'}:
+                raise ValueError('Choose Me or Dependants for account ownership, or leave it not set')
+            a['owner_group'] = group
         a['nickname'] = labels[a['broker'], a['account']] or a.get('nickname') or a.get('registration') or a['account']
     # Keep custom policy text; don't duplicate structured values in an editable body.
     if body == DEFAULT_POLICY.split('---\n', 2)[2].lstrip():

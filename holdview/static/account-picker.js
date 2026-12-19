@@ -54,6 +54,7 @@ export function accountOwner(scope) {
   const account = scope.accounts?.[0] || scope;
   return String(account.owner || "").trim();
 }
+const ownerGroup = (scope) => (scope.accounts?.[0] || scope).owner_group || "";
 const personName = (a) => accountOwner(a) || "Unassigned";
 const people = (state) =>
   [...new Set(accountScopes(state).map(personName))].sort((a, b) =>
@@ -101,6 +102,19 @@ const sumKnown = (rows, key) =>
     : null;
 const weight = (value, total) =>
   value != null && total > 0 ? (value / total) * 100 : null;
+function ownershipFilters(state, esc) {
+  const all = accountScopes(state), keys = selected(state).map((a) => a.key);
+  return `<span class="hv-ownership-filters" role="group" aria-label="Filter accounts by ownership">${[
+    ["me", "Me", "Show my accounts"],
+    ["dependants", "Dependants", "Show dependants’ accounts"],
+  ].map(([group, label, description]) => {
+    const accounts = all.filter((a) => ownerGroup(a) === group);
+    const active = accounts.length > 0 && sameKeys(accounts.map((a) => a.key), keys);
+    const total = sumKnown(accounts, "total");
+    const known = accounts.reduce((sum, a) => sum + Number(a.known_value || 0), 0);
+    return `<button type="button" class="filter-pill scope-pill${active ? " active" : ""}" data-hv-owner-group="${group}" aria-pressed="${active}" aria-label="${description}"${accounts.length ? "" : ' disabled title="Set ownership in Account names & owners"'}>${label}${accounts.length ? ` <small>${total == null ? "Known " : ""}${esc(money(total ?? known))}</small>` : ""}</button>`;
+  }).join("")}</span>`;
+}
 export function currentScope(state) {
   const all = allScope(state),
     chosen = selected(state);
@@ -235,18 +249,41 @@ export function accountScopeBar(state, esc) {
   const groups = (state.data.portfolio.balance_scopes || []).filter(
     (s) => ["all", "type", "broker"].includes(s.group) && s.accounts.length,
   );
+  const presets = (label, rows, extra = "") => `
+    <div class="hv-scope-filter-row" role="group" aria-label="${label}">
+      <span class="hv-scope-filter-label">${label}</span>
+      <div class="filter-pills scope-pills">${rows.map((s) =>
+        `<button type="button" class="filter-pill scope-pill${same(s) ? " active" : ""}" data-hv-preset="${esc(s.key)}" aria-pressed="${same(s)}">${esc(s.key === "IRA" ? "Retirement" : s.key === "taxable" ? "Taxable" : s.label)} <small>${esc(money(accountValue(s)))}</small></button>`,
+      ).join("")}${extra}</div>
+    </div>`;
   const includedTotal = included.length ? sumKnown(included, "total") : 0;
   const includedKnown = included.reduce(
     (n, a) => n + Number(a.known_value || 0),
     0,
   );
-  const chips = included
-    .map(
-      (a) =>
-        `<span class="hv-selected-chip" data-selected-account="${esc(a.key)}" title="${esc([a.broker, a.name, accountOwner(a), a.kind, a.masked].filter(Boolean).join(" · "))}"><span class="hv-chip-broker">${esc(a.broker)}</span><span class="hv-chip-name">${esc(a.name)}</span><button type="button" data-hv-remove="${esc(a.key)}" aria-label="Exclude ${esc(a.broker + " " + a.name)}" title="Exclude this account">${icon("close")}</button></span>`,
-    )
+  const chips = [...new Set(scopes.map((a) => a.broker))]
+    .map((broker) => {
+      const accounts = scopes.filter((a) => a.broker === broker);
+      const count = accounts.filter((a) => keys.includes(a.key)).length;
+      return `<div class="hv-selected-broker" role="group" aria-label="${esc(broker)} accounts">
+        <label class="hv-selected-broker-heading"><input type="checkbox" data-hv-broker="${esc(broker)}" aria-label="Include all ${esc(broker)} accounts"${count === accounts.length ? " checked" : ""}><span class="hv-selected-broker-name">${esc(broker)}</span></label>
+        <div class="hv-broker-chips">${accounts.map((a) =>
+          `<button type="button" class="hv-selected-chip" aria-pressed="${keys.includes(a.key)}" aria-label="Include ${esc(a.broker + " " + a.name)}" data-hv-toggle-account="${esc(a.key)}"${keys.includes(a.key) ? ` data-selected-account="${esc(a.key)}"` : ""} title="${esc([a.broker, a.name, accountOwner(a), a.kind, a.masked].filter(Boolean).join(" · "))}"><span class="hv-chip-name">${esc(a.name)}</span></button>`,
+        ).join("")}</div>
+      </div>`;
+    })
     .join("");
-  return `<section class="account-scope hv-account-scope" aria-label="Accounts shown"><div class="account-scope-head"><span class="account-scope-label">Accounts</span><div class="filter-pills scope-pills">${groups.map((s) => `<button type="button" class="filter-pill scope-pill${same(s) ? " active" : ""}" data-hv-preset="${esc(s.key)}" aria-pressed="${same(s)}">${esc(s.key === "IRA" ? "Retirement" : s.key === "taxable" ? "Taxable" : s.label)} <small>${esc(money(accountValue(s)))}</small></button>`).join("")}</div>${peopleFilters(state, esc)}<button type="button" class="pill-btn account-scope-toggle hv-scope-button" data-hv-menu aria-label="Include accounts" aria-controls="hvAccountsMenu" aria-expanded="${opened}"><span><strong>Include accounts</strong><small>${included.length === scopes.length ? "All " + scopes.length + " included" : included.length + " of " + scopes.length + " included"} · ${includedTotal == null ? "Known " : ""}${esc(money(includedTotal ?? includedKnown))}</small></span>${icon()}</button><button type="button" class="text-button hv-account-owners" data-action="setup" data-open-rename="1">Account names & owners</button></div><div class="hv-selected-bar" role="group" aria-label="Selected accounts"><span class="hv-showing-label">Showing</span><div class="hv-selected-chips">${chips || '<span class="help">No accounts included. Choose accounts above.</span>'}</div></div></section>`;
+  return `<section class="account-scope hv-account-scope" aria-label="Accounts shown">
+    <div class="account-scope-head">
+      <h2 class="account-scope-label">Accounts</h2>
+      <div class="hv-account-actions">
+        <button type="button" class="pill-btn account-scope-toggle hv-scope-button" data-hv-menu aria-label="Include accounts" aria-controls="hvAccountsMenu" aria-expanded="${opened}"><span><strong>Include accounts</strong><small>${included.length === scopes.length ? "All " + scopes.length + " included" : included.length + " of " + scopes.length + " included"} · ${includedTotal == null ? "Known " : ""}${esc(money(includedTotal ?? includedKnown))}</small></span>${icon()}</button>
+        <button type="button" class="text-button hv-account-owners" data-action="setup" data-open-rename="1">Account names & owners</button>
+      </div>
+    </div>
+    <div class="hv-scope-filters">${presets("Account type", groups.filter((s) => s.group !== "broker"), ownershipFilters(state, esc))}${presets("Broker", groups.filter((s) => s.group === "broker"))}${peopleFilters(state, esc)}</div>
+    <div class="hv-selected-section"><input type="checkbox" data-hv-select-all aria-label="Include all accounts"${included.length === scopes.length ? " checked" : ""}><details class="hv-selected-bar"${state.accountListOpen === false ? "" : " open"}><summary class="hv-showing-label"><h3>Included accounts</h3>${icon()}</summary><div class="hv-selected-chips" role="group" aria-label="Account toggles">${chips}</div></details></div>
+  </section>`;
 }
 function panel() {
   return document.getElementById("hvAccountsMenu");
@@ -265,7 +302,7 @@ function position() {
   if (!trigger) return close();
   const r = trigger.getBoundingClientRect(),
     p = panel(),
-    width = Math.min(438, document.documentElement.clientWidth - 24),
+    width = Math.min(520, document.documentElement.clientWidth - 24),
     top = Math.max(12, Math.min(r.bottom + 8, innerHeight - 220));
   p.style.width = width + "px";
   p.style.left =
@@ -279,7 +316,22 @@ function position() {
   p.style.top = top + "px";
   p.style.maxHeight = Math.max(180, innerHeight - top - 18) + "px";
 }
+function syncAccountCheckboxes() {
+  const boxes = document.querySelectorAll("[data-hv-broker],[data-hv-select-all]");
+  if (!boxes.length) return;
+  const all = accountScopes(config.state),
+    keys = selected(config.state).map((a) => a.key);
+  boxes.forEach((box) => {
+    const group = box.hasAttribute("data-hv-select-all") ? all : all.filter((a) => a.broker === box.dataset.hvBroker),
+      count = group.filter((a) => keys.includes(a.key)).length;
+    box.checked = count === group.length;
+    box.indeterminate = count > 0 && count < group.length;
+    const label = box.closest(".scope-broker-toggle")?.querySelector("small");
+    if (label) label.textContent = count + "/" + group.length;
+  });
+}
 function sync() {
+  syncAccountCheckboxes();
   if (!opened) return;
   const all = accountScopes(config.state),
     mine = selected(config.state),
@@ -297,16 +349,6 @@ function sync() {
       box
         .closest(".scope-account")
         .classList.toggle("is-excluded", !box.checked);
-    });
-  panel()
-    .querySelectorAll("[data-hv-broker]")
-    .forEach((box) => {
-      const group = all.filter((a) => a.broker === box.dataset.hvBroker),
-        count = group.filter((a) => keys.includes(a.key)).length;
-      box.checked = count === group.length;
-      box.indeterminate = count > 0 && count < group.length;
-      box.nextElementSibling.nextElementSibling.textContent =
-        count + "/" + group.length;
     });
   document.querySelectorAll("[data-hv-person]").forEach((b) => {
     const ids = all
@@ -326,11 +368,16 @@ function sync() {
   position();
 }
 function update(keys) {
+  // A checkbox can update before the disclosure's queued toggle event fires.
+  const accountList = document.querySelector(".hv-selected-bar");
+  if (accountList) config.state.accountListOpen = accountList.open;
   const all = accountScopes(config.state);
   const unique = [...new Set(keys)].filter((key) =>
     all.some((a) => a.key === key),
   );
-  config.state.accountSelection = unique.length === all.length ? null : unique;
+  // A choice made against the saved list must not silently include new accounts
+  // that arrive a moment later with the background workspace update.
+  config.state.accountSelection = unique.length === all.length && !config.state.data.startup_cache ? null : unique;
   try {
     localStorage.setItem(
       storageKey(config.state),
@@ -387,21 +434,45 @@ function open(keyboard = false) {
   list();
   if (keyboard) panel().querySelector("input").focus();
 }
+export function refreshAccountPicker() {
+  if (!opened) return;
+  const active = document.activeElement;
+  const key = active?.dataset.hvAccount, broker = active?.dataset.hvBroker;
+  const scroll = panel().querySelector('#hvAccountList').scrollTop;
+  list(panel().querySelector('#hvAccountSearch').value);
+  const people = panel().querySelector('.hv-people-in-menu');
+  const filters = peopleFilters(config.state, config.esc, true);
+  if (people) people.outerHTML = filters;
+  else if (filters) panel().querySelector('.scope-toolbar').insertAdjacentHTML('beforebegin', filters);
+  if (key) panel().querySelector(`[data-hv-account="${CSS.escape(key)}"]`)?.focus({preventScroll:true});
+  else if (broker) panel().querySelector(`[data-hv-broker="${CSS.escape(broker)}"]`)?.focus({preventScroll:true});
+  panel().querySelector('#hvAccountList').scrollTop = scroll;
+}
 export function setupAccountPicker(options) {
   config = options;
+  document.addEventListener("toggle", (e) => {
+    if (e.target.matches?.(".hv-selected-bar") && e.target.isConnected)
+      config.state.accountListOpen = e.target.open;
+  }, true);
   document.addEventListener("click", (e) => {
     const t = e.target.closest(
-      "[data-hv-menu],[data-hv-remove],[data-hv-preset],[data-hv-all],[data-hv-none],[data-hv-kind],[data-hv-only],[data-hv-only-broker],[data-hv-person]",
+      "[data-hv-menu],[data-hv-toggle-account],[data-hv-owner-group],[data-hv-preset],[data-hv-all],[data-hv-none],[data-hv-kind],[data-hv-only],[data-hv-only-broker],[data-hv-person]",
     );
     if (
       opened &&
-      !e.target.closest("#hvAccountsMenu,[data-hv-menu],[data-hv-remove]")
+      !e.target.closest("#hvAccountsMenu,[data-hv-menu],[data-hv-toggle-account],[data-hv-select-all],.hv-selected-broker-heading")
     )
       close();
     if (!t) return;
     const all = accountScopes(config.state),
       keys = selected(config.state).map((a) => a.key);
     if (t.hasAttribute("data-hv-menu")) return open(e.detail === 0);
+    if (t.dataset.hvOwnerGroup) {
+      const group = t.dataset.hvOwnerGroup;
+      update(all.filter((a) => ownerGroup(a) === group).map((a) => a.key));
+      document.querySelector(`[data-hv-owner-group="${group}"]`)?.focus({preventScroll:true});
+      return;
+    }
     if (t.dataset.hvPerson)
       return update(
         all
@@ -412,16 +483,10 @@ export function setupAccountPicker(options) {
           )
           .map((a) => a.key),
       );
-    if (t.dataset.hvRemove) {
-      const index = keys.indexOf(t.dataset.hvRemove);
-      update(keys.filter((k) => k !== t.dataset.hvRemove));
-      const next = selected(config.state)[
-        Math.min(index, selected(config.state).length - 1)
-      ];
-      (next
-        ? document.querySelector(`[data-hv-remove="${next.key}"]`)
-        : document.querySelector("[data-hv-menu]")
-      )?.focus();
+    if (t.dataset.hvToggleAccount) {
+      const key = t.dataset.hvToggleAccount;
+      update(keys.includes(key) ? keys.filter((k) => k !== key) : [...keys, key]);
+      document.querySelector(`[data-hv-toggle-account="${CSS.escape(key)}"]`)?.focus({preventScroll:true});
       return;
     }
     if (t.dataset.hvPreset) {
@@ -459,6 +524,11 @@ export function setupAccountPicker(options) {
   document.addEventListener("change", (e) => {
     const t = e.target,
       keys = selected(config.state).map((a) => a.key);
+    if (t.hasAttribute("data-hv-select-all")) {
+      update(t.checked ? accountScopes(config.state).map((a) => a.key) : []);
+      document.querySelector("[data-hv-select-all]")?.focus({preventScroll:true});
+      return;
+    }
     if (t.dataset.hvAccount)
       return update(
         t.checked
@@ -466,14 +536,17 @@ export function setupAccountPicker(options) {
           : keys.filter((k) => k !== t.dataset.hvAccount),
       );
     if (t.dataset.hvBroker) {
+      const broker = t.dataset.hvBroker;
+      const inline = t.closest(".hv-selected-broker-heading");
       const group = accountScopes(config.state)
-        .filter((a) => a.broker === t.dataset.hvBroker)
+        .filter((a) => a.broker === broker)
         .map((a) => a.key);
       update(
         t.checked
           ? [...keys, ...group]
           : keys.filter((k) => !group.includes(k)),
       );
+      if (inline) document.querySelector(`.hv-selected-broker-heading [data-hv-broker="${CSS.escape(broker)}"]`)?.focus({preventScroll:true});
     }
   });
   document.addEventListener("input", (e) => {
@@ -499,6 +572,7 @@ export function setupAccountPicker(options) {
     true,
   );
   new MutationObserver(() => {
+    syncAccountCheckboxes();
     if (opened) {
       if (!document.querySelector("[data-hv-menu]")) close();
       else position();

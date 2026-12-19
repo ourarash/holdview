@@ -2,7 +2,7 @@
 .accounts-dropdown {
   position: fixed;
   z-index: 70;
-  width: 438px;
+  width: 520px;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
@@ -30,8 +30,8 @@
 }
 
 .scope-selection-count {
-  font-size: 10px;
-  color: var(--text-muted);
+  font-size: 13px;
+  color: var(--text-soft);
 }
 
 .scope-search {
@@ -43,9 +43,9 @@
 .scope-search > .hv-icon {
   position: absolute;
   left: 10px;
-  top: 10px;
-  width: 14px;
-  height: 14px;
+  top: 12px;
+  width: 18px;
+  height: 18px;
   color: var(--text-muted);
 }
 
@@ -54,7 +54,7 @@
   border: 1px solid var(--border);
   background: var(--bg-app);
   border-radius: 7px;
-  padding: 8px 12px 8px 31px;
+  padding: 10px 12px 10px 36px;
   font-size: 11px;
   outline-color: var(--primary);
 }
@@ -63,13 +63,14 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-wrap: wrap;
   margin: 0 14px 10px;
   flex: none;
 }
 
 .scope-toolbar button {
   font-size: 10px;
-  padding: 4px 8px;
+  padding: 7px 9px;
   color: var(--text-muted);
   border: 1px solid transparent;
   border-radius: 5px;
@@ -135,10 +136,10 @@
 }
 
 .scope-broker-toggle small {
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-weight: 450;
   letter-spacing: 0;
-  font-size: 9px;
+  font-size: 12px;
   margin-left: 2px;
 }
 
@@ -196,21 +197,19 @@
   display: block;
   font-size: 11px;
   line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .scope-account-meta {
   display: block;
   font-size: 9px;
-  color: var(--text-muted);
+  color: var(--text-soft);
   margin-top: 2px;
 }
 
 .scope-account-amount {
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--text-soft);
   margin-left: auto;
   padding-left: 6px;
   white-space: nowrap;
@@ -218,7 +217,7 @@
 
 .scope-account.is-excluded .scope-account-label,
 .scope-account.is-excluded .scope-account-amount {
-  opacity: 0.45;
+  color: var(--text-muted);
 }
 
 .scope-account > .scope-only {
@@ -239,8 +238,8 @@
   gap: 12px;
   padding: 11px 16px;
   border-top: 1px solid var(--border);
-  font-size: 10px;
-  color: var(--text-muted);
+  font-size: 13px;
+  color: var(--text-soft);
   background: var(--surface-card);
 }
 
@@ -259,7 +258,7 @@
 .scope-menu-footer strong {
   font-weight: 500;
   color: var(--text-main);
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .scope-button[aria-expanded="true"] {
@@ -346,8 +345,9 @@
 
 .accounts-dropdown input[type="checkbox"] {
   accent-color: var(--primary);
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
+  flex: none;
   margin: 0;
 }
 
@@ -360,37 +360,40 @@
 }
 
 .accounts-dropdown button.scope-only {
-  font-size: 10px;
+  font-size: 13px;
+  padding: 7px 9px;
 }
 
 .accounts-dropdown .scope-toolbar button {
-  font-size: 11px;
+  font-size: 13px;
+  color: var(--text-soft);
 }
 
 .accounts-dropdown input {
   font: inherit;
   color: var(--text-main);
-  font-size: 12px;
+  font-size: 15px;
 }
 
 .accounts-dropdown .scope-account-name {
-  font-size: 12px;
+  font-size: 15px;
 }
 
 .accounts-dropdown .scope-account-meta {
-  font-size: 10px;
-}
-
-.accounts-dropdown .scope-account-amount {
   font-size: 12px;
 }
 
+.accounts-dropdown .scope-account-amount {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
 .accounts-dropdown .scope-broker-toggle {
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .accounts-dropdown .scope-menu-header h2 {
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .hv-scope-button {
@@ -408,104 +411,136 @@
   transform: rotate(180deg);
 }
 
-.hv-selected-bar {
-  display: flex;
+.hv-selected-section {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
   align-items: baseline;
-  gap: 10px;
-  margin-top: 13px;
-  padding-top: 11px;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 16px;
   border-top: 1px solid var(--border);
 }
 
 .hv-showing-label {
-  font-size: 10px;
-  color: var(--text-muted);
-  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.hv-showing-label::-webkit-details-marker {
+  display: none;
+}
+
+.hv-showing-label h3 {
+  margin: 0;
+  font: inherit;
+}
+
+.hv-selected-bar[open] > .hv-showing-label {
+  margin-bottom: 12px;
+}
+
+.hv-selected-bar:not([open]) > .hv-showing-label .hv-icon {
+  transform: rotate(-90deg);
 }
 
 .hv-selected-chips {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.hv-selected-broker {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+}
+
+.hv-selected-broker-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.hv-account-scope .hv-selected-broker-heading input[type="checkbox"],
+.hv-account-scope [data-hv-select-all] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--text-muted);
+  cursor: pointer;
+}
+
+.hv-selected-broker-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.hv-broker-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 
 .hv-selected-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 3px 4px 3px 8px;
-  font-size: 11px;
-  background: var(--surface-note);
+  padding: 8px 12px;
+  min-height: 40px;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-main);
+  background: transparent;
+  box-shadow: 0 1px 1px #0000000a;
   line-height: 1.5;
 }
 
-.hv-chip-broker {
-  color: var(--text-muted);
-  font-size: 10px;
-}
-
 .hv-chip-name {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.hv-selected-chip button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 21px;
-  height: 21px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  border-radius: 4px;
+.hv-selected-chip[aria-pressed="true"],
+.hv-selected-chip:active {
+  box-shadow: inset 0 2px 3px #00000026;
+  transform: translateY(1px);
 }
 
-.hv-selected-chip button:hover {
+.hv-selected-chip:hover {
   background: var(--surface-muted);
-  color: var(--text-main);
+  border-color: var(--border-strong);
 }
 
-.hv-selected-chip .hv-icon {
-  height: 12px;
-  width: 12px;
+.hv-selected-chip[aria-pressed="true"] {
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
+  box-shadow: inset 0 -2px 0 var(--primary), inset 0 1px 2px #00000012;
 }
 
-.hv-account-scope {
-  padding-bottom: 13px;
-}
-
-.hv-account-scope .account-scope-head {
-  align-items: center;
-}
-
-@media (max-width: 700px) {
-  .hv-selected-bar {
-    display: block;
-  }
-  .hv-showing-label {
-    display: block;
-    margin-bottom: 7px;
-  }
-  .hv-selected-chip {
-    font-size: 11px;
-  }
-  .hv-selected-chip button {
-    width: 24px;
-    height: 24px;
-  }
-  .hv-chip-broker {
-    font-size: 10px;
-  }
-  .hv-account-scope .account-scope-toggle {
-    margin-left: auto;
-  }
+.hv-selected-chip:focus-visible,
+.hv-selected-broker-heading input:focus-visible,
+.hv-account-scope [data-hv-select-all]:focus-visible,
+.hv-showing-label:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 /* The comparison changes placement, while keeping Holdview's existing cards. */
@@ -1031,7 +1066,7 @@
 
 .setup-account-fields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(130px, .65fr);
   gap: 12px;
 }
 
@@ -1042,28 +1077,105 @@
   }
 }
 
-/* Use the first row for presets, people and the full account control. */
+/* Keep the controls, shortcuts and included accounts in distinct rows. */
+.hv-account-scope {
+  padding: 18px 20px;
+}
+
 .hv-account-scope .account-scope-head {
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 18px;
+}
+
+.hv-account-scope .account-scope-label {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-main);
+}
+
+.hv-account-actions {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 10px 18px;
+}
+
+.hv-scope-filters {
+  display: grid;
+  gap: 12px;
+}
+
+.hv-scope-filter-row {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+}
+
+.hv-scope-filter-label,
+.hv-account-scope .hv-people-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-soft);
 }
 
 .hv-account-scope .scope-pills {
-  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  overflow: visible;
+}
+
+.hv-ownership-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: 8px;
+  padding-left: 16px;
+  border-left: 1px solid var(--border);
+}
+
+.hv-account-scope .scope-pill,
+.hv-account-scope .hv-people-filters .filter-pill {
+  padding: 8px 12px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--text-main);
+  white-space: normal;
+  text-align: left;
+}
+
+.hv-account-scope .scope-pill small,
+.hv-account-scope .hv-people-filters .filter-pill small {
+  font-size: 14px;
+  color: var(--text-soft);
+  white-space: nowrap;
 }
 
 .hv-account-scope .hv-people-filters {
   margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hv-account-scope .hv-people-label {
+  width: 104px;
+  flex: none;
 }
 
 .hv-account-scope .hv-scope-button {
-  flex: 1 1 230px;
-  max-width: 390px;
-  min-height: 46px;
+  min-width: 260px;
+  max-width: 100%;
+  min-height: 56px;
   justify-content: space-between;
   text-align: left;
-  margin-left: auto;
-  padding: 7px 12px;
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 8px;
 }
 
 .hv-scope-button > span {
@@ -1072,31 +1184,89 @@
 }
 
 .hv-scope-button strong {
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 600;
 }
 
 .hv-scope-button small {
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 14px;
+  color: var(--text-soft);
   font-weight: 400;
 }
 
 .hv-account-scope .hv-account-owners {
   margin: 0;
-  font-size: 10px;
+  font-size: 14px;
+  color: var(--text-soft);
 }
 
-.hv-account-scope .hv-selected-bar {
-  margin-top: 10px;
+.hv-selected-chips > .help {
+  font-size: 14px;
+  margin: 0;
+}
+
+.accounts-dropdown .hv-people-label,
+.accounts-dropdown .hv-people-filters .filter-pill small {
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.accounts-dropdown .hv-people-filters button.filter-pill {
+  font-size: 14px;
+  padding: 7px 10px;
 }
 
 @media (max-width: 700px) {
+  .hv-account-scope {
+    padding: 16px;
+  }
+  .hv-account-actions {
+    display: grid;
+    justify-items: start;
+    width: 100%;
+  }
   .hv-account-scope .hv-scope-button {
-    max-width: none;
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
   }
   .hv-account-scope .hv-account-owners {
+    text-align: left;
+  }
+  .hv-scope-filter-row,
+  .hv-selected-broker {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+  .hv-account-scope .hv-people-label {
     width: 100%;
+  }
+  .hv-account-scope .scope-pills {
+    order: 0;
+  }
+  .hv-ownership-filters {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
+  }
+  .hv-selected-chip {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .scope-account-toggle {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 4px 10px;
+  }
+  .scope-account-toggle input {
+    grid-row: 1 / 3;
+  }
+  .scope-account-amount {
+    grid-column: 2;
+    margin-left: 0;
+    padding-left: 0;
     text-align: left;
   }
 }

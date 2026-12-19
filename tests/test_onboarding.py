@@ -102,6 +102,26 @@ def test_setup_preserves_user_policy_and_is_required_again_for_new_account(demo)
         save_setup(demo, request)
 
 
+def test_account_ownership_groups_are_saved_and_available_in_portfolio(demo):
+    accounts = setup_state(demo)['accounts']
+    for account, group in zip(accounts, ['me', 'dependants']):
+        account['owner_group'] = group
+    result = save_setup(demo, {'accounts': accounts, 'confirm_accounts': True})
+    assert [a['owner_group'] for a in result['accounts']] == ['me', 'dependants']
+    scopes = [s for s in portfolio(demo)['balance_scopes'] if s['group'] == 'account']
+    assert {s['accounts'][0]['owner_group'] for s in scopes} == {'me', 'dependants'}
+    # Saving names from an older client retains ownership it did not submit.
+    for account in accounts:
+        account.pop('owner_group')
+    save_setup(demo, {'accounts': accounts, 'confirm_accounts': True})
+    assert [a['owner_group'] for a in setup_state(demo)['accounts']] == ['me', 'dependants']
+    before = demo.path('accounts.csv').read_bytes()
+    accounts[0]['owner_group'] = 'unsupported'
+    with pytest.raises(ValueError, match='Choose Me or Dependants'):
+        save_setup(demo, {'accounts': accounts, 'confirm_accounts': True})
+    assert demo.path('accounts.csv').read_bytes() == before
+
+
 def test_backlog_slice_is_fixed_and_does_not_refill_with_each_review(demo):
     settings = demo.path('settings.md').read_text().replace('first_review_per_session: 5', 'first_review_per_session: 1')
     demo.write('settings.md', settings)
