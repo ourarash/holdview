@@ -9,14 +9,17 @@ pytestmark = pytest.mark.e2e_browser
 
 def test_home_radar_briefing_and_portfolio_filters(browser_page):
     page = browser_page
-    expect(page.get_by_role('region', name='Portfolio Analyst Briefing')).to_be_visible()
+    expect(page.get_by_role('region', name='Portfolio Analyst Briefing')).to_have_count(0)
+    expect(page.locator('.session-queue').get_by_role('button', name='Run briefing', exact=True)).to_be_visible()
     expect(page.locator('.home-risk-strip .risk-pill')).to_have_count(3)
     expect(page.get_by_text('Next 30 days · Tax & calendar radar')).to_be_visible()
-    expect(page.locator('.briefing-tax-bar .filter-pill.active')).to_have_count(0)
-
-    # Inline rebalancing tax preference persists via /api/goals
-    page.locator('[data-action="set-tax-pref"][data-pref="ira_first"]').click()
-    expect(page.locator('[data-action="set-tax-pref"][data-pref="ira_first"]')).to_have_class('filter-pill active')
+    # Rebalancing preferences live in Settings rather than an otherwise empty card.
+    page.get_by_role('button', name='Account names & owners', exact=True).click()
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    page.locator('#setupForm summary').filter(has_text='Add investing preferences').click()
+    page.locator('#setupForm [name=tax_preference]').select_option('ira_first')
+    page.get_by_role('button', name='Save changes', exact=True).click()
+    expect(page.locator('.home-tab-panel')).to_be_visible()
 
     # Portfolio filter pills
     page.get_by_role('button', name='Portfolio', exact=True).click()

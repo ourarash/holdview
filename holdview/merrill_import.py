@@ -9,7 +9,7 @@ import re
 from . import merrill
 from .store import csv_text, digest, now, uid
 
-ACCOUNT_FIELDS = ['broker', 'account', 'account_type', 'as_of', 'transactions_from', 'transactions_through', 'lots_as_of', 'registration', 'nickname']
+ACCOUNT_FIELDS = ['broker', 'account', 'account_type', 'as_of', 'transactions_from', 'transactions_through', 'lots_as_of', 'registration', 'nickname', 'owner']
 
 
 def prepare(store, files, activity_accounts=None):

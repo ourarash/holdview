@@ -171,6 +171,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
       s = scope(),
       largest = s.largest_stock,
       radar = state.data.home_radar;
+    if(!s.accounts.length)return `<section class="card snapshot-card hv-empty-overview"><div class="card-header"><div><h2>Portfolio snapshot</h2></div></div><p class="hv-empty-title">No accounts selected</p><p class="help">Include accounts above to see their holdings and balances.</p><button type="button" class="pill-btn" data-hv-all>Include all accounts</button></section>`;
     const riskBar = compact && radar?.risk_checks?.length
       ? `<div class="home-risk-strip" aria-label="Plan and risk checks">${radar.risk_checks
           .map((c) => {

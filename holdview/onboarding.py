@@ -43,11 +43,12 @@ def setup_state(store):
     policy_missing = [label for key, label in POLICY_FIELDS.items() if not policy.get(key) or str(policy[key]).strip().lower() in {'', 'unknown', 'not specified', "i'm not sure yet"}]
     confirmed = bool(accounts) and confirmation.get('accounts_hash') == account_key(accounts)
     # Preferences and SEC access are optional capabilities, not first-session gates.
-    missing = [] if confirmed else ['confirmed imported accounts']
+    ready = bool(accounts) and all(a.get('account_type') in {'IRA', 'taxable'} for a in accounts)
+    missing = [] if ready else ['imported accounts with Taxable or IRA types']
     tax_pref = str(policy.get('tax_preference') or '').strip()
     if tax_pref not in TAX_PREFERENCES:
         tax_pref = ''
-    return {'ready': confirmed, 'policy_known': not policy_missing,
+    return {'ready': ready, 'policy_known': not policy_missing,
             'missing': missing, 'policy_missing': policy_missing,
             'policy': {k: policy.get(k, '') for k in POLICY_FIELDS},
             'tax_preference': tax_pref,
@@ -107,7 +108,10 @@ def save_setup(store, data):
     if not accounts or not data.get('confirm_accounts') or account_key(accounts) != account_key(supplied):
         raise ValueError('this needs confirmation of the current imported accounts and their types')
     labels = {(a['broker'], a['account']): str(a.get('label') or '').strip() for a in supplied}
+    supplied_by_key = {(a['broker'], a['account']): a for a in supplied}
     for a in accounts:
+        if 'owner' in supplied_by_key[a['broker'], a['account']]:
+            a['owner'] = str(supplied_by_key[a['broker'], a['account']].get('owner') or '').strip()
         a['nickname'] = labels[a['broker'], a['account']] or a.get('nickname') or a.get('registration') or a['account']
     # Keep custom policy text; don't duplicate structured values in an editable body.
     if body == DEFAULT_POLICY.split('---\n', 2)[2].lstrip():

@@ -1,4 +1,7 @@
+import { setupHeatmapDetails } from './heatmap-details.js';
 import { mountImportHistory, setupImportHistory, recordImportCompletion } from './import-history.js';
+import { setupTodayLayout } from './today-layout.js';
+import { setupAccountPicker } from './account-picker.js';
 import { chooseScope, toggleAccountList } from "./account-scope.js";
 import {setupReviewDiagrams} from "./review-diagrams.js";
 import {setupDailyRefresh} from "./daily-refresh.js";
@@ -516,6 +519,7 @@ function renderView() {
     marketOutlookUI.mount();
   } else if (state.view === "portfolio")
     content.innerHTML = portfolioView();
+  else if (state.view === "settings") sessionUI.settings();
   else if (state.view === "import-history") mountImportHistory({state,api,esc,navigate,root:content}).catch(showError);
   else if (state.view === "news")
     mountNewsPage(content, { state, api, esc, button, toast, showError, modal }).catch(showError);
@@ -1777,6 +1781,7 @@ function syncTitle() {
       })()
     : route.view === "research" ? "Research" + (route.tab && route.tab !== "sources" ? " · " + cap(route.tab) : "")
     : route.view === "journal" ? (route.tab === "scorecard" ? "Journal · Scorecard" : "Journal")
+    : route.view === "settings" ? "Settings"
     : route.view === "import-history" ? "Import history"
     : route.view === "portfolio" ? "Portfolio"
     : route.view === "news" ? "News"
@@ -2202,4 +2207,10 @@ setupDiagrams();
 
 setupReviewDiagrams({api,esc});
 
+setupAccountPicker({state,render:renderView,esc});
+
+setupTodayLayout();
+
 setupImportHistory({state,api,esc,navigate,refresh,render:renderView,toast});
+
+setupHeatmapDetails({esc});

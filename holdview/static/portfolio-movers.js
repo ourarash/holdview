@@ -1,3 +1,4 @@
+import { heatmapCompany } from './heatmap-details.js';
 // Today's gainers and losers among the stocks and funds you hold, with what each move did to your dollars.
 import { when, closeLabel, dayLabel, delayText, updatedLine } from "./card-updated.js";
 // Live quotes come from the market outlook refresh; until they arrive, the saved daily moves are used.
@@ -29,7 +30,7 @@ export function portfolioMoves(state, scope = null) {
     if (!q || !(Number(q.price) > 0) || !(Number(q.prev) > 0) || !q.day) continue;
     const shares = Number(h.shares), price = Number(q.price), prev = Number(q.prev);
     quoted.push({
-      ticker: h.ticker, name: h.quote?.company_name || h.description || "", weight: Number(h.weight_total) || 0,
+      ticker: h.ticker, value: Number(h.value), name: h.quote?.company_name || h.description || "", weight: h.weight_total == null ? null : Number(h.weight_total),
       price, pct: (price / prev - 1) * 100, usd: shares * (price - prev), prior: shares * prev, ...q,
     });
   }
@@ -103,12 +104,12 @@ function heatmap(rows, esc, of = "portfolio") {
   const tiles = [...rows].sort((a, b) => b.weight - a.weight).map((r) => {
     const strength = Math.round(14 + Math.min(Math.abs(r.pct) / 3, 1) * 62);
     const color = r.pct > 0.000001 ? "var(--success)" : r.pct < -0.000001 ? "var(--danger)" : "var(--text-muted)";
-    return `<button type="button" class="heat-tile" data-ticker="${esc(r.ticker)}" ` +
-      `style="--basis:${Math.round(70 + r.weight * 12)}px;flex:${Math.max(r.weight, 0.3).toFixed(2)} 1 var(--basis);--heat:color-mix(in srgb, ${color} ${r.pct ? strength : 10}%, var(--surface-note))" ` +
-      `title="${esc(`${r.ticker} · ${r.weight.toFixed(1)}% of ${of} · ${pct(r.pct)} · ${usd(r.usd, 2)}`)}">` +
-      `<strong>${esc(r.ticker)}</strong><span class="heat-nums"><small>${esc(pct(r.pct, 1))}</small><small>${esc(usd(r.usd))}</small></span></button>`;
+    const company=heatmapCompany(r.ticker,r.name),value=r.value ?? (r.prior+r.usd);
+    return `<button type="button" class="heat-tile" data-ticker="${esc(r.ticker)}" data-heat-company="${esc(company)}" data-heat-value="${value}" data-heat-weight="${r.weight ?? ''}" data-heat-percent="${r.pct}" data-heat-impact="${r.usd}" data-heat-scope="${esc(of)}" aria-label="${esc(`${r.ticker} — ${company}. ${pct(r.pct)} today. Open holding.`)}" ` +
+      `style="--basis:${Math.round(70 + r.weight * 12)}px;flex:${Math.max(r.weight, 0.3).toFixed(2)} 1 var(--basis);--heat:color-mix(in srgb, ${color} ${r.pct ? strength : 10}%, var(--surface-note))">` +
+      `<strong class="hv-heat-ticker">${esc(r.ticker)}</strong><span class="hv-heat-readings"><strong class="hv-heat-percent">${esc(pct(r.pct,1))}</strong><small class="hv-heat-impact">${esc(usd(r.usd))}</small></span></button>`;
   }).join("");
-  return `<div class="movers-heatmap"><h3>${rows.length === 1 ? "1 holding" : `All ${rows.length} holdings`} · sized by weight</h3>` +
+  return `<div class="movers-heatmap"><h3>${rows.length === 1 ? "1 holding" : `All ${rows.length} holdings`}</h3><p class="hv-heat-legend"><span>${rows.every(r=>r.weight!=null)?"Size = portfolio weight":"Size unavailable · incomplete portfolio values"}</span><span class="hv-heat-color-key" aria-hidden="true"></span><span>Color = today’s % move</span></p>` +
     `<div class="heat-grid">${tiles}<span class="heat-fill" aria-hidden="true"></span></div></div>`;
 }
 
@@ -131,6 +132,7 @@ function moversUpdated(state, moves, esc) {
 }
 
 export function portfolioMoversCard(state, esc, scope = null) {
+  if(scope && !scope.accounts.length)return `<section class="card portfolio-movers hv-empty-overview" aria-label="Portfolio movers"><div class="movers-head"><h2>Your movers</h2></div><p class="hv-empty-title">No accounts selected</p><p class="help">Include accounts above to see your movers and heatmap.</p><button type="button" class="pill-btn" data-hv-all>Include all accounts</button></section>`;
   const moves = portfolioMoves(state, scope);
   const scoped = scope && scope.key !== "all";
   const scopeBadge = scoped ? `<span class="badge badge-neutral movers-scope" title="${esc(`Only ${scope.label}`)}">${esc(scope.name || scope.label)}</span>` : "";

@@ -27,7 +27,8 @@ def test_source_pdf_clip_preview_brief_link_and_zoom(browser_page, app):
     page.get_by_role('button', name='Add to brief', exact=True).click()
     figure = page.locator('img.pdf-source-figure')
     expect(figure).to_be_visible()
-    assert figure.evaluate('(img) => img.complete && img.naturalWidth > 0')
+    figure.scroll_into_view_if_needed()
+    page.wait_for_function('document.querySelector("img.pdf-source-figure")?.complete && document.querySelector("img.pdf-source-figure")?.naturalWidth > 0')
     path = app['store'].path('briefs/TEST.md')
     text = path.read_text()
     assert doc['path'].replace(' ', '%20') in text
@@ -154,11 +155,11 @@ def test_loading_skeleton_stays_between_the_open_side_panels(browser_page,width)
 
 def test_home_leads_with_account_diagrams_and_ticker_requests_are_secondary(browser_page,app):
     page=browser_page
-    expect(page.locator('#mainContent .home-tab-panel > .card').first).to_have_class('card snapshot-card')
+    expect(page.locator('.hv-layout-columns .card').first).to_have_class('card snapshot-card')
     expect(page.get_by_role('region',name='Asset mix',exact=True)).to_be_visible()
     expect(page.get_by_role('region',name='Largest holdings',exact=True)).to_be_visible()
     assert 'Before you decide' not in page.locator('#mainContent').inner_text()
-    page.get_by_role('button',name='NVDA',exact=True).first.click()
+    page.locator('.home-ranked [data-ticker=NVDA]').click()
     expect(page.locator('#tickerContent > .card').first).to_be_visible()
     expect(page.locator('.review-document-coverage')).not_to_have_attribute('open','')
     page.get_by_role('button',name='Chart & indicators',exact=True).click()

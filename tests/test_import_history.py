@@ -123,3 +123,19 @@ def test_history_does_not_invent_weights_when_import_prices_are_missing(store):
     assert all(h['weight_total'] is None for h in saved['holdings'])
     with pytest.raises(ValueError, match='Import not found'):
         comparison(store, '../unknown')
+
+
+def test_account_owners_are_explicit_and_survive_subsequent_imports(store):
+    from holdview.onboarding import save_setup, setup_state
+    import_pack(store, files('holdings.csv'))
+    accounts = setup_state(store)['accounts']
+    assert all(not a.get('owner') for a in accounts)
+    for i, account in enumerate(accounts):
+        account['owner'] = ['Test Parent', 'Test Child'][i]
+    save_setup(store, {'accounts': accounts, 'confirm_accounts': True})
+    expected = {(a['broker'], a['account']): a['owner'] for a in accounts}
+    # A fresh native pack must preserve owners alongside nicknames.
+    pack = files('holdings.csv')
+    pack[0]['content'] = pack[0]['content'].replace('11/27/2026', '11/28/2026')
+    assert not import_pack(store, pack)['duplicate']
+    assert {(a['broker'], a['account']): a['owner'] for a in store.rows('accounts.csv')} == expected

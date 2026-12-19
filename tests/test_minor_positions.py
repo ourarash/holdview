@@ -9,6 +9,8 @@ def _queue(store, ticker):
 
 def test_routine_events_on_minor_positions_stay_quiet_but_rule_breaches_still_flag(demo):
     day = demo.today().isoformat()
+    # Keep the synthetic snapshot's UTC date aligned with this local trading day.
+    demo.put_rows('snapshots/index.csv', [{**r, 'created': day + 'T12:00:00Z'} for r in demo.rows('snapshots/index.csv')])
     demo.put_rows('filings/events.csv', [{'ticker': 'NVDA', 'form': '8-K', 'date': day, 'accession': 'a-1',
                                           'url': 'https://example.com/8k', 'first_seen': day}])
     flagged = _queue(demo, 'NVDA')

@@ -139,6 +139,23 @@ def test_today_ranks_portfolio_gainers_and_losers_with_dollar_impact(browser_pag
     expect(card.locator('[data-action="movers-sort"]')).to_have_count(0)
     expect(card.locator('.heat-tile')).to_have_count(len(holdings))
     expect(card.locator('.heat-tile').first).to_be_visible()
+    expect(card.locator('.hv-heat-legend')).to_contain_text('Size = portfolio weight')
+    expect(card.locator('.hv-heat-legend')).to_contain_text('Color = today’s % move')
+    tile = card.locator('.heat-tile').first
+    tile.focus()
+    tooltip = page.get_by_role('tooltip')
+    expect(tooltip).to_be_visible()
+    expect(tooltip).to_contain_text('Position value')
+    expect(tooltip).to_contain_text('Portfolio weight')
+    expect(tooltip).to_contain_text('Dollar impact')
+    expect(tile).to_have_attribute('aria-describedby', 'hvHeatmapTooltip')
+    page.keyboard.press('Escape')
+    expect(tooltip).to_be_hidden()
+    tile.hover()
+    expect(tooltip).to_be_visible()
+    page.wait_for_function("Math.abs(document.querySelector('.snapshot-card').getBoundingClientRect().height-document.querySelector('.portfolio-movers').getBoundingClientRect().height)<1")
+    snapshot, movers = page.locator('.snapshot-card').bounding_box(), card.bounding_box()
+    assert snapshot['x'] < movers['x'] and abs(snapshot['y'] - movers['y']) < 2
     card.locator('.movers-col').nth(1).locator('.mover-row').first.click()
     expect(page.locator('.ticker-price')).to_be_visible()
     # The top bar's Refresh all stocks also refreshes the market and holding quotes behind Today's top cards.

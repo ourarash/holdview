@@ -23,7 +23,7 @@ export function setupSessionUI({
         `<div class="card setup-card"><h2>Set up your first session</h2><p>` +
         `${
           s.accounts.length
-            ? "Your accounts are imported. Confirm them to begin; you can add investing preferences later."
+            ? "Import account types to begin; investing preferences are optional."
             : "Import your holdings to start a first review."
         }` +
         `</p><p class="help">` +
@@ -34,7 +34,7 @@ export function setupSessionUI({
         }` +
         `</p>` +
         `${button(
-          s.accounts.length ? "Complete setup" : "Import Merrill exports",
+          s.accounts.length ? "Account settings" : "Import Merrill exports",
           s.accounts.length ? "setup" : "import",
           "",
           true,
@@ -55,7 +55,7 @@ export function setupSessionUI({
       ` policy. Choose a few for full reviews.</p></div><div class="button-row">` +
       `${button(overview ? "Update overview" : "Run portfolio overview", "overview", "", false)}` +
       `${overview ? button("Continue in chat →","chat-artifact",`data-path="${esc(overview.path)}"`) : ""}` +
-      `${button("Setup", "setup")}` +
+      `${button("Review settings", "setup")}` +
       `</div></div>` +
       `${
         !s.policy_known
@@ -114,8 +114,9 @@ export function setupSessionUI({
       };
   }
   function setup() {
+    if (state.view !== "settings") return navigate("settings");
     const s = state.data.setup;
-    if (!s.accounts.length) return;
+    if (!s.accounts.length) { $("#mainContent").innerHTML = `<section class="card"><h2>Settings</h2><p>Import accounts to edit their names, owners and review preferences.</p>${button("Back to Today", "home")}</section>`; return; }
     const questions = [
       ["How long do you plan to keep this money invested?", "horizon", "For example: at least 10 years"],
       [
@@ -138,10 +139,9 @@ export function setupSessionUI({
       value && !["unknown", "not specified", "i'm not sure yet"].includes(String(value).trim().toLowerCase())
         ? value
         : "";
-    modal(
-      "Confirm your accounts",
-      `<form id="setupForm"><p>These accounts came from your import. Confirm the account types to` +
-        ` start your first session.</p><div class="setup-accounts">` +
+    const settingsPage = (html) => { $("#mainContent").innerHTML = `<div class="hv-history-header"><div><button type="button" class="text-button" data-view="home">← Back to Today</button><h1>Settings</h1><p class="help">Account names, owners and optional investing preferences.</p></div></div><section class="card">${html}</section>`; };
+    settingsPage(
+      `<form id="setupForm"><p class="help">Account types come from your broker imports.</p><div class="setup-accounts">` +
         "".concat(
           s.accounts
             .map(
@@ -160,9 +160,7 @@ export function setupSessionUI({
             )
             .join(""),
         ) +
-        `</div><label class="setup-confirm"><input name="confirm_accounts" type="checkbox" ` +
-        `${s.accounts_confirmed ? "checked" : ""}` +
-        ` required> These are my accounts and the types are correct</label><details` +
+        `</div><details` +
         ` class="setup-section"><summary>Add investing preferences <span` +
         ` class="muted">optional</span></summary><p class="help">These help tailor reviews to your` +
         ` goals. Leave anything blank if you're unsure; we'll keep it unknown. You can return here` +
@@ -192,7 +190,7 @@ export function setupSessionUI({
         `</select></label></div>` +
         `</details><details class="setup-section setup-rename"${state.openRename ? " open" : ""}><summary>Rename accounts <span` +
         ` class="muted">optional</span></summary>` +
-        `${s.accounts.map((a, i) => field(`${a.label} · ${a.masked}`, `account_${i}`, "text", a.label)).join("")}` +
+        `${s.accounts.map((a, i) => `<div class="setup-account-fields">${field(`${a.label} · ${a.masked}`, `account_${i}`, "text", a.label)}${field(`Owner name for ${a.label}`, `owner_${i}`, "text", a.owner || "")}</div>`).join("")}` +
         `</details><details class="setup-section" id="setupOptions"><summary>Options</summary><p` +
         ` class="help">These are configurable review defaults, not confirmed personal investment` +
         ` limits.</p>` +
@@ -218,8 +216,8 @@ export function setupSessionUI({
           'min="1" max="20" required',
         )}` +
         `</details><div class="setup-footer"><button class="primary-pill" type="submit">` +
-        `${s.ready ? "Save changes" : "Start my first session"}` +
-        `</button><span class="help">Only account confirmation is required.</span></div></form>`,
+        `Save changes` +
+        `</button><span class="help">Preferences are optional; leave uncertain answers blank.</span></div></form>`,
     );
     const form = $("#setupForm");
     form.querySelectorAll("[data-unsure]").forEach(
@@ -233,18 +231,20 @@ export function setupSessionUI({
       e.preventDefault();
       formTask(form, async () => {
         const data = Object.fromEntries(new FormData(form));
-        data.confirm_accounts = form.elements.confirm_accounts.checked;
+        data.confirm_accounts = true;
         data.accounts = s.accounts.map((a, i) => ({
           broker: a.broker,
           account: a.account,
           account_type: a.account_type,
           label: data["account_" + i],
+          owner: data["owner_" + i],
         }));
         for (const key of ["position_cap_pct", "stock_sector_cap_pct"])
           if (data[key] === s.caps[key]) delete data[key];
         await api("/api/setup", data);
-        $("#modal").close();
-        await refresh();
+        await refresh(false);
+        navigate("home");
+        toast("Settings saved");
       });
     };
   }
@@ -348,5 +348,5 @@ export function setupSessionUI({
     } else return false;
     return true;
   }
-  return { card, mount, action };
+  return { card, mount, action, settings: setup };
 }

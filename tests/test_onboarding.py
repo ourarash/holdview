@@ -97,6 +97,7 @@ def test_setup_preserves_user_policy_and_is_required_again_for_new_account(demo)
     accounts.append({**accounts[0], 'account':'SYNTH-NEW'})
     demo.put_rows('accounts.csv', accounts)
     assert not setup_state(demo)['accounts_confirmed']
+    assert setup_state(demo)['ready']  # New imports do not require a redundant confirmation modal.
     with pytest.raises(ValueError, match='confirmation'):
         save_setup(demo, request)
 
@@ -161,3 +162,11 @@ def test_overview_is_one_turn_and_uses_only_frozen_code_numbers(demo):
     with pytest.raises(ValueError, match='valid code-calculated fact'):
         verify_overview('```holdview-overview\n'+json.dumps({'ranked':[{'ticker':'NVDA','reason_tags':['tax_loss'],'fact_ids':['NVDA:weight_total']}]})+'\n```', provenance['facts'])
     jobs.close()
+
+
+def test_imported_account_types_allow_review_without_a_confirmation_step(store):
+    from holdview.imports import import_csv
+    import_csv(store, {'kind':'positions', 'content':'broker,account,account_type,as_of,ticker,asset_type,shares,price,cost_basis\nSchwab,Synthetic,taxable,2026-11-27,TEST,stock,1,10,8\n'})
+    setup = setup_state(store)
+    assert setup['ready'] and not setup['accounts_confirmed']
+    assert not setup['policy_known'] and not setup['sec_ready']

@@ -1,3 +1,5 @@
+import { readableCoverage, reviewQueueSummary, reviewRules } from './review-explanations.js';
+import { todayCards } from './today-layout.js';
 // Home in three tabs: Today (balances, what changed, what needs you), News (filings, insider trades, macro),
 // and To do (files and documents you can add). The top navigation already has a Portfolio page, so balances
 // live on Today rather than a second Portfolio tab.
@@ -38,6 +40,7 @@ export function homeDashboard({
         `</div></section>`) +
       inbox
     );
+  const hasBriefing = [...(state.data.jobs || []), ...(state.data.reviews || [])].some(r => r.kind === "portfolio_briefing");
   const queue = p.queue.filter((q) => q.needs_attention);
   const firstRows = (rows) =>
     queueRows(rows.slice(0, FIRST_ROWS)) +
@@ -60,29 +63,7 @@ export function homeDashboard({
     if (item.status === "confirmed" && item.date >= p.session.date)
       milestones.push({ date: item.date, label: `${item.ticker} earnings on ${item.date}` });
   milestones.sort((a, b) => a.date.localeCompare(b.date));
-  const changes =
-    `<details class="snapshot-details" ${p.changes.length ? "open" : ""}><summary>What changed` +
-    `${p.changes.length ? " · " + p.changes.length : ""}` +
-    `</summary><p class="help">Compared with the previous distinct positions for each account; share` +
-    ` changes aren't assumed to be trades.</p>` +
-    "".concat(
-      p.changes.length
-        ? `<ul class="home-changes-list">` +
-            p.changes
-              .map(
-                (c) =>
-                  `<li><button class="ticker-link" data-ticker="${esc(c.ticker)}">${esc(c.ticker)}</button> ` +
-                  `<span>${esc(c.detail)}</span> <small>${esc(c.account)}</small></li>`,
-              )
-              .join("") +
-            `</ul>`
-        : `<p class="muted">${p.baseline ? "Baseline, nothing to compare yet." : "No changes since the previous distinct positions."}</p>`,
-    ) +
-    `</details>`;
-  const coverage = `<details class="snapshot-details"><summary class="account-freshness">Account coverage · ${p.snapshot.accounts
-    .map((a) => `${a.broker} · ${a.nickname || a.registration || "Account"} ${a.as_of || "date unavailable"}`)
-    .map(esc)
-    .join(" · ")}</summary>${accountCards(p)}</details>`;
+  const coverage = readableCoverage(p, currentScope(state), esc);
   const session =
     `<section class="card session-queue" aria-label="Weekly session"><div` +
     ` class="card-header"><div><h2>Holdings to review</h2>` +
@@ -97,13 +78,14 @@ export function homeDashboard({
     `${
       caught
         ? "Your selected holdings have recorded decisions."
-        : "Refresh your evidence, then review the holdings that need a decision."
+        : reviewQueueSummary(p)
     }` +
     `</p></div><div class="button-row">` +
-    `${button("Review all flagged", "review-all")}` +
+    `${!hasBriefing ? button("Run briefing", "portfolio-briefing", 'title="Analyze all accounts, risks and tax sequencing"') : ""}${button("Review all", "review-all")}` +
     `${button("Review next", "weekly", "", !caught)}` +
     `</div></div>` +
     `` +
+    reviewRules(p) +
     `<div id="weeklyPanel">` +
     `${weekly}` +
     `</div>` +
@@ -142,13 +124,10 @@ export function homeDashboard({
                 : "",
             ),
     ) +
-    `<details class="quiet-holdings"><summary>Quiet holdings</summary>` +
-    `${
-      p.queue
-        .filter((q) => !q.needs_attention)
-        .map((q) => button(q.ticker + " · Review anyway", "ticker", `data-symbol="${esc(q.ticker)}"`))
-        .join("") || "<p>None</p>"
-    }` +
+    `<details class="quiet-holdings"><summary>Quiet holdings · ${p.queue.filter(q=>!q.needs_attention&&!q.watchlist).length}</summary>` +
+    `<p class="help hv-quiet-explanation">These holdings have no current review trigger and are outside this session’s first-review batch. Some may never have been reviewed. Open any holding whenever you want to review it.</p>` +
+    `${p.queue.filter(q=>!q.needs_attention&&!q.watchlist).map(q=>button(q.ticker+" · Review anyway","ticker",`data-symbol="${esc(q.ticker)}"`)).join("")||"<p class=\"help\">No quiet holdings in this session.</p>"}` +
+    `${p.queue.some(q=>!q.needs_attention&&q.quiet_triggers?.length)?`<p class="help hv-quiet-explanation">Routine updates on positions below ${esc(String(p.settings.minor_position_pct))}% of the portfolio may stay here; saved rule breaches still appear in the main queue.</p>`:""}` +
     `</details></section>`;
   const radar = state.data.home_radar || {};
   const jobsBriefing = [...(state.data.jobs || [])]
@@ -159,18 +138,8 @@ export function homeDashboard({
     .sort((a, b) => (b.created || "").localeCompare(a.created || ""))[0];
   const latestBriefingJob = jobsBriefing || (savedBriefing ? { ...savedBriefing, status: "completed" } : null);
   const pb = latestBriefingJob?.portfolio_briefing;
-  const taxPrefs = Object.entries(state.data.setup?.tax_preferences || {});
-  const curTaxPref = state.data.setup?.tax_preference || "";
-  const taxBar = taxPrefs.length
-    ? `<div class="briefing-tax-bar"><span>Rebalancing preference:</span>${taxPrefs
-        .map(
-          ([k, label]) =>
-            `<button class="filter-pill ${curTaxPref === k ? "active" : ""}" data-action="set-tax-pref" data-pref="${esc(k)}">${esc(label)}</button>`,
-        )
-        .join("")}</div>`
-    : "";
   const activeBriefing = latestBriefingJob && ["queued", "running"].includes(latestBriefingJob.status);
-  const briefingCard =
+  const briefingCard = !hasBriefing ? "" :
     `<section class="card portfolio-briefing-card" aria-label="Portfolio Analyst Briefing"><div class="card-header"><div>` +
     `<h2>${esc(pb?.title || "Portfolio Analyst Briefing")}</h2>` +
     `<p class="card-subtitle${activeBriefing ? " shimmer-text" : ""}">${esc(pb?.summary || (activeBriefing ? "Analyzing all holdings, caps, sectors, and tax lots…" : "Get one plain-English view across all accounts, risks, and tax sequencing."))}</p>` +
@@ -180,7 +149,7 @@ export function homeDashboard({
     `</div></div>` +
     `${pb && (pb.healthy || pb.risk || pb.sequencing) ? `<div class="briefing-grid"><div class="briefing-box"><h3>What's working</h3><p>${esc(pb.healthy || "—")}</p></div><div class="briefing-box"><h3>Main risks</h3><p>${esc(pb.risk || "—")}</p></div><div class="briefing-box"><h3>Smartest sequencing</h3><p>${esc(pb.sequencing || "—")}</p></div></div>` : ""}` +
     `${pb?.priorities?.length ? `<div class="briefing-priorities">${pb.priorities.map((pr) => `<button class="briefing-priority-chip" data-ticker="${esc(pr.ticker)}" title="${esc(pr.reason || "")}"><strong>${esc(pr.ticker)}</strong> <span>${esc(pr.hint || pr.reason || "")}</span></button>`).join("")}</div>` : ""}` +
-    `${taxBar}</section>`;
+    `</section>`;
 
   const tail = radar.tail;
   // Plain names for SEC form codes, so "8-K" says what it is.
@@ -274,11 +243,12 @@ export function homeDashboard({
     today:
       `<div data-market-outlook>${marketOutlookCard(state.data.market_outlook, esc)}</div>` +
       accountScopeBar(state, esc) +
-      `<div data-portfolio-movers>${portfolioMoversCard(state, esc, currentScope(state))}</div>` +
-      snapshot(`${coverage}${changes}`, { compact: true }) +
-      `<details class="card home-session" open><summary>Daily review · ${flagged} flagged</summary>${session}</details>` +
-      upcomingCard +
-      briefingCard,
+      todayCards({
+        movers: `<div data-portfolio-movers>${portfolioMoversCard(state, esc, currentScope(state))}</div>`,
+        snapshot: snapshot(coverage, { compact: true }),
+        review: `<details class="card home-session" open><summary>Daily review · ${flagged} holdings</summary>${session}</details>`,
+      }) +
+      upcomingCard + briefingCard,
     news: (catalystsCard + insiderTradesCard(state, esc) + macroStrip.replace('<details class="card home-macro-strip">', '<details class="card home-macro-strip" open>')) || `<section class="card"><p class="help">No catalysts or headlines captured yet.</p></section>`,
     todo: (todoParts || `<section class="card"><p class="help">Nothing to do: no files waiting and no documents requested.</p></section>`) + history,
   };

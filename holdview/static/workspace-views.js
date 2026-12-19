@@ -1,3 +1,4 @@
+import { reviewReasons } from './review-explanations.js';
 import { holdingViewsLine, latestCaptureFigures } from "./brief-stances.js";
 import { whoElseSlot } from "./who-else.js";
 import { miniSignal } from "./signal-ui.js";
@@ -75,12 +76,7 @@ export function workspaceViews({
             `${q.watchlist ? '<span class="badge badge-info">Watchlist</span>' : ""}` +
             `</div><div class="triage-reasons">` +
             `${
-              q.triggers
-                .map(
-                  (t) =>
-                    `<span class="badge ${/cap|trigger hit|Price moved/.test(t) ? "badge-warn" : "badge-neutral"}">${esc(t)}</span>`,
-                )
-                .join("") || '<span class="muted">First review · this session</span>'
+              reviewReasons(q, holding, state.data, esc)
             }` +
             `</div>${holdingViewsLine({ signal: state.data.signals?.[q.ticker], capture: latestCaptureFigures(state.data.web_sources, q.ticker), esc })}${whoElseSlot(state, q.ticker, esc, "who-else triage-who-else", { plain: true })}</div></div><span class="triage-right num">` +
             `${holding?.value != null ? `${money(holding.value, 0)} · ` : ""}` +
