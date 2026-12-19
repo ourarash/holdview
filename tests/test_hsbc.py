@@ -75,3 +75,20 @@ def test_hsbc_history_and_realized_gains_import(tmp_path):
     assert filled['rows'] == 1
     sale = next(r for r in store.rows('transactions.csv') if r['action'] == 'sell')
     assert (sale['date'], sale['realized_gain']) == ('2025-06-18', '9731.37')
+
+
+def test_saved_tax_treatment_survives_reimport_and_can_be_changed(tmp_path):
+    from holdview.imports import inspect_csv
+    store = Store(tmp_path)
+    import_csv(store, {'content': HOLDINGS, 'filename': 'Holdings.csv'})
+    assert store.rows('accounts.csv')[0]['account_type'] == 'taxable'
+    # HSBC's files don't say an account is an IRA: choosing IRA for the same file is a new import, not a duplicate.
+    retyped = import_csv(store, {'content': HOLDINGS, 'filename': 'Holdings.csv', 'metadata': {'account_types': {'ABC123456': 'IRA'}}})
+    assert not retyped['duplicate']
+    assert store.rows('accounts.csv')[0]['account_type'] == 'IRA'
+    # A later download with no stated treatment keeps the IRA, in the dialog's preview and in the import.
+    newer = HOLDINGS.replace('12/18/2026', '12/19/2026')
+    assert inspect_csv(newer, accounts=store.rows('accounts.csv'))['accounts'][0]['account_type'] == 'IRA'
+    import_csv(store, {'content': newer, 'filename': 'Holdings.csv'})
+    assert store.rows('accounts.csv')[0]['account_type'] == 'IRA'
+    assert import_csv(store, {'content': newer, 'filename': 'Holdings.csv'})['duplicate']

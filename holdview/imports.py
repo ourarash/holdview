@@ -57,11 +57,21 @@ def broker_reader(text, part="positions"):
     return None
 
 
+def saved_account_types(accounts, broker):
+    """The tax treatment Holdview already holds for each of a broker's accounts."""
+    return {a["account"]: a["account_type"] for a in accounts or [] if a.get("broker") == broker and a.get("account_type") in {"IRA", "taxable"}}
+
+
 def inspect_csv(text, skip_rows=0, filename="", asset_types=None, accounts=None):
     from . import fidelity, schwab
     positions = broker_reader(text) if skip_rows == 0 else None
     if positions:
-        return {"broker": positions.BROKER, **positions.preview(text, filename, asset_types), "headers": []}
+        info = positions.preview(text, filename, asset_types)
+        # An account already in Holdview keeps the tax treatment saved for it, since some downloads don't say.
+        saved = saved_account_types(accounts, positions.BROKER)
+        for account in info.get("accounts", []):
+            account["account_type"] = saved.get(account["account"], account["account_type"])
+        return {"broker": positions.BROKER, **info, "headers": []}
     activity = broker_reader(text, "activity") if skip_rows == 0 else None
     if activity:
         act = activity.parse_activity(text, filename)
@@ -217,7 +227,8 @@ def import_csv(store, data):
         kind = "positions"
         types = {r["ticker"]: r["asset_type"] for r in store.rows("asset-types.csv")}
         extra = {"cash": metadata.get("cash", "")} if reader is schwab_awards else {}
-        rows = reader.parse(text, metadata.get("as_of", ""), metadata.get("account_types"), types, data.get("filename", ""), **extra)[0]
+        account_types = {**saved_account_types(store.rows("accounts.csv"), reader.BROKER), **(metadata.get("account_types") or {})}
+        rows = reader.parse(text, metadata.get("as_of", ""), account_types, types, data.get("filename", ""), **extra)[0]
     elif hsbc.detect_realized(text):
         return _import_realized(store, data, hsbc)
     elif hsbc.detect_lots(text):
@@ -266,7 +277,10 @@ def import_csv(store, data):
     if kind == "transactions" and not rows:
         # An empty download is the same text for every period: the period itself is what was imported.
         metadata["empty_period"] = [metadata.get("coverage_start", ""), metadata.get("coverage_end", "")]
-    identity = digest(json.dumps({"content": text, "kind": kind, **({"period": metadata["empty_period"]} if metadata.get("empty_period") else {}), **({"cash": str(metadata["cash"])} if kind == "positions" and metadata.get("cash") else {}), "accounts": sorted({(r["broker"], r["account"]) for r in rows}) if kind != "prices" else [data.get("ticker", ""), data.get("source", "Imported CSV")]}, sort_keys=True))
+    # A new tax treatment for an account already in Holdview is a new import of the same file.
+    saved_types = {(a["broker"], a["account"]): a["account_type"] for a in store.rows("accounts.csv")} if kind == "positions" else {}
+    retyped = sorted({(r["broker"], r["account"], r["account_type"]) for r in rows if saved_types.get((r["broker"], r["account"]), r["account_type"]) != r["account_type"]}) if kind == "positions" else []
+    identity = digest(json.dumps({"content": text, "kind": kind, **({"account_types": retyped} if retyped else {}), **({"period": metadata["empty_period"]} if metadata.get("empty_period") else {}), **({"cash": str(metadata["cash"])} if kind == "positions" and metadata.get("cash") else {}), "accounts": sorted({(r["broker"], r["account"]) for r in rows}) if kind != "prices" else [data.get("ticker", ""), data.get("source", "Imported CSV")]}, sort_keys=True))
     with store.lock:
         if any(x["hash"] == identity for x in store.rows("exports/imports.csv")):
             return {"duplicate": True, "message": "Already imported; original and snapshot preserved"}

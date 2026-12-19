@@ -61,7 +61,9 @@ The plan covers these too.
 - **Vanguard:** Download center → "A spreadsheet-compatible CSV file", a Custom range from the plan's start to today,
   the accounts with a balance → Download. The one file holds holdings and history: import it as `positions FILE
   --as-of YYYY-MM-DD`, then as `activity FILE --start … --end …`.
-- **HSBC:** Brokerage account → Manage my brokerage account (NetXInvestor). Export to Excel from Holdings, History
+- **HSBC:** Brokerage account → Manage my brokerage account (NetXInvestor). Its files don't say whether an account
+  is an IRA; NetXInvestor's Accounts → Profile shows the Plan Type, so choose the tax treatment in the Import dialog
+  the first time. Later imports keep the treatment Holdview already has for an account. Export to Excel from Holdings, History
   (Custom Range), Gain/Loss Unrealized when the plan lists `lots` (one file for the whole account), and Gain/Loss
   Realized for a year with an unfilled sale. Import with `positions`, `activity --start … --end …`, `lots` and
   `closed`. Dismiss its eDelivery prompt with "Remind me later" unless you want it.

@@ -40,7 +40,9 @@ plan check and import: it talks to the running app, which keeps a snapshot and r
      one file twice: `positions FILE --as-of TODAY`, then `activity FILE --start START --end END`.
    - **HSBC:** the files come from NetXInvestor (HSBC brokerage account → Manage my brokerage account → its notice
      about leaving HSBC's site → proceed). If it offers eDelivery, choose "Remind me later". Each page's download
-     icon → Export to Excel: Holdings for `positions`, History (Custom Range) for `activity`.
+     icon → Export to Excel: Holdings for `positions`, History (Custom Range) for `activity`. HSBC's files never say
+     whether an account is an IRA: for an account Holdview doesn't have yet, read Accounts → Profile (Plan Type) and
+     set its tax treatment in the Import dialog. Holdview keeps a saved treatment on later imports.
 4. **Run `plan` again**, then do what it now lists:
    - `lots`: download that holding's lot details and `python3 scripts/holdview_import.py lots FILE...` (several at once is fine).
    - `closed`: download Fidelity Closed positions for that year, or for HSBC Gain/Loss → Realized for that year (Export to
