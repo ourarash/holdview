@@ -167,5 +167,5 @@ def import_pack(store, files, activity_accounts=None):
                           filename=pack['name'], broker='Merrill', accounts={r['account'] for r in pack['rows']},
                           path=str(target.relative_to(store.root)))
         store.append('snapshots/index.csv', {'id': ident, 'created': now(), 'import_hash': digest(json.dumps([p['hash'] for p in result['parsed']]))})
-        return {'duplicate': False, 'rows': sum(len(p['rows']) for p in result['parsed']), 'snapshot': ident, 'summary': result['summary'],
+        return {'duplicate': False, 'import_ids': [p['hash'] for p in result['parsed']], 'rows': sum(len(p['rows']) for p in result['parsed']), 'snapshot': ident, 'summary': result['summary'],
                 'message': 'Imported Merrill pack: '+', '.join(f'{result["summary"][k]} {k.replace("_", " ")}' for k in ('positions','lots','activity_rows','realized_lots'))}

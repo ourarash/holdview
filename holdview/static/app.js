@@ -1,3 +1,4 @@
+import { mountImportHistory, setupImportHistory, recordImportCompletion } from './import-history.js';
 import { chooseScope, toggleAccountList } from "./account-scope.js";
 import {setupReviewDiagrams} from "./review-diagrams.js";
 import {setupDailyRefresh} from "./daily-refresh.js";
@@ -118,6 +119,7 @@ async function api(path, data, extraHeaders = null) {
   const r = await fetch(path, opts);
   const value = await r.json();
   if (!r.ok) throw new Error(value.error || "Request failed");
+  if(data!==undefined&&["/api/import","/api/import/merrill","/api/inbox/import"].includes(path)&&!value.duplicate&&data.kind!=="prices")recordImportCompletion({path,data,value});
   return value;
 }
 async function refreshMarket(tickers) {
@@ -465,6 +467,7 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
       : state.researchMode || "sources";
   else if (view === "journal")
     tab = state.journalMode = ["entries", "scorecard"].includes(tab) ? tab : state.journalMode || "entries";
+  else if (view === "import-history") tab=tab||"all";
   else if (view === "home")
     tab = state.homeTab = ["today", "news", "todo"].includes(tab === "inbox" ? (tab = "todo") : tab) ? tab : state.homeTab || "today";
   else tab = view === "ticker" ? tab || "brief" : "";
@@ -513,6 +516,7 @@ function renderView() {
     marketOutlookUI.mount();
   } else if (state.view === "portfolio")
     content.innerHTML = portfolioView();
+  else if (state.view === "import-history") mountImportHistory({state,api,esc,navigate,root:content}).catch(showError);
   else if (state.view === "news")
     mountNewsPage(content, { state, api, esc, button, toast, showError, modal }).catch(showError);
   else if (state.view === "research") {
@@ -1773,6 +1777,7 @@ function syncTitle() {
       })()
     : route.view === "research" ? "Research" + (route.tab && route.tab !== "sources" ? " · " + cap(route.tab) : "")
     : route.view === "journal" ? (route.tab === "scorecard" ? "Journal · Scorecard" : "Journal")
+    : route.view === "import-history" ? "Import history"
     : route.view === "portfolio" ? "Portfolio"
     : route.view === "news" ? "News"
     : "Today";
@@ -2196,3 +2201,5 @@ setInterval(async () => {
 setupDiagrams();
 
 setupReviewDiagrams({api,esc});
+
+setupImportHistory({state,api,esc,navigate,refresh,render:renderView,toast});

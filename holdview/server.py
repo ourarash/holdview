@@ -638,6 +638,11 @@ def make_server(app, port=0, *, remote_only=False):
                 if path.path == "/api/state":
                     lite = q.get("lite", [""])[0] in {"1", "true"} or self.headers.get("X-Holdview-Lite") == "1"
                     return self.send(app.state(is_phone=remote_only, lite=lite))
+                if path.path == '/api/import-history':
+                    from .import_history import history, comparison
+                    identity = q.get('id', [''])[0]
+                    with app.store.lock:
+                        return self.send(comparison(app.store, identity) if identity else history(app.store))
                 if path.path == "/api/state/section":
                     return self.send(app.state_section(q.get("name", [""])[0], path=q.get("path", [""])[0]))
                 if path.path == '/api/refresh/status':

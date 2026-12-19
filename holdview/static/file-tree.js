@@ -184,7 +184,7 @@ export function fileTree({ files, state, esc }) {
       `</section><section class="tree-role-section" aria-label="Research & Notes"><h3>Research &` +
       ` Notes</h3>` +
       `${researchRows || '<p class="tree-empty">Create a note or add research.</p>'}` +
-      `</section>${imports.length ? `<section class="tree-role-section" aria-label="Imported originals"><h3>Imported originals</h3>${importRows}</section>` : ""}<section class="tree-role-section" aria-label="Policy & Setup"><h3>Policy &` +
+      `</section>${imports.length ? `<section class="tree-role-section" aria-label="Imported originals"><div class="hv-imports-tree-heading"><h3>Imported originals</h3><button type="button" class="text-button" data-action="import-history">History</button></div>${importRows}</section>` : ""}<section class="tree-role-section" aria-label="Policy & Setup"><h3>Policy &` +
       ` Setup</h3>` +
       `${policy.map((f) => row(f)).join("")}` +
       `</section>`) +

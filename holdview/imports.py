@@ -362,7 +362,7 @@ def import_csv(store, data):
         record_import(store, identity, kind, len(rows), snapshot_id, filename=data.get('filename', ''),
                       broker=', '.join(brokers) or activity_broker or metadata.get('broker', ''),
                       accounts=import_accounts, part=kind)
-        return {"duplicate": False, "rows": len(rows), "snapshot": snapshot_id, "message": f"Imported {len(rows)} {kind} rows"}
+        return {"duplicate": False, "import_ids": [identity], "rows": len(rows), "snapshot": snapshot_id, "message": f"Imported {len(rows)} {kind} rows"}
 
 
 def _import_realized(store, data, reader):
@@ -387,6 +387,6 @@ def _import_realized(store, data, reader):
         record_import(store, identity, 'realized', count, filename=data.get('filename', ''),
                       broker=reader.BROKER, accounts=accounts, part=part)
     filled = len(result['filled'])
-    return {'duplicate': False, 'rows': filled, 'unresolved': result['unresolved'],
+    return {'duplicate': False, 'import_ids': [identity], 'rows': filled, 'unresolved': result['unresolved'],
             'message': f"Realized gains added to {filled} sale{'' if filled == 1 else 's'}" +
                        (f"; {len(result['unresolved'])} need sale-level detail" if result['unresolved'] else '')}

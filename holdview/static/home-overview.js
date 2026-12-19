@@ -9,10 +9,10 @@ export function homeOverview({scope:s,esc,money,percent,colors,checked,pricedOn=
   const dates=[...new Set(s.accounts.map(a=>a.as_of).filter(Boolean))];
   const priced=[...new Set(pricedOn.filter(Boolean))].sort();
   const line=updatedLine([
-    dates.length?`Positions from ${dates.map(d=>esc(dayLabel(d))).join(' and ')} import`:'Positions date unavailable',
+    dates.length?`Positions as of ${dates.map(d=>esc(dayLabel(d))).join(' and ')}`:'Positions date unavailable',
     priced.length?`Values at prices from ${esc(dayLabel(priced.at(-1)))}`:'',
   ],{esc,cls:'home-dates',title:'Share counts come from your last broker import and change only when you import again. Values use the latest saved price for each holding; today’s change uses the same live quotes as Your movers.'});
-  const lineWithSlot=line.replace(/<\/p>$/,`<span data-snapshot-checked>${checked?` · Today’s change checked ${when(checked)}`:''}</span></p>`);
+  const lineWithSlot=line.replace(/<\/p>$/,` <button type="button" class="text-button hv-import-history-link" data-action="import-history">Import history →</button><span data-snapshot-checked>${checked?` · Today’s change checked ${when(checked)}`:''}</span></p>`);
   return `${lineWithSlot}
   <div class="home-diagrams"><section aria-label="Asset mix"><h3>Asset mix</h3>
   ${s.values_complete?`<div class="allocation-line" aria-label="Asset allocation">${positive.map((c,i)=>`<span aria-label="${esc(c.label)}: ${percent(c.weight_scope)}" style="flex:${c.weight_scope} 1 0;background:${colors[i%colors.length]}"></span>`).join('')}</div>`:'<p class="help">Some position values are missing. The allocation bar is unavailable.</p>'}

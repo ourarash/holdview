@@ -44,7 +44,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
         );
       else
         navigate(
-          ["home", "portfolio", "news", "research", "journal"].includes(route.view) ? route.view : "home",
+          ["home", "portfolio", "news", "research", "journal", "import-history"].includes(route.view) ? route.view : "home",
           "",
           route.view === "research"
             ? ["sources", "reviews", "briefs", "digests", "investigations", "following", "claims"].includes(route.tab)
@@ -54,7 +54,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
               ? route.tab === "scorecard"
                 ? "scorecard"
                 : "entries"
-              : route.view === "home" || !route.view
+              : route.view === "import-history" ? route.tab : route.view === "home" || !route.view
                 ? route.tab
                 : undefined,
         );

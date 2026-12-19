@@ -33,3 +33,14 @@ def test_manual_mapping_records_the_original_filename(browser_page, app):
     row = app['store'].rows('exports/imports.csv')[0]
     assert row['filename'] == 'My mapped positions.csv' and row['broker'] == 'Schwab'
     expect(page.get_by_role('button', name='Schwab · Positions · My mapped positions.csv', exact=True)).to_be_visible()
+
+    confirmation = page.locator('#hvImportComplete')
+    expect(confirmation).to_contain_text('My mapped positions.csv')
+    confirmation.get_by_role('button', name='Review changes', exact=True).click()
+    expect(page.locator('.hv-history-header h1')).to_have_text('My mapped positions.csv')
+    expect(page.get_by_role('heading', name='What changed', exact=True)).to_be_visible()
+    expect(page.get_by_role('dialog')).not_to_be_visible()
+    page.reload()
+    expect(page.locator('.hv-history-header h1')).to_have_text('My mapped positions.csv')
+    page.get_by_role('button', name='Open saved original', exact=True).click()
+    expect(page.locator('#mainContent pre')).to_contain_text('Synthetic account')

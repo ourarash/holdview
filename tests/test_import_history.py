@@ -88,3 +88,38 @@ def test_backfill_matches_normalized_text_and_only_changes_registry_metadata(sto
     saved = store.rows('exports/imports.csv')[0]
     assert {k: saved[k] for k in fields} == {k: rows[0][k] for k in fields}
     assert saved['filename'] == 'Readable.csv' and saved['broker'] == 'Fidelity'
+
+
+def test_history_compares_the_selected_saved_import_not_live_positions(store):
+    from holdview.import_history import comparison, history
+    from holdview.imports import SCHEMAS
+    base = {'account': 'SYNTH-SAME', 'account_type': 'taxable', 'as_of': '2026-11-01',
+            'ticker': 'TEST', 'asset_type': 'stock', 'shares': '2', 'price': '10', 'cost_basis': '12'}
+    def positions(rows, name):
+        return import_csv(store, {'kind': 'positions', 'filename': name,
+                                 'content': csv_text(rows, SCHEMAS['positions'])})
+    first = positions([{**base, 'broker': b} for b in ('Schwab', 'Merrill')], 'First.csv')
+    second = positions([{**base, 'broker': 'Schwab', 'shares': '3', 'price': '12'}], 'Second.csv')
+    identity = second['import_ids'][0]
+    before = comparison(store, identity)
+    shares = [c for c in before['portfolio']['changes'] if c['kind'] == 'shares']
+    assert [(c['broker'], c['before'], c['after'], c['delta']) for c in shares] == [('Schwab', '2', '3', '1')]
+    positions([{**base, 'broker': 'Schwab', 'shares': '9', 'price': '100'}], 'Third.csv')
+    assert comparison(store, identity) == before
+    assert history(store)['records'][0]['label'] == 'Third.csv'
+    assert comparison(store, first['import_ids'][0])['portfolio']['baseline']
+
+
+def test_history_does_not_invent_weights_when_import_prices_are_missing(store):
+    from holdview.import_history import comparison
+    from holdview.imports import SCHEMAS
+    row = {'broker': 'Schwab', 'account': 'SYNTH', 'account_type': 'taxable', 'as_of': '2026-11-01',
+           'ticker': 'TEST', 'asset_type': 'stock', 'shares': '2', 'price': '10', 'cost_basis': ''}
+    missing = {**row, 'ticker': 'UNKNOWN', 'price': ''}
+    for shares in ('2', '3'):
+        result = import_csv(store, {'kind': 'positions', 'content': csv_text([{**row, 'shares': shares}, missing], SCHEMAS['positions'])})
+    saved = comparison(store, result['import_ids'][0])['portfolio']
+    assert not any(c['kind'] == 'weight' for c in saved['changes'])
+    assert all(h['weight_total'] is None for h in saved['holdings'])
+    with pytest.raises(ValueError, match='Import not found'):
+        comparison(store, '../unknown')

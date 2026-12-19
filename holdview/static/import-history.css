@@ -1,0 +1,528 @@
+/* Saved import history and before/after comparisons. */
+.hv-readable-changes {
+  border-top: 1px solid var(--border);
+  padding-top: 17px;
+  margin-top: 19px;
+}
+
+.hv-changes-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hv-changes-heading h3 {
+  font-size: 14px;
+  margin: 0;
+  font-weight: 600;
+}
+
+.hv-changes-heading > span {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.hv-changes-summary {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin: 6px 0 9px;
+}
+
+.hv-change-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hv-change-holding {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.hv-change-holding .ticker-pill {
+  flex: none;
+  min-width: 49px;
+  text-align: center;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.hv-change-account {
+  font-size: 11px;
+  color: var(--text-muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hv-change-account > span {
+  color: var(--text-soft);
+}
+
+.hv-change-comparison {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 7px 0 0 59px;
+  font-size: 12px;
+}
+
+.hv-change-label {
+  font-size: 10px;
+  color: var(--text-muted);
+  min-width: 38px;
+}
+
+.hv-change-values {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.hv-change-before {
+  color: var(--text-muted);
+}
+
+.hv-change-arrow {
+  color: var(--text-muted);
+}
+
+.hv-change-values strong {
+  font-weight: 550;
+  color: var(--text-main);
+}
+
+.hv-change-delta {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-soft);
+  background: var(--surface-muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.hv-changes-more {
+  margin: 10px 0 4px;
+}
+
+.hv-changes-more > summary {
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.hv-imported-positions,
+.hv-price-changes {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--surface-note);
+}
+
+.hv-imported-positions > summary,
+.hv-price-changes > summary {
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.hv-imported-positions > summary small {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.hv-price-changes > summary small {
+  color: var(--text-muted);
+  margin-left: 6px;
+}
+
+.hv-imported-intro {
+  font-size: 11px;
+  margin: 11px 0 5px;
+}
+
+.hv-imported-account {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hv-imported-account:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.hv-imported-account > summary {
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.hv-imported-account > summary strong {
+  font-weight: 550;
+}
+
+.hv-imported-account > summary small {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-left: 8px;
+}
+
+.hv-imported-tickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 0 0 14px;
+}
+
+.hv-imported-tickers .ticker-pill {
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.hv-changes-about {
+  margin-top: 13px;
+}
+
+.hv-changes-about > summary {
+  font-size: 10px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.hv-changes-about .help {
+  font-size: 11px;
+  max-width: 70ch;
+  line-height: 1.65;
+  margin: 9px 0 0;
+}
+
+@media (max-width: 700px) {
+  .hv-change-comparison {
+    margin-left: 0;
+    gap: 8px;
+  }
+  .hv-change-delta {
+    margin-left: 0;
+  }
+  .hv-imported-positions > summary small {
+    display: block;
+    margin: 4px 0 0 14px;
+  }
+}
+
+/* What changed is a full-width card after the overview, rather than part of Snapshot. */
+.hv-readable-changes {
+  margin-top: 0;
+  padding: 22px 24px;
+  border-top: 1px solid var(--border);
+}
+
+.hv-changes-heading h2 {
+  font-size: 17px;
+  margin: 0;
+  font-weight: 600;
+}
+
+.hv-changes-heading > span {
+  font-size: 11px;
+}
+
+.hv-changes-summary {
+  font-size: 12px;
+  margin: 7px 0 9px;
+}
+
+.hv-change-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(320px, 1.25fr);
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.hv-change-comparison {
+  margin: 0;
+  gap: 14px;
+}
+
+.hv-change-account {
+  font-size: 12px;
+}
+
+.hv-change-label {
+  font-size: 11px;
+  min-width: 75px;
+}
+
+.hv-change-values {
+  font-size: 13px;
+}
+
+.hv-change-delta {
+  font-size: 11px;
+}
+
+.hv-changes-more > summary,
+.hv-imported-positions > summary,
+.hv-price-changes > summary {
+  font-size: 12px;
+}
+
+.hv-imported-positions > summary small {
+  font-size: 11px;
+}
+
+.hv-imported-account > summary {
+  font-size: 12px;
+}
+
+.hv-changes-about > summary {
+  font-size: 11px;
+}
+
+@container (max-width:700px) {
+  .hv-change-row {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .hv-change-comparison {
+    margin-left: 0;
+  }
+  .hv-change-delta {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 700px) {
+  .hv-readable-changes {
+    padding: 18px;
+  }
+  .hv-change-row {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .hv-change-comparison {
+    margin-left: 0;
+  }
+  .hv-change-label {
+    min-width: 52px;
+  }
+  .hv-change-delta {
+    margin-left: 0;
+  }
+  .hv-change-account {
+    font-size: 11px;
+  }
+  .hv-change-values {
+    font-size: 12px;
+  }
+}
+
+.hv-import-history-link {
+  font-size: 11px;
+  margin-left: 12px;
+  white-space: nowrap;
+  color: var(--text-soft);
+}
+
+.hv-imports-tree-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hv-imports-tree-heading .text-button {
+  font-size: 10px;
+}
+
+.hv-imports-tree-heading h3 {
+  min-width: 0;
+}
+
+.hv-history-header > div:first-child {
+  min-width: 0;
+}
+
+.hv-history-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  margin: 16px 0 25px;
+}
+
+.hv-history-header h1 {
+  overflow-wrap: anywhere;
+  font-size: 25px;
+  letter-spacing: -0.5px;
+  font-weight: 600;
+  margin: 12px 0 5px;
+}
+
+.hv-history-header .help {
+  font-size: 12px;
+  margin: 0;
+}
+
+.hv-history-header > .button-row {
+  margin-top: 18px;
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.hv-history-header .text-button {
+  font-size: 12px;
+}
+
+.hv-history-list {
+  padding: 4px 20px;
+}
+
+.hv-history-record {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.hv-history-record:last-child {
+  border-bottom: 0;
+}
+
+.hv-history-record-main {
+  min-width: 0;
+}
+
+.hv-history-record-main > strong {
+  font-size: 13px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  display: block;
+}
+
+.hv-history-record-meta {
+  display: grid;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 8px;
+}
+
+.hv-history-record-meta > span:first-child {
+  color: var(--text-soft);
+}
+
+.hv-history-record > .button-row {
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.hv-history-record .button-row button {
+  font-size: 11px;
+}
+
+.hv-import-summary {
+  display: grid;
+  grid-template-columns: 2fr 0.7fr 0.7fr auto;
+  gap: 20px;
+  align-items: center;
+}
+
+.hv-import-summary span {
+  font-size: 10px;
+  color: var(--text-muted);
+  display: block;
+  margin-bottom: 5px;
+}
+
+.hv-import-summary strong {
+  display: block;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.hv-import-complete {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  margin: 0 0 16px;
+  border: 1px solid color-mix(in srgb, var(--success) 40%, var(--border));
+  border-radius: 9px;
+  background: var(--surface-note);
+}
+
+.hv-import-complete > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.hv-import-complete strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.hv-import-complete span {
+  display: block;
+  font-size: 11px;
+  margin-top: 3px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.hv-import-complete > .pill-btn {
+  flex: none;
+  font-size: 12px;
+}
+
+.hv-import-complete > .icon-btn {
+  flex: none;
+}
+
+@media (max-width: 700px) {
+  .hv-history-header {
+    display: block;
+  }
+  .hv-history-header > .button-row {
+    margin-top: 14px;
+  }
+  .hv-history-record {
+    display: block;
+    padding: 17px 0;
+  }
+  .hv-history-record > .button-row {
+    justify-content: flex-start;
+    margin-top: 13px;
+  }
+  .hv-import-summary {
+    grid-template-columns: 1fr 1fr;
+    gap: 17px;
+  }
+  .hv-import-complete {
+    flex-wrap: wrap;
+    gap: 9px;
+  }
+  .hv-import-complete > div {
+    flex-basis: 100%;
+  }
+  .hv-import-complete > .icon-btn {
+    margin-left: auto;
+  }
+  .hv-import-history-link {
+    display: inline-flex;
+    margin: 6px 8px 0 0;
+  }
+  .hv-history-header h1 {
+    font-size: 22px;
+  }
+}
