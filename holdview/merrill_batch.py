@@ -48,9 +48,9 @@ class MerrillBatch:
         self._state['events'].append({'id': uid(), 'at': now(), 'role': role, 'kind': kind, 'text': text, **marks})
         self._save()
 
-    def status(self):
+    def status(self, *, include_history=True):
         with self.lock:
-            return {**deepcopy(self._state), 'history': self.history.view()}
+            return {**deepcopy(self._state), 'history': self.history.view() if include_history else {}}
 
     def stop(self, batch_id=None):
         with self.lock:

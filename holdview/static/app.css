@@ -4,6 +4,18 @@
 [hidden] {
   display: none !important;
 }
+.workspace-cache-status {
+  position: absolute;
+  top: 100%;
+  right: 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.workspace-cache-status button {
+  font-size: inherit;
+  padding: 0;
+}
 
 :root,
 [data-theme="graphite-light"] {

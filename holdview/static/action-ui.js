@@ -58,7 +58,9 @@ function plainReason(text) {
 
 export function setupActionUI({ state, api, esc, modal, button, showError }) {
   async function show(ticker) {
-    const a = state.data.actions?.[ticker] || (await api("/api/action?ticker=" + encodeURIComponent(ticker)));
+    // A saved Today view may predate a new review; details use the current local facts.
+    const a = await api("/api/action?ticker=" + encodeURIComponent(ticker));
+    state.data.actions = {...state.data.actions, [ticker]: a};
     const name = actionName(a.label);
     const when = new Date(a.created);
     const clock = Number.isNaN(when.getTime()) ? "" : when.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });

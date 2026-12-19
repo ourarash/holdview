@@ -10,10 +10,14 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
   menu.role = "menu";
   menu.hidden = true;
   document.body.append(menu);
-  let anchor;
+  let anchor, pendingRender = false;
   function close() {
     menu.hidden = true;
     anchor?.setAttribute("aria-expanded", "false");
+    if (pendingRender) {
+      pendingRender = false;
+      queueMicrotask(() => render());
+    }
   }
   async function copy(text) {
     // Same clipboard fallback as Proseview for local/private browser contexts.
@@ -219,13 +223,18 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
       Math.max(8, Math.min(point?.y || rect.bottom, innerHeight - menu.offsetHeight - 8)) + "px";
     menu.querySelector("button").focus();
   }
-  function render() {
+  function render({background = false} = {}) {
+    if (background && !menu.hidden) { pendingRender = true; return; }
+    pendingRender = false;
     close();
     state.expandedFileGroups ??= new Map();
     for (const group of document.querySelectorAll("#fileTree details[data-tree-key]"))
       state.expandedFileGroups.set(group.dataset.treeKey, group.open);
     state.sidebarMode ??= localStorage.getItem("holdview-sidebar-mode") || "role";
-    $("#fileTree").innerHTML = fileTree({ files: state.data.files, state, esc });
+    const loading = state.data.deferred?.includes("files");
+    $("#fileTree").setAttribute("aria-busy", String(Boolean(loading)));
+    $("#fileTree").innerHTML = (state.data.file_scan_error ? '<p class="help" role="status">Files could not be updated. Refresh to retry.</p>' : "") +
+      (loading && !state.data.files.length ? '<p class="help" role="status">Loading files…</p>' : fileTree({ files: state.data.files, state, esc }));
     $("#workspaceLabel").textContent = state.data.workspace.split("/").pop();
     $("#workspaceLabel").title = state.data.workspace;
     if (!$("#showDataFiles")) {

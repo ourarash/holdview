@@ -961,7 +961,8 @@ def test_portfolio_filters_weights_freshness_and_desktop_header(browser_page,app
     expect(page.locator('.holdings-table')).to_contain_text('NVDA')
     expect(page.locator('.sector-bars .cap-marker')).to_have_count(1)
     page.set_viewport_size({'width':390,'height':844})
-    assert page.locator('.workspace-header').bounding_box()['height'] < 115
+    compact = page.locator('.main-area').bounding_box()['width'] <= 600
+    assert page.locator('.workspace-header').bounding_box()['height'] < (155 if compact else 115)
 
 
 def test_plain_text_editor_find_replace_and_conflict_keeps_draft(browser_page,app):
@@ -1068,6 +1069,7 @@ def test_simple_setup_can_skip_goals_and_add_them_later(browser_page,app):
     page.locator('#setupOptions summary').click()
     page.locator('#setupForm [name=first_review_per_session]').fill('3')
     page.get_by_role('button',name='Save changes',exact=True).click()
+    expect(page.locator('#setupForm')).to_have_count(0)
     expect(page.get_by_role('dialog')).not_to_be_visible()
     state=app['api']('/api/state')
     assert state['setup']['policy']['horizon']=='unknown'

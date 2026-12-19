@@ -116,7 +116,7 @@ def app(tmp_path, request):
 
 
 @pytest.fixture
-def browser_page(page,app):
+def browser_page(app,page):
     page.set_viewport_size({'width':1440,'height':1000})
     # External market refreshes are exercised separately with recording adapters.
     page.route('**/api/prices/refresh-all',lambda route:route.fulfill(json={'results':{},'errors':{},'quotes':{}}))
@@ -127,5 +127,11 @@ def browser_page(page,app):
     # Wait for initial state/route hydration before a test writes fixture files.
     # A visible toolbar alone does not mean the first state request has finished.
     page.locator('#appShell:not([inert])').wait_for(state='attached')
+    # Most product tests start from a settled demo workspace. Dedicated startup
+    # tests reload with held requests to exercise the earlier, interactive view.
+    page.wait_for_function('document.querySelector("#fileTree")?.getAttribute("aria-busy") === "false"')
     yield page
+    # Cached startup deliberately leaves revalidation in flight. Finish intercepted
+    # route handlers before the disposable server is shut down during teardown.
+    page.unroute_all(behavior='wait')
     assert not errors,errors

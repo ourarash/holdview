@@ -1,7 +1,7 @@
 import { setupHeatmapDetails } from './heatmap-details.js';
 import { mountImportHistory, setupImportHistory, recordImportCompletion } from './import-history.js';
 import { setupTodayLayout } from './today-layout.js';
-import { setupAccountPicker } from './account-picker.js';
+import { setupAccountPicker, refreshAccountPicker } from './account-picker.js';
 import { chooseScope, toggleAccountList } from "./account-scope.js";
 import {setupReviewDiagrams} from "./review-diagrams.js";
 import {setupDailyRefresh} from "./daily-refresh.js";
@@ -314,7 +314,68 @@ async function loadDeferredSections(seq, deferred) {
         .catch(() => {}),
     );
   }
+  for (const name of ["files", "inbox"].filter((name) => list.includes(name))) {
+    tasks.push(api("/api/state/section?name=" + name)
+      .then((res) => {
+        if (state._refreshSeq !== seq || !state.data) return;
+        const previousFiles = state.data.files;
+        state.data[name] = res[name];
+        state.data.deferred = (state.data.deferred || []).filter((key) => key !== name);
+        if (name === "files") { renderFiles({background: true}); renderContexts(); }
+        if (name === "inbox") {
+          const slot = $("#homeInbox");
+          if (slot) {
+            const banner = inboxBanner({data: state.data, esc, button});
+            slot.innerHTML = banner ? `<details class="card" open><summary>Files to import</summary>${banner}</details>` :
+              (slot.parentElement.querySelector('.home-documents') ? "" : '<section class="card"><p class="help">Nothing to do: no files waiting and no documents requested.</p></section>');
+          }
+        }
+        if (name === "files" && state.view === "research") renderBackgroundView();
+        if (name === "files" && state.view === "ticker" && ["brief", "files"].includes(state.tab)) {
+          const relevant = (files) => files.filter((file) => state.tab === 'brief' ? file.path === `briefs/${state.ticker}.md` : file.tickers?.includes(state.ticker)).map((file) => file.path).sort();
+          if (JSON.stringify(relevant(previousFiles)) !== JSON.stringify(relevant(res.files)) || $("#tickerContent [data-files-loading]")) {
+            const template = document.createElement('template');
+            template.innerHTML = tickerView();
+            const menu = $('.ticker-more-menu'), updated = template.content.querySelector('.ticker-more-menu');
+            if (menu && updated) menu.replaceChildren(...updated.childNodes);
+            rememberBriefPosition();
+            loadTickerTab().catch(showError);
+          }
+        }
+      })
+      .catch(() => {
+        if (state._refreshSeq !== seq || !state.data) return;
+        state.data.deferred = (state.data.deferred || []).filter((key) => key !== name);
+        if (name === "files") {
+          state.data.file_scan_error = true; renderFiles({background: true});
+          const waiting = $("#tickerContent [data-files-loading]");
+          if (waiting) waiting.textContent = "Saved files could not be checked. Refresh to retry.";
+        }
+      }));
+  }
   await Promise.allSettled(tasks);
+}
+
+function renderBackgroundView() {
+  // A late refresh must not replace an editor, chart, open account picker or an active form.
+  if (state.view === 'research' && ['claims', 'following'].includes(state.researchMode)) return;
+  if (["home", "portfolio", "research", "journal"].includes(state.view) &&
+      !document.activeElement?.closest("#mainContent")) renderView();
+}
+
+function savedDataStatus(failed = false) {
+  const status = $("#workspaceCacheStatus"), cached = state.data?.startup_cache;
+  status.hidden = !cached;
+  if (!cached) return;
+  const saved = new Date(cached.saved_at).toLocaleString();
+  status.title = `Saved ${saved}. Fresh workspace data loads in the background.`;
+  status.textContent = `Showing saved data · ${failed ? "Update failed. " : "Updating…"}`;
+  if (failed) {
+    const retry = document.createElement("button");
+    retry.className = "text-button"; retry.textContent = "Retry";
+    retry.onclick = () => { savedDataStatus(); refresh(true, {background: true}).catch(() => savedDataStatus(true)); };
+    status.append(retry);
+  }
 }
 
 // Today's radar (news, movers and why they moved) arrives after the rest of the page.
@@ -326,16 +387,20 @@ function loadRadar(seq) {
       state.data.home_radar = res.home_radar || {};
       if (state.newsVisitMarked) state.data.home_radar.has_visit_watermark = true;
       state.data.deferred = (state.data.deferred || []).filter((k) => k !== "home_radar");
-      if (state.view === "home" || state.view === "portfolio") renderView();
+      if (state.view === "home" || state.view === "portfolio") renderBackgroundView();
     })
     .catch(() => {});
   state._radarLoad = { seq, promise };
   return promise;
 }
-async function refresh(render = true, { reloadDeferred = false } = {}) {
+async function refresh(render = true, { reloadDeferred = false, startup = false, background = false, deferLoads = false } = {}) {
   const seq = (state._refreshSeq = (state._refreshSeq || 0) + 1);
   const prev = state.data;
-  state.data = await api("/api/state", undefined, { "X-Holdview-Lite": "1" });
+  const data = await api("/api/state", undefined, { "X-Holdview-Lite": "1", ...(startup ? {"X-Holdview-Startup": "1"} : {}) });
+  if (state._refreshSeq !== seq) return;
+  // Market quotes have their own refresh and may arrive while this request is pending.
+  if (prev?.market_outlook) data.market_outlook = prev.market_outlook;
+  state.data = data;
   // Keep cached sections visible while their deferred replacements load.
   if (!reloadDeferred && prev) {
     if (state.data.following === null && prev.following) {
@@ -349,6 +414,7 @@ async function refresh(render = true, { reloadDeferred = false } = {}) {
       state.data.signals = prev.signals;
     }
   }
+  savedDataStatus();
   const deferred = state.data.deferred || [];
   document.body.dataset.signalsLoading = deferred.includes("signals") ? "1" : "0";
   signalUI.noticeChanges();
@@ -357,13 +423,16 @@ async function refresh(render = true, { reloadDeferred = false } = {}) {
   $("#queueCount").textContent = state.data.portfolio.queue.filter(
     (q) => q.needs_attention && q.status !== "decided",
   ).length;
-  renderFiles();
+  renderFiles({background});
   renderContexts();
   remoteUI.sync();
-  // Home and Portfolio are built around the radar: on a first load there, wait for it rather than draw empty cards.
-  if (render && !state.data.home_radar && deferred.includes("home_radar") && ["home", "portfolio"].includes(state.view)) await loadRadar(seq);
-  if (render) renderView();
-  if (deferred.length) loadDeferredSections(seq, deferred);
+  if (render) { if (background) renderBackgroundView(); else renderView(); }
+  if (background && state.view === 'ticker' && state.tab === 'review') {
+    const reviews = (data) => (data?.reviews || []).filter((r) => r.ticker === state.ticker).map((r) => [r.path, r.created]);
+    if (JSON.stringify(reviews(prev)) !== JSON.stringify(reviews(data))) loadTickerTab().catch(showError);
+  }
+  refreshAccountPicker();
+  if (!deferLoads && deferred.length) loadDeferredSections(seq, deferred);
 }
 // Cmd/Ctrl-click or middle-click on a stock or a main view opens it in a new tab
 // (a new app tab when Holdview is installed in Chrome's tabbed mode).
@@ -449,8 +518,8 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.(".page
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLinkMenu(); }, true);
 addEventListener("blur", closeLinkMenu);
 addEventListener("scroll", closeLinkMenu, true);
-function renderFiles() {
-  filesUI.render();
+function renderFiles(options) {
+  filesUI.render(options);
 }
 function navigate(view, ticker = "", tab, reviewPath = "") {
   state.navSeq = (state.navSeq || 0) + 1;
@@ -793,8 +862,15 @@ function researchView() {
 function tickerView() {
   return views.tickerHeader();
 }
-function workflowForm(kind, ticker = "", options = {}) {
-  return workflows.open(kind, ticker, options);
+async function workflowForm(kind, ticker = "", options = {}) {
+  try {
+    if (kind !== 'group') {
+      // Source choices need the current index, not an earlier startup snapshot.
+      const data = await api('/api/state/section?name=research');
+      state.data.research = data.research;
+    }
+    return workflows.open(kind, ticker, options);
+  } catch (error) { showError(error); }
 }
 function importDialog() {
   importUI.open();
@@ -823,7 +899,8 @@ async function openFile(path) {
   charts.stop();
   router.write({ view: "file", path });
   $(".main-area").scrollTop = 0;
-  const savedReview=state.data.reviews.find(r=>r.kind==="review" && r.path===path);
+  const savedReview=state.data.reviews.find(r=>r.kind==="review" && r.path===path) ||
+    (data.metadata?.kind === 'review' ? {...data.metadata, path} : null);
   if(savedReview){
     $("#mainContent").innerHTML=reviewView({review:{...savedReview,body:data.content},ticker:savedReview.ticker,markdown,esc,button,sources:state.data.web_sources});
     $("#mainContent").insertAdjacentHTML("beforeend",'<details class="technical-file-details"><summary>Technical file details</summary><p>File checksum, used to detect changes to this version.</p><code>'+esc(data.hash)+'</code></details>');
@@ -2118,11 +2195,16 @@ const placeOpening = () => {
 const openingWatch = new ResizeObserver(placeOpening);
 if (openingMessage) { document.body.append(openingMessage); placeOpening(); openingWatch.observe($("#mainContent")); }
 const closeOpening = () => { openingWatch.disconnect(); openingMessage?.remove(); };
-refresh(false)
+refresh(false, {startup: true, deferLoads: true})
   .then(async () => {
     await router.restore();
     $("#appShell").inert = false;
     closeOpening();
+    // Let the saved view paint before any fresh calculations or directory scans begin.
+    requestAnimationFrame(() => setTimeout(() => {
+      if (state.data.startup_cache) refresh(true, {background: true}).catch(() => savedDataStatus(true));
+      else loadDeferredSections(state._refreshSeq, state.data.deferred || []);
+    }, 0));
     dailyRefresh.opened();
     await agentUI.restore();
   })

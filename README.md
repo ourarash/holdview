@@ -79,6 +79,11 @@ and workspace in `~/.local/state/holdview/workspaces.json` (under
 `$XDG_STATE_HOME/holdview` when set). `HOLDVIEW_STATE_HOME` can choose a different
 state directory. Holdview prints the workspace path when opening another folder.
 
+Reopening shows saved Today data first and refreshes it in the background. Downloads
+and the Files catalog load separately; scans skip `.git`. A disposable, private
+startup snapshot is kept under `today/` in the same state directory, outside both
+the code and workspace. The first opening builds this cache; broker originals stay unchanged.
+
 > **Upgrading from an older `data/` folder inside the repo?** Stop Holdview and run `mv data ~/holdview-workspace` (if `~/holdview-workspace` does not already exist) instead of merging folders.
 
 ### Try the demo

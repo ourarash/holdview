@@ -149,11 +149,14 @@ export function setupTickerView({
         const change = pending ? await api("/api/brief/change?id=" + encodeURIComponent(pending.id)) : null;
         if (!target.isConnected || state.view !== 'ticker' || state.tab !== "brief" || f.path !== `briefs/${state.ticker}.md`) return;
         const options = data.metadata?.options || [];
+        const savedAt = data.metadata?.updated || data.metadata?.created || f.sort_date;
+        // The file itself can be newer than the saved catalog shown at startup.
+        const staleUnknownDate = f.freshness_label === 'Date unknown' && Number.isFinite(Date.parse(savedAt));
         const cleanMarkdown = String(data.content || "").replace(/```holdview-signal-claims[\s\S]*?(?:```|$)/g, "").trim();
         target.innerHTML =
           `<div class="card">` +
           `${runningBanner(activeJob, `Updating ${state.ticker} brief…`)}` +
-          `${freshnessNotice(f, { esc, button })}` +
+          `${freshnessNotice(staleUnknownDate ? null : f, { esc, button })}` +
           `${briefChangeCard(change, { esc, button })}` +
           `<div class="button-row">` +
           `${button(focusLabel(), "focus")}` +
@@ -165,7 +168,7 @@ export function setupTickerView({
           briefReader({
             html: markdown(cleanMarkdown),
             ticker: state.ticker,
-            saved: f.sort_date,
+            saved: savedAt,
             evidence: data.metadata?.evidence,
             figures: data.metadata?.source_figures,
             overview: data.metadata?.brief_overview,
@@ -189,7 +192,7 @@ export function setupTickerView({
             watch.disconnect();
             const signal = state.data.signals?.[ticker];
             if (signal && target.isConnected && state.ticker === ticker && state.tab === "brief")
-              refreshBriefLive(target, { html, saved: f.sort_date, signal, capture: latestCaptureFigures(state.data.web_sources, ticker), briefPrice: data.metadata?.brief_price, esc });
+              refreshBriefLive(target, { html, saved: savedAt, signal, capture: latestCaptureFigures(state.data.web_sources, ticker), briefPrice: data.metadata?.brief_price, esc });
           });
           watch.observe(document.body, { attributes: true, attributeFilter: ["data-signals-loading"] });
         }
@@ -210,6 +213,8 @@ export function setupTickerView({
           `<div class="button-row"><button type="button" class="pill-btn" disabled><span class="shimmer-text">Brief already running…</span></button>${button("View live progress", "show-job", `data-id="${esc(activeJob.id)}"`)}</div>` +
           `${unifiedExtras}` +
           `</div>`;
+      } else if (state.data.deferred?.includes('files')) {
+        target.innerHTML = '<div class="card" data-files-loading role="status">Loading saved brief…</div>';
       } else
         target.innerHTML =
           `<div class="card"><h2>Your ` +

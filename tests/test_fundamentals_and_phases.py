@@ -498,7 +498,7 @@ def test_lite_state_and_section_endpoints(demo):
     app = App(demo)
     lite = app.state(lite=True)
     assert lite["reviews_bodies_deferred"] is True
-    assert set(lite["deferred"]) == {"signals", "following", "filings", "home_radar"}
+    assert set(lite["deferred"]) == {"signals", "following", "filings", "home_radar", "files", "inbox"}
     assert lite["following"] is None
     assert all("body" not in r for r in lite["reviews"])
 

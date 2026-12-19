@@ -254,17 +254,20 @@ class Store:
         imports = originals(self)
         roots = {"research", "briefs", "digests", "reviews", "journal", "prices", "filings", "chats", "exports", "snapshots", "investigations", "signals", "notes", "sources"}
         result = [];identities=self.identities()
-        for path in self.root.rglob("*"):
-            rel = path.relative_to(self.root)
-            if rel.parts[:2] == ('reviews', 'runs'):
-                continue  # Exact provider inputs belong to run inspection, not the source library.
-            if rel.parts[:2] == ('research', 'review'):
-                continue  # Flagged Merrill PDFs are not research until the user keeps one.
-            if rel.parts[:3] == ('research', 'news', 'articles'):
-                continue  # Cached news reader copies are attached from news cards, not listed in the source library.
-            if path.is_file() and path.suffix.lower() in {".md", ".txt", ".csv", ".pdf"} and (len(rel.parts) == 1 or rel.parts[0] in roots):
-                result.append({"path": identities.get(str(rel),str(rel)), "location":str(rel), "name": path.name, "size": path.stat().st_size, "type": path.suffix[1:], **capabilities(str(rel)),
-                               **({'import_original': True, **imports[str(rel)]} if str(rel) in imports else {})})
+        excluded = {('reviews', 'runs'), ('research', 'review'), ('research', 'news', 'articles')}
+        for directory, folders, names in os.walk(self.root, followlinks=False):
+            parent = Path(directory).relative_to(self.root)
+            # Prune before walking: a workspace's Git objects and cached reader copies
+            # must not be visited just to decide they do not belong in Files.
+            folders[:] = [name for name in folders if name != '.git'
+                          and (parent.parts or name in roots)
+                          and (*parent.parts, name) not in excluded]
+            for name in names:
+                path = Path(directory) / name
+                rel = path.relative_to(self.root)
+                if path.is_file() and path.suffix.lower() in {".md", ".txt", ".csv", ".pdf"}:
+                    result.append({"path": identities.get(str(rel),str(rel)), "location":str(rel), "name": path.name, "size": path.stat().st_size, "type": path.suffix[1:], **capabilities(str(rel)),
+                                   **({'import_original': True, **imports[str(rel)]} if str(rel) in imports else {})})
         return sorted(result, key=lambda x: x["path"])
 
     def journal(self, ticker=None, *, include_voided=False):

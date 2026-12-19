@@ -36,6 +36,7 @@ from .daily_refresh import DailyRefresh
 from .merrill_batch import MerrillBatch
 from .market_outlook import MarketOutlook, evidence_snapshot as market_outlook_snapshot
 from .news import refresh_macro_news, refresh_news
+from .startup_cache import StartupCache
 
 STATIC = Path(__file__).parent / "static"
 # The installable-app manifest (see static/manifest.webmanifest); browsers want this exact type.
@@ -56,6 +57,7 @@ class App:
         self.merrill_batch = MerrillBatch(store)
         self.market_outlook = MarketOutlook(store)
         self.inbox = Inbox(store)
+        self.startup_cache = StartupCache(store.root)
         seed_playbooks(store)
 
     def conversations(self, mode):
@@ -128,6 +130,26 @@ class App:
         return computed, actions_patch
 
     def state_section(self, name, *, path=""):
+        generation = self.startup_cache.generation
+        result = self._state_section(name, path=path)
+        if name in StartupCache.SECTIONS:
+            self.startup_cache.section(result, generation)
+        return result
+
+    def research_rows(self):
+        rows = []
+        for row in self.store.rows('research/index.csv'):
+            target = self.store.root / row['path']
+            rows.append({**row, 'size_bytes': target.stat().st_size if target.is_file() else None})
+        return rows
+
+    def _state_section(self, name, *, path=""):
+        if name == 'research':
+            return {'research': self.research_rows()}
+        if name == 'files':
+            return {'files': file_catalog(self.store)}
+        if name == 'inbox':
+            return {'inbox': self.inbox_state()}
         if name == "signals":
             raw = portfolio(self.store, raw=True)
             from .actions import action_for
@@ -151,8 +173,21 @@ class App:
             raise ValueError("Review not found")
         raise ValueError("Unknown state section")
 
+    def startup_state(self, *, is_phone=False):
+        cached = self.startup_cache.read()
+        if cached is None:
+            return self.state(is_phone=is_phone, lite=True)
+        # Running jobs and sharing permissions always come from this server instance.
+        cached.update(remote=self.remote_info(is_phone=is_phone),
+                      jobs=[self.jobs.get(i) for i in list(self.jobs.jobs)],
+                      market_refresh=self.market_refresh.status(), merrill_batch=self.merrill_batch.status(include_history=False),
+                      startup_cache={'saved_at': self.startup_cache.saved_at})
+        return cached
+
     def state(self, *, is_phone: bool = False, lite: bool = False):
         from .web_sources import saved_web_sources
+        generation = self.startup_cache.begin()
+        saved = self.startup_cache.read() or {}
         raw = portfolio(self.store, raw=True)
         p = out(raw)
         evidence = requests_view(self.store, raw)
@@ -166,10 +201,7 @@ class App:
         else:
             actions.update(sig_actions)
 
-        research_rows = []
-        for row in self.store.rows("research/index.csv"):
-            target = self.store.root / row["path"]
-            research_rows.append({**row, "size_bytes": target.stat().st_size if target.is_file() else None})
+        research_rows = self.research_rows()
 
         reviews = self.store.records("reviews")
         if lite:
@@ -177,19 +209,19 @@ class App:
             following_val = None
             filings_val = []
             # Today's radar (news, movers and why they moved) takes seconds; load it after the page draws.
-            deferred.extend(['following', 'filings', 'home_radar'])
+            deferred.extend(['following', 'filings', 'home_radar', 'files', 'inbox'])
         else:
             from .following.service import view as following_view
             following_val = following_view(self.store, raw)
             filings_val = self.store.rows("filings/events.csv")
 
-        return {'setup': setup_state(self.store), "portfolio": p, "files": file_catalog(self.store), "brief_changes": changes_view(self.store), "research": research_rows,
+        result = {'setup': setup_state(self.store), "portfolio": p, "files": saved.get('files', []) if lite else file_catalog(self.store), "brief_changes": changes_view(self.store), "research": research_rows,
                 'following': following_val,
                 'actions': actions,
                 'signals': signals,
                 "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": reviews, "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
                 "calendar": self.store.rows("calendar.csv"), "filings": filings_val, "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
-                'inbox': self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
+                'inbox': saved.get('inbox') if lite else self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "research_runs": self.jobs.research_runs(), "remote": self.remote_info(is_phone=is_phone),
                 'home_radar': None if lite else home_radar(self.store, raw),
                 'positions_confirmed': positions_confirmed(self.store, raw),
@@ -197,6 +229,8 @@ class App:
                 'merrill_batch': self.merrill_batch.status(),
                 'market_refresh': self.market_refresh.status(),
                 **({'deferred': deferred, 'reviews_bodies_deferred': True} if lite else {})}
+        self.startup_cache.save(result, generation)
+        return result
 
     def post(self, route, data):
         s = self.store
@@ -636,6 +670,8 @@ def make_server(app, port=0, *, remote_only=False):
             q = parse_qs(path.query)
             try:
                 if path.path == "/api/state":
+                    if self.headers.get('X-Holdview-Startup') == '1':
+                        return self.send(app.startup_state(is_phone=remote_only))
                     lite = q.get("lite", [""])[0] in {"1", "true"} or self.headers.get("X-Holdview-Lite") == "1"
                     return self.send(app.state(is_phone=remote_only, lite=lite))
                 if path.path == '/api/import-history':
@@ -887,9 +923,11 @@ def make_server(app, port=0, *, remote_only=False):
                         return self.send(content, content_type="application/pdf")
                     text = target.read_text(encoding="utf-8")
                     metadata = {}
+                    if relative.startswith('reviews/') and target.suffix == '.md':
+                        metadata = read_record(target)[0]
                     if relative.startswith('briefs/') and target.suffix == '.md':
                         saved, brief_body = read_record(target)
-                        metadata = {key: saved[key] for key in ('kind', 'ticker', 'created', 'evidence', 'job_id', 'source_figures', 'options', 'option_notes', 'depth', 'agents') if key in saved}
+                        metadata = {key: saved[key] for key in ('kind', 'ticker', 'created', 'updated', 'evidence', 'job_id', 'source_figures', 'options', 'option_notes', 'depth', 'agents') if key in saved}
                         from .brief_overview import for_record
                         metadata['brief_overview'] = for_record(saved, brief_body)
                         # The price the brief was written against, so the reader can label it beside today's quote.
@@ -902,6 +940,13 @@ def make_server(app, port=0, *, remote_only=False):
                             if row:
                                 metadata['brief_price'] = {'price': row['price'], 'as_of': row.get('as_of', '')}
                     return self.send({"path": relative, "content": text, "hash": digest(text), 'metadata': metadata, **file_capabilities(relative)})
+                if path.path == '/api/research/document':
+                    target = app.store.path(q['path'][0])
+                    document = next((row for row in app.store.rows('research/index.csv')
+                                     if app.store.path(row['path']) == target), None)
+                    if document is None:
+                        raise ValueError('Original PDF is not in the research library')
+                    return self.send({'document': document})
                 if path.path in {'/api/research/original', '/api/research/original/page', '/api/research/original/part'}:
                     from .web_sources import saved_web_sources
                     from . import web_original

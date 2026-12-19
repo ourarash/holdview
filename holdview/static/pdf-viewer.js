@@ -28,8 +28,13 @@ export function setupPdfViewer({
     // Agent citations can use the organized location printed in their input.
     // The catalog maps it back to the original, permanent library identity.
     const identity = state.data.files.find(f => f.type === "pdf" && f.location === path)?.path || path;
-    const doc = state.data.research.find((d) => d.path === identity);
-    if (!doc) throw Error("Original PDF is not in the research library");
+    let doc = state.data.research.find((d) => d.path === identity);
+    if (!doc) {
+      // A saved startup view may predate this PDF or its organized location.
+      // Resolve just this library entry instead of waiting for a full file scan.
+      doc = (await api('/api/research/document?path=' + encodeURIComponent(path))).document;
+      if (!state.data.research.some((row) => row.path === doc.path)) state.data.research.push(doc);
+    }
     path = doc.path;
     if (state.view !== "pdf")
       state.pdfBack = {

@@ -236,7 +236,7 @@ export function homeDashboard({
     }).join("") +
     `</nav>`;
   const todoParts =
-    (inbox ? `<details class="card" open><summary>Files to import</summary>${inbox}</details>` : "") +
+    `<div id="homeInbox">${inbox ? `<details class="card" open><summary>Files to import</summary>${inbox}</details>` : ""}</div>` +
     (evidence ? `<details class="card home-documents" open><summary>Documents the research asked for</summary>${evidence}</details>` : "");
   const history = recent ? `<details class="card recent-runs"><summary>Recent agent runs (history)</summary>${recent}</details>` : "";
   const panels = {
@@ -250,7 +250,7 @@ export function homeDashboard({
       }) +
       upcomingCard + briefingCard,
     news: (catalystsCard + insiderTradesCard(state, esc) + macroStrip.replace('<details class="card home-macro-strip">', '<details class="card home-macro-strip" open>')) || `<section class="card"><p class="help">No catalysts or headlines captured yet.</p></section>`,
-    todo: (todoParts || `<section class="card"><p class="help">Nothing to do: no files waiting and no documents requested.</p></section>`) + history,
+    todo: ((inbox || evidence) ? todoParts : `<div id="homeInbox"><section class="card"><p class="help">Nothing to do: no files waiting and no documents requested.</p></section></div>`) + history,
   };
   return nav + `<div class="home-tab-panel" data-home-tab="${tab}">${panels[tab]}</div>`;
 }
