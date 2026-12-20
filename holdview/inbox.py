@@ -34,7 +34,9 @@ class Inbox:
         return self.scan()
 
     def scan(self, use_cache=False):
-        if use_cache and self.cached is not None and time.monotonic()-self.scanned < 30:
+        folder = self.folder()
+        if (use_cache and self.cached is not None and self.cached['folder'] == str(folder)
+                and time.monotonic()-self.scanned < 30):
             return self.cached
         from .web_sources import saved_web_sources
         from .inbox_identity import known_companies, identify_pdf, identify_web
@@ -42,7 +44,6 @@ class Inbox:
                     | {w['hash'] for w in saved_web_sources(self.store) if w.get('hash')})
         companies = None
         candidates, by_hash = [], {}
-        folder = self.folder()
         cutoff = self.store.today() - timedelta(days=14)
         if folder.is_dir():
             try:

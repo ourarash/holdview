@@ -76,6 +76,33 @@ def test_unknown_csv_and_old_files_are_not_imported(store,tmp_path):
     assert not any(r['name']=='old.csv' for r in inbox.scan()['candidates'])
 
 
+def test_old_background_scan_cannot_supply_cache_after_folder_change(store,tmp_path,monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    old=tmp_path/'old';old.mkdir()
+    new=tmp_path/'new';new.mkdir()
+    inbox=Inbox(store);inbox.configure(str(old))
+    started,release=Event(),Event()
+    original=Path.iterdir
+
+    def delayed(path):
+        if path==old:
+            started.set()
+            assert release.wait(5)
+        return original(path)
+
+    monkeypatch.setattr(Path,'iterdir',delayed)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending=pool.submit(inbox.scan)
+        try:
+            assert started.wait(5)
+            inbox.configure(str(new))
+        finally:
+            release.set()
+        pending.result(timeout=5)
+    assert inbox.scan(use_cache=True)['folder']==str(new)
+
+
 def test_changed_files_and_bad_reconciliation_stop_without_import(store,tmp_path):
     inbox,folder=populated(store,tmp_path)
     bad=change('lots.csv',lambda rows:rows[1].__setitem__(9,'999'))[0]['content']
