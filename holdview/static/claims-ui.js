@@ -79,7 +79,7 @@ export function setupClaimsUI({
         );
     }, 120);
   });
-  document.addEventListener("holdview-record-stance",(e)=>evaluateDialog(e.detail.id,{chatPath:e.detail.path || ""}));
+  document.addEventListener("holdview-record-stance",(e)=>evaluateDialog(e.detail.id,{chatPath:e.detail.path || ""}).catch(showError));
   document.addEventListener("holdview-add-claim", (e) =>
     addDialog(e.detail || ""),
   );
@@ -147,7 +147,7 @@ export function setupClaimsUI({
         );
         if (evaluateNext && e.submitter?.name !== "save_only") {
           detail = await api("/api/claims/detail?id=" + encodeURIComponent(result.claims[0].root_id));
-          evaluateDialog(result.claims[0].root_id, { autoStart: true });
+          await evaluateDialog(result.claims[0].root_id, { autoStart: true });
         }
       } catch (error) {
         form.querySelector("[role=alert]").textContent = claimError(error.message);
@@ -305,8 +305,10 @@ export function setupClaimsUI({
       }
     };
   }
-  function evaluateDialog(id, { autoStart = false, chatPath="" } = {}) {
-    const reports = state.data.research || [];
+  async function evaluateDialog(id, { autoStart = false, chatPath="" } = {}) {
+    const fresh = await api('/api/state/section?name=research');
+    state.data.research = fresh.research;
+    const reports = fresh.research || [];
     const matching = reports.filter((r) => (r.tickers || "").split(",").includes(detail?.ticker));
     const reportRow = (r) => {
       const title = (state.data.files?.find((file) => file.path === r.path)?.title || r.name).replace(/\.pdf$/i, "");
@@ -477,7 +479,7 @@ export function setupClaimsUI({
         return discuss({origin:{capture_id:row.capture_id,claim_id:row.root_id,label:row.author+" · "+row.ticker,...(latest?{evaluation_path:latest.facts_path}:{})},agent:latest?.agent || selectedAgent(),model:latest?.model || "",ticker:row.ticker,question:"Discuss this saved claim and its latest assessment. Research independent sources if needed. What does the evidence support, and what has changed?"});
       }
       if (el.hasAttribute("data-claim-evaluate-add-sources")) {
-        evaluateDialog(detail.root_id);
+        await evaluateDialog(detail.root_id);
         document.querySelector(".claim-reports").open = true;
         return;
       }
