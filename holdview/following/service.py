@@ -195,15 +195,33 @@ def active_items(store):
             and (r['source_kind'] != 'funds' or r['manager_id'] in fund_ids)]
 
 
-def triggers(store, ticker, holding, journal):
+def trigger_context(store):
+    """Read shared inputs once for a portfolio calculation."""
+    cfg, values = settings(store), active_items(store)
+    by_ticker, requests, latest = {}, {}, {}
+    for row in values:
+        by_ticker.setdefault(row.get('ticker'), []).append(row)
+        if row['source_kind'] == 'funds':
+            manager = row['manager_id']
+            latest[manager] = max(latest.get(manager, ''), row['quarter'])
+    if cfg['fund_exit_on']:
+        for manager in latest:
+            latest[manager] = load(store, 'fund-'+manager, {}).get('latest', {}).get('quarter', latest[manager])
+    for row in load(store, 'review-requests', []):
+        requests.setdefault(row['ticker'], []).append(row)
+    return {'settings': cfg, 'items': by_ticker, 'requests': requests, 'fund_quarters': latest, 'today': store.today()}
+
+
+def triggers(store, ticker, holding, journal, *, context=None):
     if not holding:
         return []
-    cfg, values = settings(store), active_items(store)
-    cutoff = (store.today()-timedelta(days=cfg['cluster_days'])).isoformat()
+    context = trigger_context(store) if context is None else context
+    cfg, values, today = context['settings'], context['items'].get(ticker, []), context['today']
+    cutoff = (today-timedelta(days=cfg['cluster_days'])).isoformat()
     def unhandled(row):
         return not journal or row.get('first_seen', '') > journal['created']
     buys = [r for r in values if r.get('ticker') == ticker and r['source_kind'] == 'insiders' and r['type'] == 'buy'
-            and not r['routine'] and cutoff <= r['traded'] <= store.today().isoformat() and unhandled(r)]
+            and not r['routine'] and cutoff <= r['traded'] <= today.isoformat() and unhandled(r)]
     result = []
     owners = []
     for row in buys:
@@ -222,17 +240,14 @@ def triggers(store, ticker, holding, journal):
             if row.get('amount') is not None and dec(row['amount']) >= dec(cfg['large_amount']):
                 result.append({'key': 'insider-large:'+row['id'], 'text': 'Insider buying: a reported open-market buy exceeds your threshold', 'source': row['source_url']})
     if cfg['fund_exit_on']:
-        funds = [r for r in values if r['source_kind'] == 'funds']
-        latest = {r['manager_id']: max(f['quarter'] for f in funds if f['manager_id'] == r['manager_id']) for r in funds}
-        for manager in latest:
-            latest[manager] = load(store, 'fund-'+manager, {}).get('latest', {}).get('quarter', latest[manager])
-        fresh_after = (store.today()-timedelta(days=cfg['history_days'])).isoformat()
+        latest = context['fund_quarters']
+        fresh_after = (today-timedelta(days=cfg['history_days'])).isoformat()
         for row in values:
             if (row.get('ticker') == ticker and row['source_kind'] == 'funds' and not row['put_call'] and row['share_type'] == 'SH'
                     and row['quarter'] == latest[row['manager_id']] and row['disclosed'] >= fresh_after
                     and unhandled(row) and row.get('cut_pct') is not None and dec(row['cut_pct']) >= dec(cfg['fund_cut_pct'])):
                 result.append({'key': 'fund-cut:'+row['id'], 'text': 'Fund exited' if row['change'] == 'exited' else 'Followed fund cut its reported position', 'source': row['source_url']})
-    for row in load(store, 'review-requests', []):
+    for row in context['requests'].get(ticker, []):
         if row['ticker'] == ticker and (not journal or row['created'] > journal['created']):
             result.append({'key': 'following-review:'+row['id'], 'text': 'Following item selected for review', 'source': row['source']})
     return result

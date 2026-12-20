@@ -166,7 +166,7 @@ export function briefStances(root, {signal, saved, capture, esc}) {
     if (!passages.has(c.el)) passages.set(c.el, passages.size);
     return `<button type="button" class="brief-stance-chip" data-stance="${c.stance}" data-brief-passage="${passages.get(c.el)}" aria-label="${esc(c.label + ': ' + c.detail + '. Show in brief')}">${inner}</button>`;
   };
-  const html = groups.map((g) => `<div class="brief-stance-row"><div class="brief-stance-name">${esc(g.name)}<small>${esc(g.when)}</small></div><div class="brief-stance-chips">${g.chips.map(chip).join('')}</div></div>`).join('');
+  const html = groups.map((g) => `<div class="brief-stance-row" data-brief-stance-group="${esc(g.kind || g.name)}"><div class="brief-stance-name">${esc(g.name)}<small>${esc(g.when)}</small></div><div class="brief-stance-chips">${g.chips.map(chip).join('')}</div></div>`).join('');
   const word = (g) => verdictOf(g.chips);
   // The sentence uses the same Positive / Negative / Mixed call as each row.
   const leans = groups.map((g) => ({name: g.name, lean: word(g)[1]}));
@@ -184,12 +184,12 @@ export function briefStances(root, {signal, saved, capture, esc}) {
   const price = signal?.metadata?.quote_price || capture?.figures?.valuations?.price;
   const picture = `<div class="brief-stance-board">` + groups.map((g, i) => {
     const [label, stance] = word(g);
-    return `<div class="brief-stance-line"><span class="brief-stance-source">${esc(shortName(g.name))}` +
+    return `<div class="brief-stance-line" data-brief-stance-group="${esc(g.kind || g.name)}"><span class="brief-stance-source">${esc(shortName(g.name))}` +
       `<button type="button" class="signal-info brief-stance-info" aria-expanded="false" aria-controls="${ids[i]}" aria-label="About ${esc(shortName(g.name))}">i</button></span>` +
       `<span class="brief-stance-verdict-pill" data-stance="${stance}"><span aria-hidden="true">${stance > 0 ? '▲' : stance < 0 ? '▼' : '●'}</span> ${label}</span>` +
       `<span class="brief-stance-reason">${esc(reason(g, price))}</span></div>`;
   }).join('') + '</div>' +
-    groups.map((g, i) => `<div class="brief-stance-about" id="${ids[i]}" hidden><strong>${esc(shortName(g.name))}</strong>${about(g, signal).map((line) => `<p>${esc(line)}</p>`).join('')}</div>`).join('');
+    groups.map((g, i) => `<div class="brief-stance-about" data-brief-stance-group="${esc(g.kind || g.name)}" id="${ids[i]}" hidden><strong>${esc(shortName(g.name))}</strong>${about(g, signal).map((line) => `<p>${esc(line)}</p>`).join('')}</div>`).join('');
   return `<section class="brief-stances" aria-label="Where the views point"${signal ? ' data-has-signal="1"' : ''}><h3>Where the views point</h3>${picture}<p class="brief-stance-verdict">${verdict}</p><details class="brief-stance-details"><summary>Show each view</summary>${html}</details></section>`;
 }
 

@@ -25,6 +25,7 @@ export function homeDashboard({
   overview,
   evidence,
   recent,
+  findings = "",
 }) {
   const p = state.data.portfolio,
     selected = new Set(p.session.selected);
@@ -38,7 +39,7 @@ export function homeDashboard({
         `${button("Edit investment policy", "policy")}` +
         `${button("Get fresh data", "fresh-data")}` +
         `</div></section>`) +
-      inbox
+      `<div id="homeInbox">${inbox || ""}</div>`
     );
   const hasBriefing = [...(state.data.jobs || []), ...(state.data.reviews || [])].some(r => r.kind === "portfolio_briefing");
   const queue = p.queue.filter((q) => q.needs_attention);
@@ -248,6 +249,7 @@ export function homeDashboard({
         snapshot: snapshot(coverage, { compact: true }),
         review: `<details class="card home-session" open><summary>Daily review · ${flagged} holdings</summary>${session}</details>`,
       }) +
+      `<div data-home-findings>${findings}</div>` +
       upcomingCard + briefingCard,
     news: (catalystsCard + insiderTradesCard(state, esc) + macroStrip.replace('<details class="card home-macro-strip">', '<details class="card home-macro-strip" open>')) || `<section class="card"><p class="help">No catalysts or headlines captured yet.</p></section>`,
     todo: ((inbox || evidence) ? todoParts : `<div id="homeInbox"><section class="card"><p class="help">Nothing to do: no files waiting and no documents requested.</p></section></div>`) + history,

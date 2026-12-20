@@ -85,7 +85,7 @@ DEFAULT_SETTINGS = {
     "first_review_per_session": 5,
     # Routine events (filings, earnings, insider activity) on positions below this weight stay quiet.
     "minor_position_pct": 1.5,
-    "tax_long_term_notice_days": 30,
+    "tax_long_term_notice_days": 30, "resurface_points": 2,
     "price_source": "local", "sec_user_agent": "", "default_agent": "codex", "timezone": "America/Los_Angeles",
 }
 DEFAULT_POLICY = """---
@@ -252,7 +252,7 @@ class Store:
         from .files import capabilities
         from .import_history import originals
         imports = originals(self)
-        roots = {"research", "briefs", "digests", "reviews", "journal", "prices", "filings", "chats", "exports", "snapshots", "investigations", "signals", "notes", "sources"}
+        roots = {"research", "briefs", "digests", "reviews", "journal", "prices", "filings", "chats", "exports", "snapshots", "investigations", "signals", "notes", "sources", "findings", "portfolio", "cases"}
         result = [];identities=self.identities()
         excluded = {('reviews', 'runs'), ('research', 'review'), ('research', 'news', 'articles')}
         for directory, folders, names in os.walk(self.root, followlinks=False):

@@ -6,6 +6,35 @@ from .store import now
 
 TYPES = {'EQUITY':'stock', 'ETF':'etf', 'MUTUALFUND':'fund'}
 FIELDS = ['ticker','asset_type','source','as_of']
+ASSET_TYPES = {'stock', 'etf', 'fund', 'cash', 'money_market'}
+
+
+def save_asset_types(store, classifications):
+    """Save the user's explicit categories without changing broker originals."""
+    if not isinstance(classifications, list) or not classifications:
+        raise ValueError('Choose a category for at least one holding')
+    with store.lock:
+        held = {p['ticker'] for p in store.snapshot()['positions']}
+        updates = {}
+        for row in classifications:
+            if not isinstance(row, dict):
+                raise ValueError('Choose a holding and category')
+            ticker = str(row.get('ticker') or '').strip().upper()
+            category = row.get('asset_type')
+            if ticker not in held:
+                raise ValueError('Choose an imported holding')
+            if category not in ASSET_TYPES:
+                raise ValueError('Choose stock, ETF, fund, cash or money market')
+            if ticker in updates:
+                raise ValueError('Choose each holding only once')
+            updates[ticker] = category
+        saved = {r['ticker']: r for r in store.rows('asset-types.csv')}
+        for ticker, category in updates.items():
+            saved[ticker] = {**saved.get(ticker, {}), 'ticker': ticker, 'asset_type': category,
+                            'source': 'User classification', 'as_of': now()}
+        fields = list(dict.fromkeys(FIELDS + [key for row in saved.values() for key in row]))
+        store.put_rows('asset-types.csv', sorted(saved.values(), key=lambda row: row['ticker']), fields)
+        return {'updated': len(updates)}
 
 
 def refresh_asset_types(store):

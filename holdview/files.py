@@ -10,6 +10,9 @@ PINNED = {"AGENTS.md", "CLAUDE.md", "settings.md", "DEMO.md"}
 
 def capabilities(path):
     p = Path(path)
+    if p.parts[0] == 'cases':
+        editable = p.suffix.lower() == '.md' and (p.name == 'case.md' or len(p.parts) == 4 and p.parts[2] == 'comments')
+        return {'editable': editable, 'renameable': False, 'report': False}
     if p.parts[0] == 'signals' and p.name.startswith('snapshot-'):
         return {'editable': False, 'renameable': False, 'report': False}
     editable = p.suffix.lower() in {".md", ".txt"} and (path in PINNED - {"DEMO.md"} or p.parts[0] in {"notes", "briefs", "investigations", "signals", "sources"} or len(p.parts) == 1 and path not in PINNED)

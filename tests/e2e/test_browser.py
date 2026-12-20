@@ -875,6 +875,7 @@ def test_chart_auto_refresh_stops_on_navigation_and_mobile_settings_fit(browser_
     expect(page.locator('#chartMount canvas').first).to_be_visible()
     page.set_viewport_size({'width':390,'height':844})
     page.locator('.indicator-settings > summary').click()
+    expect(page.locator('#indicatorSettings')).to_be_visible()
     panel=page.locator('#indicatorSettings').bounding_box()
     assert panel['x'] >= 0 and panel['x']+panel['width'] <= 390
     page.locator('[data-tune=sma] > summary').click()

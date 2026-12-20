@@ -1,3 +1,6 @@
+import { setupFindingsUI } from "./findings-ui.js";
+import { setupCasesUI } from "./cases-ui.js";
+import { setupPageCopy } from "./page-copy.js";
 import { setupHeatmapDetails } from './heatmap-details.js';
 import { mountImportHistory, setupImportHistory, recordImportCompletion } from './import-history.js';
 import { setupTodayLayout } from './today-layout.js';
@@ -90,7 +93,7 @@ const state = {
   chart: null,
   job: null,
 };
-let toastTimer;
+let toastTimer, findingsUI, casesUI;
 const labels = {
   needs_review: "Needs review",
   review_ready: "Review ready",
@@ -110,12 +113,13 @@ function toast(text, undo=null) {
   if(undo){const button=document.createElement("button");button.className="text-button";button.textContent="Undo";button.onclick=async()=>{button.disabled=true;try{await undo();target.hidden=true;}catch(e){showError(e);}};target.append(button);}
   target.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>target.hidden=true,undo?15000:4500);
 }
-async function api(path, data, extraHeaders = null) {
+async function api(path, data, extraHeaders = null, signal = null) {
   const headers = {
     ...(data === undefined ? {} : { "Content-Type": "application/json" }),
     ...(extraHeaders || {}),
   };
   const opts = {
+    ...(signal ? { signal } : {}),
     ...(data === undefined ? {} : { method: "POST", body: JSON.stringify(data) }),
     ...(Object.keys(headers).length ? { headers } : {}),
   };
@@ -432,6 +436,9 @@ async function refresh(render = true, { reloadDeferred = false, startup = false,
     if (JSON.stringify(reviews(prev)) !== JSON.stringify(reviews(data))) loadTickerTab().catch(showError);
   }
   refreshAccountPicker();
+  findingsUI?.load().then(() => {
+    if (state._refreshSeq === seq) updateFindingsView();
+  }).catch(showError);
   if (state.view === 'ticker') updateTickerCollectionFreshness(state, esc);
   if (!deferLoads && deferred.length) loadDeferredSections(seq, deferred);
 }
@@ -522,6 +529,20 @@ addEventListener("scroll", closeLinkMenu, true);
 function renderFiles(options) {
   filesUI.render(options);
 }
+// Deferred findings must not replace an in-progress classification or case edit.
+document.addEventListener('input', event => {
+  const form=event.target.closest('#findingClassifications,#caseNotes,#caseComment,#caseCreate');
+  if(form)form.dataset.dirty='true';
+});
+function updateFindingsView() {
+  const slot = document.querySelector('[data-home-findings]');
+  if (slot && !slot.contains(document.activeElement)) slot.innerHTML = findingsUI.card();
+  syncTitle();
+  if (['findings', 'cases', 'case'].includes(state.view) &&
+      !document.querySelector('#mainContent form[data-dirty="true"]') &&
+      !document.querySelector('#caseMetadataStatus[data-state], #caseNotes:not([hidden]), [data-comment-edit-form]') &&
+      !document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')) renderView();
+}
 function navigate(view, ticker = "", tab, reviewPath = "") {
   state.navSeq = (state.navSeq || 0) + 1;
   clearTimeout(state._tickerJobTimer);
@@ -540,6 +561,7 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
       : state.researchMode || "sources";
   else if (view === "journal")
     tab = state.journalMode = ["entries", "scorecard"].includes(tab) ? tab : state.journalMode || "entries";
+  else if (view === "case") { state.caseId = tab || state.caseId; tab = ""; }
   else if (view === "import-history") tab=tab||"all";
   else if (view === "home")
     tab = state.homeTab = ["today", "news", "todo"].includes(tab === "inbox" ? (tab = "todo") : tab) ? tab : state.homeTab || "today";
@@ -551,6 +573,8 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
   state.tab = tab;
   state.reviewPath = reviewPath;
   router.write({ view, ticker, tab, review: reviewPath || undefined,
+    ...(view === 'case' ? {case: state.findings?.cases?.find(c=>c.id===state.caseId)?.number || state.caseId} : {}),
+    ...(['findings','cases'].includes(view) ? {finding: view==='findings' ? state.findingId || '' : '', ...Object.fromEntries([...new URLSearchParams(location.hash.slice(1))].filter(([key])=>new URLSearchParams(location.hash.slice(1)).get('view')===view && ['q','priority','state','status','review','sort','page','accounts'].includes(key)))} : {}),
     ...(view === "research" && tab === "claims"
       ? { claimView: state.claimTab || "claims", claim: state.claimId, person: state.claimPerson } : {}) });
   $$("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
@@ -559,6 +583,14 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
   renderContexts();
   $(".main-area").scrollTop = 0;
   if (openedTicker) revealTickerFolder(openedTicker);
+  if (view !== "case") agentUI?.setCase(null);
+  casesUI?.syncThread?.();
+  if (findingsUI && ['home', 'findings', 'cases', 'case'].includes(view)) {
+    const navSeq = state.navSeq;
+    findingsUI.load().then(() => {
+      if (state.navSeq === navSeq) updateFindingsView();
+    }).catch(showError);
+  }
 }
 // Opening a ticker opens its Files folder too (only on arrival, so a folder you close stays closed).
 function revealTickerFolder(symbol) {
@@ -584,10 +616,14 @@ function renderView() {
       weekly: weeklyPanel({ data: state.data, esc, button, embedded: true }),
       overview: sessionUI.card(true),
       recent: jobActivity(),
+      findings: findingsUI?.card() || "",
     });
     sessionUI.mount();
     marketOutlookUI.mount();
-  } else if (state.view === "portfolio")
+  } else if (state.view === 'findings') findingsUI?.render();
+  else if (state.view === 'case') casesUI?.render();
+  else if (state.view === 'cases') casesUI?.list();
+  else if (state.view === "portfolio")
     content.innerHTML = portfolioView();
   else if (state.view === "settings") sessionUI.settings();
   else if (state.view === "import-history") mountImportHistory({state,api,esc,navigate,root:content}).catch(showError);
@@ -1458,8 +1494,9 @@ document.addEventListener("click", async (e) => {
         .filter((r) => r.kind === "portfolio_briefing")
         .sort((a, b) => (b.created || "").localeCompare(a.created || ""))[0];
       if (latest?.evidence) attach({ path: latest.evidence });
+      $("#appShell").classList.remove("dock-closed");
       agentUI.compose(
-        "Review my overall portfolio risks, long-tail holdings (<1.5%), cash reserve, and tax-aware rebalancing order.",
+        "Help me review the basic issues in my portfolio facts sheet and decide what to work through in a case.",
       );
     } else if (a === "pin-chart") {
       state.chartPinned = !state.chartPinned;
@@ -1861,6 +1898,9 @@ function syncTitle() {
       })()
     : route.view === "research" ? "Research" + (route.tab && route.tab !== "sources" ? " · " + cap(route.tab) : "")
     : route.view === "journal" ? (route.tab === "scorecard" ? "Journal · Scorecard" : "Journal")
+    : route.view === "findings" ? "Findings"
+    : route.view === "cases" ? "Cases"
+    : route.view === "case" ? (state.findings?.cases?.find(c=>c.id===route.case||c.number===route.case)?.title || "Case")
     : route.view === "settings" ? "Settings"
     : route.view === "import-history" ? "Import history"
     : route.view === "portfolio" ? "Portfolio"
@@ -2047,7 +2087,8 @@ const router = setupRouting({
   openFile,
   openJob,
   showError,
-  onRoute: syncTitle,
+  resolveCase: reference => state.findings?.cases?.find(c=>c.id===reference||c.number===reference) || api('/api/cases?id='+encodeURIComponent(reference)),
+  onRoute: () => {syncTitle();casesUI?.syncThread();},
 });
 const researchTools = setupResearchTools({
   state,
@@ -2149,6 +2190,18 @@ const agentUI = setupAgentUI({
   toast,
   refresh,
   pollJob,
+  onCaseReply: async (caseId) => {
+    try {
+      await findingsUI?.load({ force: true });
+      if (state.view === "case" && state.caseId === caseId) {
+        const updated = state.findings?.cases?.find((x) => x.id === caseId)?.updated;
+        const el = document.querySelector("#caseUpdated");
+        if (el && updated) {
+          el.textContent = "Updated " + new Date(updated).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: state.data.portfolio.settings.timezone });
+        }
+      }
+    } catch {}
+  },
   renderContexts, openFile,
   onCollectionChange: () => {
     if (state.view === "research" && (state.researchMode || "sources") === "sources") renderView();
@@ -2288,7 +2341,15 @@ setInterval(async () => {
   }
 }, 1500);
 
+findingsUI = setupFindingsUI({state,api,esc,markdown,navigate,renderView,renderFiles,showError,pretradeDialog,openFile,refresh,toast,importData: context => importUI.open(context),refreshPrices: refreshMarket,newCase: () => casesUI.newCase(),
+  writeRoute: route => router.write(route), askPortfolio: () => {$("#appShell").classList.remove("dock-closed");agentUI.compose('Help me review the basic issues in my portfolio facts sheet and decide what to work through in a case.');}});
+casesUI = setupCasesUI({state,api,esc,markdown,navigate,showError,renderView,openFile,pollJob,pretradeDialog,writeRoute: (route,replace=false) => router.write(route,replace),load: () => findingsUI.load({force:true}),
+  setCase: (caseInfo) => agentUI.setCase(caseInfo),
+  setThreadScope: (mode) => agentUI.setThreadScope(mode),
+  globalThread: () => {$("#appShell").classList.remove("dock-closed");agentUI.setThreadScope("global");agentUI.switchTab(state.agent || 'codex');}});
+
 setupDiagrams();
+setupPageCopy({state, api, toast, showError});
 
 setupReviewDiagrams({api,esc});
 

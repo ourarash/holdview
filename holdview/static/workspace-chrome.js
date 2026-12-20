@@ -6,6 +6,10 @@ export function setupWorkspaceChrome() {
   const options = document.querySelector(".workspace-options");
   const optionsButton = options.querySelector("summary");
   const focusAgent = () => {
+    if (panel.dataset.threadScope === 'case') {
+      (matchMedia('(max-width: 760px)').matches ? document.querySelector('[data-thread-scope="case"]') : document.querySelector('#caseThreadPane textarea'))?.focus({preventScroll: true});
+      return;
+    }
     // Show conversations on phones without immediately raising the keyboard.
     const target = matchMedia("(max-width: 760px)").matches
       ? panel.querySelector('[role="tab"][aria-selected="true"]')

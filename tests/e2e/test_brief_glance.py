@@ -111,6 +111,43 @@ VIEWS = '''# NVDA
 '''
 
 
+def test_late_signals_preserve_open_views_tooltip_and_focused_citation(browser_page, app):
+    page = browser_page
+    app['store'].write('briefs/NVDA.md', markdown_record(
+        dict(kind='brief', ticker='NVDA', created='2026-11-29T12:00:00+00:00'), VIEWS))
+    data = app['api']('/api/state')
+    signals = {'signals': data['signals'], 'actions': data.get('actions', {})}
+    data['signals'] = {}
+    data['deferred'] = ['signals']
+    data.pop('startup_cache', None)
+    pending = []
+    page.route('**/api/state', lambda route: route.fulfill(json=data))
+    page.route('**/api/state/section?name=signals', lambda route: pending.append(route))
+    with page.expect_request('**/api/state/section?name=signals'):
+        page.goto(app['url']+'/?late-signals=1#view=ticker&ticker=NVDA&tab=brief')
+    views = page.get_by_role('region', name='Where the views point', exact=True)
+    expect(views).to_be_visible()
+    info = views.get_by_role('button', name='About Analysts', exact=True)
+    info.click()
+    views.get_by_text('Show each view', exact=True).click()
+    citation = views.get_by_role('button', name='CFRA: Buy · $200. Show in brief')
+    citation.focus()
+    expect(citation).to_be_focused()
+    assert pending
+    with page.expect_response('**/api/state/section?name=signals') as response:
+        for route in pending:
+            route.fulfill(json=signals)
+    response.value.finished()
+    expect(views).to_have_attribute('data-has-signal', '1')
+    expect(views.locator('.brief-stance-details')).to_have_attribute('open', '')
+    expect(info).to_have_attribute('aria-expanded', 'true')
+    expect(views.locator('.brief-stance-about:visible')).to_contain_text('CFRA, Morningstar')
+    expect(citation).to_be_focused()
+    expect(views.locator('.brief-stance-source')).to_contain_text(['Analysts', 'Trading Central', 'Price signal'])
+    citation.click()
+    expect(page.locator('.brief-source-highlight')).to_contain_text('CFRA issued a Buy rating')
+
+
 def test_views_row_number_grid_quiet_sources_and_price_basis(browser_page, app):
     store = app['store']
     store.write('snapshots/test-snap-positions.csv', 'broker,account,as_of,ticker,price\nMerrill,A1,2026-11-27,NVDA,150.49\n')

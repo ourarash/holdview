@@ -1,3 +1,4 @@
+import { findingsTree } from "./findings-ui.js";
 import { freshnessBadge } from "./file-freshness.js";
 
 export function fileTree({ files, state, esc }) {
@@ -178,7 +179,7 @@ export function fileTree({ files, state, esc }) {
     return group("imports:" + broker, `${esc(broker)} <span class="tree-folder-count">${rows.length}</span>`, list(rows), true);
   }).join("");
   return (
-    controls +
+    controls + findingsTree(state, esc) +
     (`<section class="tree-role-section" aria-label="Companies"><h3>Companies</h3>` +
       `${companyRows || '<p class="tree-empty">No company documents yet.</p>'}` +
       `</section><section class="tree-role-section" aria-label="Research & Notes"><h3>Research &` +

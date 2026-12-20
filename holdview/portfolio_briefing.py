@@ -24,72 +24,22 @@ Include at most 5 priorities using exact tickers from the portfolio. Never inven
 
 
 def _what_changed(store, p, owned, *, today, pos_cap):
-    from .news import load_news_record
-    from .news_feed import load_seen_state
-    today_iso = today.isoformat()
-    news_cutoff = (today - timedelta(days=3)).isoformat()
-    filing_cutoff = (today - timedelta(days=7)).isoformat()
-    earn_horizon = (today + timedelta(days=14)).isoformat()
-    last_visit = str(load_seen_state(store).get('last_visit_at') or '')
-    weight_by_ticker = {h['ticker']: float(h.get('weight_total') or 0) for h in (p.get('holdings') or []) if h.get('ticker')}
-    events = []
-    seen_keys = set()
-
-    def push(ticker, kind, date_str, title, badge, url='', priority=0, is_new=False, extra=None):
-        key = (ticker, kind)
-        if key in seen_keys:
-            return
-        seen_keys.add(key)
-        score = priority + (weight_by_ticker.get(ticker, 0.0) * 0.5)
-        events.append({
-            'ticker': ticker, 'kind': kind, 'date': date_str,
-            'title': title, 'badge': badge, 'url': url, '_score': score,
-            **({'is_new': True} if is_new else {}),
-            **(extra or {}),
-        })
-
-    for change in (p.get('changes') or [])[:4]:
-        sym = str(change.get('ticker') or '')
-        if sym in owned:
-            push(sym, 'position', today_iso, change.get('detail', 'Position changed'), 'Position', priority=95)
-
-    from .filing_facts import enrich
-    facts_cache = {}
-    recent_filings = [f for f in store.rows('filings/events.csv')
-                      if f.get('ticker') in owned and str(f.get('filed') or f.get('date') or '')[:10] >= filing_cutoff]
-    for filing in sorted(recent_filings, key=lambda f: str(f.get('date') or ''), reverse=True):
-        sym = filing.get('ticker')
-        fdate = str(filing.get('filed') or filing.get('date') or '')[:10]
-        form = filing.get('form', 'SEC')
-        facts = enrich(store, filing, facts_cache)
-        # Paperwork-only filings (vote results, bylaws, exhibits) rank below news; serious ones above everything.
-        priority = 97 if facts['serious'] else 70 if facts['routine'] else 90
-        push(sym, 'filing', fdate, facts['label'], form, url=str(filing.get('url') or ''), priority=priority,
-             extra={'accession': filing.get('accession', ''), 'label': facts['label'], 'numbers': facts['numbers'],
-                    'routine': facts['routine'], 'serious': facts['serious'], 'form': form})
-
-    for sym in sorted(owned):
-        rec = load_news_record(store, sym)
-        recent = [it for it in rec['items'] if str(it.get('published') or '')[:10] >= news_cutoff]
-        if recent:
-            new_items = [it for it in recent if last_visit and str(it.get('first_seen_at') or it.get('fetched_at') or '') > last_visit]
-            top = new_items[0] if new_items else recent[0]
-            extra = len(recent) - 1
-            count_badge = f"{len(new_items)} new" if new_items else (f"+{extra} more" if extra > 0 else 'News')
-            push(sym, 'news', str(top.get('published') or today_iso)[:10], str(top.get('title') or '')[:140], count_badge, url=str(top.get('url') or ''), priority=92 if new_items else 80, is_new=bool(new_items))
-
-    for h in p.get('holdings') or []:
-        sym = h.get('ticker')
-        wt = h.get('weight_total')
-        if sym in owned and h.get('asset_type') == 'stock' and wt is not None and float(wt) > pos_cap:
-            push(sym, 'cap', today_iso, f"{float(wt):.1f}% vs {pos_cap:g}% cap", 'Over cap', priority=70)
-        days_list = [int(l['days_to_long_term']) for l in (h.get('lots') or []) if l.get('reconciled') and l.get('term') == 'short' and l.get('days_to_long_term') is not None and 0 < int(l['days_to_long_term']) <= 30]
-        if sym in owned and days_list:
-            d = min(days_list)
-            push(sym, 'tax_lot', today_iso, f"Short-term lot flips long-term in {d}d", f"{d}d LTCG", priority=75)
-
-    events.sort(key=lambda e: (e['_score'], e['date']), reverse=True)
-    return [{k: v for k, v in e.items() if k != '_score'} for e in events[:5]]
+    from .events import portfolio_events
+    events = portfolio_events(store, p, today=today)
+    seen = set()
+    selected = []
+    for event in events:
+        key = (event['ticker'], event['kind'])
+        if key in seen:
+            continue
+        if event['kind'] == 'filing' and event['date'] < (today - timedelta(days=7)).isoformat():
+            continue
+        seen.add(key)
+        row = dict(event)
+        row['url'] = row.pop('source_url', '')
+        selected.append(row)
+    selected.sort(key=lambda e: (e['_score'], e['date']), reverse=True)
+    return [{k: v for k, v in e.items() if k != '_score'} for e in selected[:5]]
 
 
 def _macro_radar(store):

@@ -1,6 +1,6 @@
 import { rememberBriefPosition } from './brief-position.js';
 
-export function setupRouting({ state, navigate, openPdf, openFile, openJob, showError, onRoute = () => {} }) {
+export function setupRouting({ state, navigate, openPdf, openFile, openJob, showError, resolveCase = async id => ({id}), onRoute = () => {} }) {
   let restoring = false,
     last = "";
   function write(route, replace = false) {
@@ -17,7 +17,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
   }
   async function restore() {
     rememberBriefPosition();
-    const hash = location.hash || localStorage.getItem("holdview-route") || "#view=home";
+    let hash = location.hash || localStorage.getItem("holdview-route") || "#view=home";
     const route = Object.fromEntries(new URLSearchParams(hash.slice(1)));
     restoring = true;
     try {
@@ -26,8 +26,17 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
         state.claimId = route.claim || "";
         state.claimPerson = route.person || "";
       }
+      state.findingId = route.finding || '';
       document.querySelector("#modal")?.close();
       if (route.view === "file" && route.path) await openFile(route.path);
+      else if (route.view === "case" && route.case) {
+        const c = await resolveCase(route.case);
+        const params = new URLSearchParams(hash.slice(1));
+        params.set('case', c.number || c.id);
+        hash = '#' + params.toString();
+        localStorage.setItem('holdview-route', hash);
+        navigate("case", "", c.id);
+      }
       else if (route.view === "job" && route.id) await openJob(route.id);
       else if (route.view === "pdf" && route.path)
         await openPdf(
@@ -44,7 +53,7 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
         );
       else
         navigate(
-          ["home", "portfolio", "news", "research", "journal", "import-history", "settings"].includes(route.view) ? route.view : "home",
+          ["home", "portfolio", "news", "research", "journal", "import-history", "settings", "findings", "cases"].includes(route.view) ? route.view : "home",
           "",
           route.view === "research"
             ? ["sources", "reviews", "briefs", "digests", "investigations", "following", "claims"].includes(route.tab)

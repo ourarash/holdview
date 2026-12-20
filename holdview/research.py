@@ -158,7 +158,7 @@ def save_edit(store, path, body, expected_hash):
                     ZoneInfo(str(settings["timezone"]))
                 except (ZoneInfoNotFoundError, ValueError):
                     raise ValueError("Choose a valid IANA timezone, such as America/Los_Angeles") from None
-            for key in ("position_cap_pct", "stock_sector_cap_pct", "price_move_pct", "max_review_days"):
+            for key in ("position_cap_pct", "stock_sector_cap_pct", "price_move_pct", "max_review_days", "resurface_points"):
                 if key in settings and (not isinstance(settings[key], (int, float)) or settings[key] <= 0):
                     raise ValueError(f"{key} must be a positive number")
         if previous:

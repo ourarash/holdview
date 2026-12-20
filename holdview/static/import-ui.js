@@ -1,3 +1,4 @@
+import {importInstructions} from './readiness-ui.js';
 import {preparePdfImports,pdfImportPreview,pdfImportDetails} from "./pdf-import-preview.js";
 import { looksLikeResearch } from "./inbox-ui.js";
 export function setupImportUI({ state, api, esc, modal, refresh, toast, manualImportDialog }) {
@@ -9,9 +10,10 @@ export function setupImportUI({ state, api, esc, modal, refresh, toast, manualIm
       binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
     return { name: file.name, data: btoa(binary) };
   }
-  function open() {
+  function open(context = null) {
     modal(
-      "Import broker exports or research",
+      context ? `Update ${context.broker} · ${context.account_label || context.account}` : "Import broker exports or research",
+      (context ? `<section class="import-context"><strong>${esc(context.kind==='lots'?'Tax lots':'Positions')} · ${esc(context.broker)} · ${esc(context.account)}</strong><p>${esc(importInstructions(context))}</p><p class="help">Importing recalculates the finding. The preview shows which accounts the file will update.</p></section>` : '') +
       `<div class="button-row"><button class="pill-btn" data-action="fresh-data">Check Downloads` +
         ` inbox</button><span id="importInboxHint" class="help"></span></div><div id="importDropZone"` +
         ` class="import-drop-zone"><strong>Drop broker downloads, research` +
@@ -43,8 +45,8 @@ export function setupImportUI({ state, api, esc, modal, refresh, toast, manualIm
       if (!inboxHint.isConnected || !$("#modal").open) return clearInterval(inboxTimer);
       checkInbox().catch(() => {});
     }, 30000);
-    $("#manualImport").onclick = () => manualImportDialog();
-    $("#csvFile").onchange = (e) => choose([...e.target.files]);
+    $("#manualImport").onclick = () => manualImportDialog(null, context);
+    $("#csvFile").onchange = (e) => choose([...e.target.files], context);
     const zone = $("#importDropZone");
     zone.ondragover = (e) => {
       e.preventDefault();
@@ -54,7 +56,7 @@ export function setupImportUI({ state, api, esc, modal, refresh, toast, manualIm
     zone.ondrop = (e) => {
       e.preventDefault();
       zone.classList.remove("drag-over");
-      choose([...e.dataTransfer.files]);
+      choose([...e.dataTransfer.files], context);
     };
   }
   // A broker's downloads (Fidelity, Schwab, Vanguard) in one go: the positions file, then Fidelity's tax lots,
@@ -201,7 +203,7 @@ export function setupImportUI({ state, api, esc, modal, refresh, toast, manualIm
       }
     };
   }
-  async function choose(files) {
+  async function choose(files, context = null) {
     const target = $("#importPreview");
     target.textContent = "Validating the selected files…";
     try {
@@ -248,7 +250,7 @@ export function setupImportUI({ state, api, esc, modal, refresh, toast, manualIm
           inspected.format !== "merrill" &&
           !inspected.headers.some((h) => ["Account #", "Account Registration", "COB Date"].includes(h))
         ) {
-          manualImportDialog(csv[0]);
+          manualImportDialog(csv[0], context);
           return;
         }
       }

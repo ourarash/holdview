@@ -36,6 +36,21 @@ def account_kind(account, name=''):
     return kind + ', transfer on death' if re.search(r'\bTOD\b|DESIGNATED BENE', text) else kind
 
 
+def tax_bucket(account):
+    """Tax treatment for internal trades; an explicit account override wins."""
+    override = account.get('tax_bucket') or ''
+    if override:
+        if override not in {'taxable', 'tax_free', 'tax_deferred'}:
+            raise ValueError('Choose taxable, tax_free or tax_deferred for tax_bucket')
+        return override
+    kind = account_kind(account, account.get('registration') or account.get('account', '')).lower()
+    if 'roth' in kind or 'health savings' in kind:
+        return 'tax_free'
+    if account.get('account_type') == 'IRA' or any(s in kind for s in ('ira', '401(', '403(', '457', 'workplace', 'retirement')):
+        return 'tax_deferred'
+    return 'taxable'
+
+
 def scopes_for(portfolio):
     from .portfolio import pct
     accounts = portfolio['snapshot']['accounts']

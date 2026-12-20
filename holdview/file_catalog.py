@@ -156,6 +156,7 @@ def catalog(store):
             if when:title+=' · '+_analysis_date(when,timezone)
         group='policy' if role in {'policy','settings','playbook'} else 'data' if role in {'data','evidence','file_history','brief_history','claim_extract'} or folder=='chats' else 'company' if len(tickers)==1 else 'research'
         if role == 'import_original': group = 'imports'
+        if folder in {'cases', 'findings', 'portfolio'}: group = 'cases' if folder == 'cases' else 'findings'
         row={**f,'role':role,'tickers':tickers,'title':title,'group':group,'sort_date':str(when),'freshness':'current',
              'description':meta.get('focus') or meta.get('description') or meta.get('report_type') or '', 'freshness_label':'','freshness_reason':'','older':role in {'brief_history','file_history'},
              # When the file came into Holdview (a report's own date is when it was published).

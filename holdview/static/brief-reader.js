@@ -66,15 +66,57 @@ export function briefReader({whoElse = '', html, ticker, saved, evidence, figure
     `<div class="brief-section-heading"><div><h3>Full report</h3><p class="help">${sections.filter((section)=>section.nodes.length).length} sections · About ${Math.max(1,Math.ceil(words/220))} min read</p></div><div class="brief-section-controls" role="group" aria-label="Report sections"><button type="button" class="text-button" data-brief-open>Open all</button><span aria-hidden="true">·</span><button type="button" class="text-button" data-brief-collapse>Collapse all</button></div></div><div class="brief-sections">${details || `<div class="markdown reading-sheet"><p class="help">${lead ? 'This brief contains only the takeaway above.' : 'This brief has no readable research text. Edit it to add research or a saved source figure.'}</p></div>`}</div></article>`;
 }
 
-// Signals load after the page. Redraw only the views row and price note when they arrive; the rest of the
-// reader (open sections, scroll position) is untouched. Passage markers come out identical on a fresh parse.
+function refreshStanceGroups(current, incoming, selector, append, update) {
+  const previous = new Map([...current.querySelectorAll(selector)].map((row) => [row.dataset.briefStanceGroup, row]));
+  for (const row of incoming.querySelectorAll(selector)) {
+    const key = row.dataset.briefStanceGroup, existing = previous.get(key);
+    if (existing) { update(existing, row); previous.delete(key); }
+    else append(row);
+  }
+  previous.forEach((row) => row.remove());
+}
+
+// Late signals update the displayed facts without replacing open disclosures or citation buttons.
+// Passage markers come out identical on a fresh parse of the same saved brief.
 export function refreshBriefLive(container, {html, saved, signal, capture, briefPrice, esc}) {
   const slot = container.querySelector('.brief-reader [data-brief-live]');
   if (!slot) return;
   const root = document.createElement('div');
   root.innerHTML = unwrapTagCode(html);
   decorateEvidence(root);
-  slot.innerHTML = briefStances(root, {signal, saved, capture, esc}) + priceBasis(briefPrice, signal, esc);
+  const next = document.createElement('div');
+  next.innerHTML = briefStances(root, {signal, saved, capture, esc}) + priceBasis(briefPrice, signal, esc);
+  const current = slot.querySelector('.brief-stances'), incoming = next.querySelector('.brief-stances');
+  if (current && incoming) {
+    refreshStanceGroups(current, incoming, '.brief-stance-line',
+      (row) => current.querySelector('.brief-stance-board').append(row),
+      (existing, row) => {
+        for (const selector of ['.brief-stance-verdict-pill', '.brief-stance-reason']) {
+          const before = existing.querySelector(selector), after = row.querySelector(selector);
+          if (!before.isEqualNode(after)) before.replaceWith(after);
+        }
+      });
+    refreshStanceGroups(current, incoming, '.brief-stance-about',
+      (row) => current.insertBefore(row, current.querySelector('.brief-stance-verdict')),
+      (existing, row) => {
+        if (existing.innerHTML !== row.innerHTML) existing.replaceChildren(...row.childNodes);
+      });
+    refreshStanceGroups(current, incoming, '.brief-stance-row',
+      (row) => current.querySelector('.brief-stance-details').append(row),
+      (existing, row) => {
+        if (!existing.isEqualNode(row)) existing.replaceChildren(...row.childNodes);
+      });
+    current.querySelector('.brief-stance-verdict').innerHTML = incoming.querySelector('.brief-stance-verdict').innerHTML;
+    if (incoming.dataset.hasSignal) current.dataset.hasSignal = incoming.dataset.hasSignal;
+    else delete current.dataset.hasSignal;
+  } else {
+    current?.remove();
+    if (incoming) slot.prepend(incoming);
+  }
+  const before = slot.querySelector('.brief-price-basis'), after = next.querySelector('.brief-price-basis');
+  if (before && after) before.textContent = after.textContent;
+  else if (before) before.remove();
+  else if (after) slot.append(after);
 }
 
 export function bindBriefReader(root) {

@@ -9,6 +9,7 @@ import json
 from .quotes import latest_quote
 from .store import digest
 from .onboarding import sec_contact_ready
+from .balances import tax_bucket
 
 
 def number(value, default=None):
@@ -192,7 +193,7 @@ def portfolio(store, today=None, *, raw=False):
                        account_label=account.get('nickname') or account.get('registration') or row.get('registration') or row['account'],
                        **lot_origin(lot, activity),
                        gain=gain,
-                       term="IRA" if row["account_type"] == "IRA" else "long" if today >= lt else "short",
+                       term="IRA" if tax_bucket(account) != "taxable" else "long" if today >= lt else "short",
                        long_term_on=lt.isoformat(), days_to_long_term=max(0, (lt - today).days),
                        reconciled=match is True and lot_fresh)
             if lot.get('source_format')=='merrill' and lot.get('reported_term')=='' and row['account_type']!='IRA':
@@ -257,6 +258,8 @@ def portfolio(store, today=None, *, raw=False):
     filings = store.rows("filings/events.csv")
     calendar = store.rows("calendar.csv")
     queue = []
+    from .following.service import trigger_context, triggers as following_triggers
+    following_context = None
     for ticker in sorted(set(grouped) | {w["ticker"] for w in watchlist}):
         h = grouped.get(ticker, {})
         if h.get("asset_type") in {"cash", "money_market"}:
@@ -271,8 +274,9 @@ def portfolio(store, today=None, *, raw=False):
         on_watchlist = any(w["ticker"] == ticker for w in watchlist)
         minor = (bool(h) and not on_watchlist and h.get("weight_total") is not None
                  and h["weight_total"] < number(settings.get("minor_position_pct", 1.5)))
-        from .following.service import triggers as following_triggers
-        following_events = following_triggers(store, ticker, h, journal)
+        if h and following_context is None:
+            following_context = trigger_context(store)
+        following_events = following_triggers(store, ticker, h, journal, context=following_context)
         info.extend(e['text'] for e in following_events)
         info_keys.extend(e['key'] for e in following_events)
         from .review_actions import pending_events
@@ -389,8 +393,8 @@ def portfolio(store, today=None, *, raw=False):
     return result if raw else out(result)
 
 
-def pretrade(store, data):
-    p = portfolio(store,raw=True)
+def pretrade(store, data, *, position_state=None):
+    p = position_state if position_state is not None else portfolio(store,raw=True)
     if not p["values_complete"] or not p["total"]:
         raise ValueError("Pre-trade weights need complete position prices and a non-empty portfolio")
     ticker = str(data.get("ticker", "")).upper()
@@ -418,7 +422,7 @@ def pretrade(store, data):
         warnings.append("Cash availability is unknown; no cash position was imported for this account")
     gain = None
     allocations = []
-    if action == "sell" and account_info["account_type"] == "taxable":
+    if action == "sell" and tax_bucket(account_info) == "taxable":
         selected = data.get("lots") or []
         if not selected:
             warnings.append("Select exact lots to calculate realized gain; no disposal method has been assumed")
@@ -443,7 +447,7 @@ def pretrade(store, data):
                 allocations.append({"lot_id": key, "shares": float(qty), "gain": float(lot_gain), "term": lot["term"]})
             if total_selected != shares:
                 raise ValueError("Selected lot shares must equal the proposed sale shares")
-    if account_info["account_type"] == "IRA":
+    if tax_bucket(account_info) != "taxable":
         warnings.append("No taxable capital gain on this internal IRA trade; distributions are outside this calculation")
     # Mark all current positions in this ticker to the entered quote, then simulate the trade.
     old_value = number(holding["value"])
@@ -477,7 +481,7 @@ def pretrade(store, data):
         warnings.append("Single-stock and sector weights need the asset type for this new ticker")
     if not sector_complete:
         warnings.append("Some single stocks have no sector classification; sector exposure may be incomplete")
-    wash = wash_checks(store)
+    wash = p['wash_sales']
     conflicts = [c for c in wash["checks"] if c["ticker"] == ticker and c["open"]] if action == "buy" else []
     if gain is not None and any(a["gain"] < 0 for a in allocations):
         txns = store.rows("transactions.csv")
@@ -492,5 +496,5 @@ def pretrade(store, data):
                 "before_stock_weight": before_stock_weight, "after_stock_weight": after_stock_weight,
                 "sector": sector, "sector_cap": sector_cap, "sector_complete": sector_complete,
                 "before_sector_weight": before_sector_weight, "after_sector_weight": after_sector_weight, "within_sector_cap": within_sector_cap,
-                "realized_gain": gain, "tax": "No taxable capital gain (IRA)" if account_info["account_type"] == "IRA" else "Tax rate not assumed",
+                "realized_gain": gain, "tax": "No taxable capital gain (IRA)" if tax_bucket(account_info) != "taxable" else "Tax rate not assumed",
                 "allocations": allocations, "wash_conflicts": conflicts, "warnings": warnings, "snapshot": p["snapshot"]["id"]})

@@ -60,10 +60,13 @@ def latest_quote(store, ticker, fallback=None):
                            'company_name': saved.get('company_name', ''), 'kind': 'Last trade', 'metadata': saved})
     from .price_cache import active_base
     bases = [active_base(store, ticker)]
+    daily_rows = []
     for interval in ("1m", "5m", "15m", "1h"):
         bases.append(f"prices/cache/yahoo/{interval}/{ticker}")
     for base in bases:
         rows = store.rows(base + ".csv")
+        if base == bases[0]:
+            daily_rows = rows
         meta = next(iter(store.rows(base + "-source.csv")), {})
         if not rows:
             continue
@@ -103,8 +106,8 @@ def latest_quote(store, ticker, fallback=None):
     start, end = meta.get("regular_start"), meta.get("regular_end")
     current = datetime.now(timezone.utc).timestamp()
     best["market_status"] = ("Open" if int(start) <= current < int(end) else "Closed") if start and end else "Unknown"
-    best.update(_previous_close(store, ticker, best["as_of"]))
-    ranges = quote_ranges(store, ticker, best, saved)
+    best.update(_previous_close(store, ticker, best["as_of"], history=daily_rows))
+    ranges = quote_ranges(store, ticker, best, saved, history=daily_rows)
     if ranges:
         best["ranges"] = ranges
     return best
@@ -118,11 +121,11 @@ def _number(value):
     return str(number) if number.is_finite() and number > 0 else ''
 
 
-def quote_ranges(store, ticker, quote, saved=None):
+def quote_ranges(store, ticker, quote, saved=None, *, history=None):
     """Today's open/high/low/volume and the 52-week high and low (with dates), from daily bars plus the live quote."""
     from .price_cache import active_base
     rows = []
-    for row in store.rows(active_base(store, ticker) + ".csv"):
+    for row in store.rows(active_base(store, ticker) + ".csv") if history is None else history:
         try:
             high, low = Decimal(str(row["high"])), Decimal(str(row["low"]))
         except (KeyError, InvalidOperation, TypeError):
@@ -177,12 +180,12 @@ def _decimal(value):
     return number if number.is_finite() and number > 0 else None
 
 
-def _previous_close(store, ticker, as_of):
+def _previous_close(store, ticker, as_of, *, history=None):
     """The last daily close before the quote's day, so the header can show the day's move."""
     from .price_cache import active_base
     if not as_of:
         return {}
-    for row in reversed(store.rows(active_base(store, ticker) + ".csv")):
+    for row in reversed(store.rows(active_base(store, ticker) + ".csv") if history is None else history):
         if row.get("date", "")[:10] < as_of[:10]:
             try:
                 close = Decimal(str(row.get("close")))

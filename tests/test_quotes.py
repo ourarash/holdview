@@ -7,6 +7,21 @@ from holdview.quotes import latest_quote, refresh_quote
 from holdview.store import now
 
 
+def test_latest_quote_reads_daily_history_once_for_price_previous_close_and_ranges(store, monkeypatch):
+    store.put_rows('prices/TEST.csv', [dict(date='2026-11-27', close='100', high='105', low='95'),
+                                     dict(date='2026-11-30', close='110', high='115', low='108')])
+    original = store.rows
+    reads = []
+    def rows(path):
+        reads.append(path)
+        return original(path)
+    monkeypatch.setattr(store, 'rows', rows)
+    quote = latest_quote(store, 'TEST')
+    assert quote['price'] == '110' and quote['previous_close'] == '100'
+    assert quote['ranges']['day']['high'] == '115'
+    assert reads.count('prices/TEST.csv') == 1
+
+
 def test_chart_quote_uses_the_newest_trade_across_intervals_without_changing_daily_bars(store):
     store.put_rows('prices/TEST.csv',[dict(date='2026-11-30',close='17.52')])
     base='prices/cache/yahoo/1h/TEST'

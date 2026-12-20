@@ -60,10 +60,13 @@ class App:
         self.startup_cache = StartupCache(store.root)
         seed_playbooks(store)
 
-    def conversations(self, mode):
+    def conversations(self, mode, case=""):
         """Latest saved turn in each conversation; transcripts remain Markdown."""
         conversations = {}
-        for record in self.store.records("chats"):
+        if case:
+            from .cases import get_case
+            get_case(self.store, case)
+        for record in self.store.records(f"cases/{case}/threads" if case else "chats"):
             if record.get("kind") != mode:
                 continue
             key = record.get("conversation_id") or record["path"]
@@ -234,6 +237,21 @@ class App:
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/findings/action':
+            from .findings import action
+            return action(s, data)
+        if route == '/api/cases/create':
+            from .cases import create_case
+            return create_case(s, data)
+        if route == '/api/cases/save':
+            from .cases import save_case
+            return save_case(s, data)
+        if route == '/api/cases/comment':
+            from .cases import add_comment
+            return add_comment(s, data)
+        if route == '/api/cases/comment/save':
+            from .cases import edit_comment
+            return edit_comment(s, data)
         if route == '/api/market/outlook/refresh':
             return self.market_outlook.start(force=bool(data.get('force')))
         if route == '/api/market/outlook/snapshot':
@@ -430,8 +448,8 @@ class App:
         if route == '/api/goals':
             return save_goals(s, data)
         if route == '/api/assets/classify':
-            from .classifications import refresh_asset_types
-            return refresh_asset_types(s)
+            from .classifications import refresh_asset_types, save_asset_types
+            return save_asset_types(s, data['classifications']) if 'classifications' in data else refresh_asset_types(s)
         if route == '/api/sec/contact':
             return save_sec_contact(s, data)
         if route == '/api/session':
@@ -891,8 +909,17 @@ def make_server(app, port=0, *, remote_only=False):
                     ticker = q.get('ticker', [''])[0].upper()
                     return self.send({'journal': [r for r in app.store.journal() if r['ticker'] == ticker],
                                       'filings': [r for r in app.store.rows('filings/events.csv') if r['ticker'] == ticker]})
+                if path.path == '/api/findings':
+                    from .findings import view
+                    return self.send(view(app.store))
+                if path.path == '/api/portfolio/facts':
+                    from .portfolio_audit import facts
+                    return self.send({'content': facts(app.store), 'path': 'portfolio/facts.md'})
+                if path.path == '/api/cases':
+                    from .cases import list_cases, get_case
+                    return self.send(get_case(app.store, q['id'][0]) if q.get('id') else {'cases': list_cases(app.store)})
                 if path.path == "/api/conversations":
-                    return self.send({"conversations": app.conversations(q.get("kind", ["chat"])[0])})
+                    return self.send({"conversations": app.conversations(q.get("kind", ["chat"])[0], q.get('case', [''])[0])})
                 if path.path == "/api/agents/models":
                     agent = q.get("agent", ["codex"])[0]
                     cached = app.model_catalogs.get(agent)

@@ -26,14 +26,28 @@ export function setupAgentUI(host) {
     job: "",
     title: "",
   });
-  const chats = Object.fromEntries(Object.keys(names).map((a) => [a, fresh()]));
-  let group = {
+  const makeGroup = () => ({
     ...fresh(),
     participants: [
       { name: "Analyst", agent: "codex", model: "", effort: "" },
       { name: "Challenger", agent: "claude", model: "", effort: "" },
     ],
     source: null,
+  });
+  const makeScope = (caseInfo = null) => ({
+    caseInfo,
+    restored: false,
+    chats: Object.fromEntries(Object.keys(names).map((a) => [a, fresh()])),
+    group: makeGroup(),
+  });
+  const scopes = new Map([["global", makeScope()]]);
+  let scopeKey = "global",
+    activeCase = null;
+  let chats = scopes.get("global").chats;
+  let group = scopes.get("global").group;
+  const setGroupSession = (next) => {
+    group = next;
+    scopes.get(scopeKey).group = next;
   };
   let active = "codex",
     modelTarget = null,
@@ -44,6 +58,7 @@ export function setupAgentUI(host) {
   let researchThreads;
   let merrillCollect;
   const current = () => (active === "group" ? group : chats[active]);
+  const activeCaseInfo = () => (scopeKey.startsWith("case:") ? scopes.get(scopeKey)?.caseInfo || activeCase : null);
   function hidePopovers() {
     for (const id of ["discussModelPicker", "discussSendMenu", "discussContextPicker"])
       $("#" + id).hidden = true;
@@ -53,12 +68,17 @@ export function setupAgentUI(host) {
     );
     modelTarget = null;
   }
-  function messageCard(message, groupMessage = false) {
+  function messageCard(message, groupMessage = false, copyCaseId = "") {
     const user = message.role === "user";
     const name = user ? "Me" : message.name || names[message.agent] || "Assistant";
     const body = user
       ? `<div class="message-text">${esc(message.text)}</div>`
       : `<div class="markdown">${readableMessage(markdown(message.text))}</div>`;
+    const copyControl = !user && !groupMessage && message.source && message.status === 'completed'
+      ? (copyCaseId
+          ? `<div class="message-copy-row"><button class="pill-btn" data-copy-chat="${esc(message.source)}" data-message="${message.messageIndex}" data-copy-case="${esc(copyCaseId)}">Copy as comment</button></div>`
+          : `<details class="message-copy-picker"><summary>Copy as comment</summary><label>Case <select>${(state.findings?.cases||[]).filter(c=>c.status==='open').map(c=>`<option value="${esc(c.id)}">${esc(c.number ? c.number+' · '+c.title : c.title)}</option>`).join('')}<option value="">New case</option></select></label><button class="pill-btn" data-copy-chat="${esc(message.source)}" data-message="${message.messageIndex}">Copy as comment</button></details>`)
+      : '';
     return (
       `<article class="chat-message-card ` +
       `${groupMessage ? "group-turn-card " : ""}` +
@@ -71,20 +91,32 @@ export function setupAgentUI(host) {
       `${esc(message.status || "")}` +
       `</span>${user ? Object.entries(message.context_paths || {}).map(([role,path])=>`<button class="text-button message-context" data-turn-context="${esc(path)}">Context${role === "answer" ? "" : " · "+esc(role)}</button>`).join("") : ""}</header>` +
       `${body}` +
+      `${copyControl}` +
       `</article>`
+    );
+  }
+  function caseEmptyCard(caseInfo) {
+    return (
+      `<div class="discuss-empty"><strong>${esc(caseInfo.number ? `${caseInfo.number} · ${caseInfo.title}` : caseInfo.title)}</strong>` +
+      `<span>Discuss options across Codex, Claude, or Agy. Each tab keeps its own thread for this case.</span>` +
+      `<div class="chat-prompt-cards"><button type="button" class="chat-prompt-card" data-case-starter="options">` +
+      `<strong>Compare options</strong><small>Walk through the tradeoffs, tax friction, and next steps.</small></button></div></div>`
     );
   }
   function renderChat() {
     if (researchThreads?.isOpen || merrillCollect?.isOpen) return;
     const conversation = chats[active];
     if (!conversation) return;
+    const caseInfo = activeCaseInfo();
+    const copyCaseId = caseInfo?.id || "";
     state.discussionOrigin=conversation.origin;
     queueMicrotask(renderContexts);
     const scroll=captureScroll($("#chatLog"),conversation.id,conversation.messages.map(m=>m.text).join("").length+":"+conversation.messages.length);
     if(conversation.followNext){scroll.atBottom=true;conversation.followNext=false;}
     patchLog($("#chatLog"),
+      (caseInfo ? `<aside class="chat-pinned case-chat-banner"><strong>${esc(caseInfo.number ? `${caseInfo.number} · ${caseInfo.title}` : caseInfo.title)}</strong><span>Linked case thread · ${esc(names[active] || active)}</span></aside>` : "") +
       (conversation.origin ? `<aside class="chat-pinned"><button class="chat-context-origin" data-agent-action="inspect-context"><strong>${esc(conversation.origin.label || "Saved original post")}</strong><span>Inspect saved review and inputs ⓘ</span></button><p>Saved inputs keep their dates. Added sources are listed separately.</p></aside>` : "") +
-      (conversation.messages.length ? conversation.messages.map(m=>messageCard(m)).join("") : promptCards(esc,conversation.promptCard)));
+      (conversation.messages.length ? conversation.messages.map((m,index)=>messageCard({...m,source:conversation.lastPath,messageIndex:index}, false, copyCaseId)).join("") : (caseInfo ? caseEmptyCard(caseInfo) : promptCards(esc,conversation.promptCard))));
     if(conversation.lastPath && !conversation.busy && conversation.messages.at(-1)?.status!=='failed') {
       const actions=document.createElement("div");actions.className="chat-save-actions button-row";
       const update=state.data.brief_changes?.find((c)=>c.id===conversation.updateId);
@@ -139,6 +171,12 @@ export function setupAgentUI(host) {
     restoreScroll($("#chatLog"),scroll,$("#chatNewActivity"));
   }
   function updateContextLabel() {
+    const caseInfo = activeCaseInfo();
+    if (caseInfo) {
+      $("#discussSees").textContent = "Case · " + (caseInfo.number || caseInfo.title);
+      $("#discussSees").title = "Prompt context: case details, comments, linked finding facts, policy, portfolio";
+      return;
+    }
     $("#discussSees").textContent = current().origin ? "Saved inputs + added sources" : (current().ticker || (state.view==="ticker" && state.ticker)) ? "Holding context" : "Portfolio";
     $("#discussSees").title =
       "Prompt context: policy, snapshot" +
@@ -434,7 +472,10 @@ export function setupAgentUI(host) {
     event.preventDefault();
     const agent = active;
     if (agent === "group") return;
-    const conversation = chats[agent],
+    const turnScopeKey = scopeKey,
+      turnScope = scopes.get(turnScopeKey),
+      turnCase = turnScopeKey.startsWith("case:") ? turnScope?.caseInfo : null;
+    const conversation = turnScope.chats[agent],
       question = $("#chatInput").value.trim();
     if (!question || conversation.busy) return;
     if (/^\/claim(?:\s|$)/i.test(question)) {
@@ -450,9 +491,9 @@ export function setupAgentUI(host) {
     conversation.followNext=true;
     const reply = { role: "assistant", agent, status: "running", text: "" };
     conversation.messages.push(reply);
-    conversation.title ||= question.slice(0, 90);
+    conversation.title ||= (turnCase ? turnCase.title : question.slice(0, 90));
     conversation.busy = true;
-    conversation.progress='Opening named sources and preparing your request';
+    conversation.progress=turnCase ? 'Reading the case and portfolio…' : 'Opening named sources and preparing your request';
     conversation.draft = "";
     $("#chatInput").value = "";
     renderChat();
@@ -461,17 +502,17 @@ export function setupAgentUI(host) {
       const job = await api("/api/jobs", {
         kind: "chat",
         agent,
+        ...(turnCase ? { case: turnCase.id, web: false } : { web: true }),
         conversation_id: conversation.id,
         title: conversation.title,
         model: conversation.model,
         effort: conversation.effort,
-        web: true,
-        ticker: conversation.ticker || (state.view === "ticker" ? state.ticker : ""),
+        ticker: conversation.ticker || (!turnCase && state.view === "ticker" ? state.ticker : ""),
         discussion_origin: conversation.origin,
         discussion_previous:conversation.origin?conversation.lastPath:undefined,
         prompt_card:conversation.promptCard || "",
         chart:
-          state.chartContext &&
+          !turnCase && state.chartContext &&
           ((state.view === "ticker" && state.tab === "chart") ||
             (state.chartPinned && state.chartContext.ticker === (conversation.ticker || state.ticker)))
             ? state.chartContext
@@ -481,17 +522,18 @@ export function setupAgentUI(host) {
         history,
       });
       conversation.job = job.id;
+      (state.data.jobs = state.data.jobs || []).push(job);
       const result = await pollJob(job.id, (j) => {
         const updating=j.kind==='brief' && j.requested_in_chat;
         reply.text = j.error || (updating ? j.chat_result?.text || `Updating your ${j.ticker} brief${j.imported_sources?.length?' using '+j.imported_sources.map(s=>s.supplied_name).join(', '):''}.\n\n${j.source_figures?.status==='working'?j.source_figures.message:j.agent_calls?.answer?.status==='completed'?'The draft is ready; finishing its sources and presentation.':'Reading the sources and preparing the updated brief.'}` : j.text || j.drafts.answer || "");
         reply.status = j.status;
         conversation.progress = readableActivity(j.progress.at(-1));
         sentUser.context_paths=j.context_paths || {};historyUser.context_paths=j.context_paths || {};
-        if (active === agent) {
+        if (scopeKey === turnScopeKey && active === agent) {
           renderChat();
-
         }
       });
+      Object.assign(job, result);
       if (result.status === "completed") {
         conversation.lastPath=result.chat_result?.path || result.path;
         conversation.updatedBrief='';conversation.updateId='';conversation.updateUndone=false;
@@ -501,13 +543,14 @@ export function setupAgentUI(host) {
           conversation.updatedBrief=result.chat_result.updated_brief;
           conversation.updateId=result.id;
           conversation.attachments=[]; // Already frozen into this saved discussion's original inputs.
-          if(active===agent){state.discussionOrigin=conversation.origin;state.attachments=conversation.attachments;}
+          if(scopeKey===turnScopeKey && active===agent){state.discussionOrigin=conversation.origin;state.attachments=conversation.attachments;}
         }
         conversation.history.push({
           role: "assistant",
           agent,
           text: result.chat_result?.text || result.text,
         });
+        if (turnCase) host.onCaseReply?.(turnCase.id);
       }
       await refresh(false);
     } catch (error) {
@@ -515,8 +558,10 @@ export function setupAgentUI(host) {
       reply.status = "failed";
     } finally {
       conversation.busy = false;
-      busyTab(agent, false);
-      if (active === agent) renderChat();
+      if (scopeKey === turnScopeKey) {
+        busyTab(agent, false);
+        if (active === agent) renderChat();
+      }
     }
   }
   function selectedRecipients(question) {
@@ -544,12 +589,15 @@ export function setupAgentUI(host) {
     const question = $("#groupInput").value.trim();
     if (!question || group.busy) return;
     hidePopovers();
-    const session = group,
+    const turnScopeKey = scopeKey,
+      turnScope = scopes.get(turnScopeKey),
+      turnCase = turnScopeKey.startsWith("case:") ? turnScope?.caseInfo : null;
+    const session = turnScope.group,
       recipients = selectedRecipients(question);
     const history = [...(session.source?.messages || []), ...session.history].slice(-30);
     session.messages.push({ role: "user", text: question });
     session.history.push({ role: "user", text: question });
-    session.title ||= question.slice(0, 90);
+    session.title ||= (turnCase ? turnCase.title : question.slice(0, 90));
     session.busy = true;
     session.draft = "";
     $("#groupInput").value = "";
@@ -576,12 +624,12 @@ export function setupAgentUI(host) {
       const job = await api("/api/jobs", {
         kind: "group",
         agent: session.participants[0].agent,
+        ...(turnCase ? { case: turnCase.id, web: false } : { web: true }),
         conversation_id: session.id,
         title: session.title,
-        web: true,
-        ticker: state.view === "ticker" ? state.ticker : (session.ticker || ""),
+        ticker: !turnCase && state.view === "ticker" ? state.ticker : (session.ticker || ""),
         chart:
-          state.chartContext &&
+          !turnCase && state.chartContext &&
           ((state.view === "ticker" && state.tab === "chart") ||
             (state.chartPinned && state.chartContext.ticker === state.ticker))
             ? state.chartContext
@@ -593,6 +641,7 @@ export function setupAgentUI(host) {
         history,
       });
       session.job = job.id;
+      (state.data.jobs = state.data.jobs || []).push(job);
       const result = await pollJob(job.id, (j) => {
         for (const r of replies) {
           const key = r.seat ? "seat " + r.seat : "recap";
@@ -609,15 +658,16 @@ export function setupAgentUI(host) {
         const user=session.messages.findLast(m=>m.role==="user");
         if(user){user.context_paths=j.context_paths || {};session.history.findLast(m=>m.role==="user").context_paths=j.context_paths || {};}
         if (j.error) replies.at(-1).text = j.error;
-        if (active === "group") {
+        if (scopeKey === turnScopeKey && active === "group") {
           renderGroup();
-
         }
       });
+      Object.assign(job, result);
       if (result.status === "completed") {
         session.history.push(...result.turns.map((t) => ({ ...t })));
         for (let i = 0; i < replies.length; i++)
           Object.assign(replies[i], result.turns[i], { status: "completed" });
+        if (turnCase) host.onCaseReply?.(turnCase.id);
       }
       await refresh(false);
     } catch (error) {
@@ -625,8 +675,10 @@ export function setupAgentUI(host) {
       replies.at(-1).status = "failed";
     } finally {
       session.busy = false;
-      busyTab("group", false);
-      if (active === "group") renderGroup();
+      if (scopeKey === turnScopeKey) {
+        busyTab("group", false);
+        if (active === "group") renderGroup();
+      }
     }
   }
   function forkToGroup() {
@@ -639,7 +691,7 @@ export function setupAgentUI(host) {
       toast("Stop the current Group turn before opening another discussion");
       return;
     }
-    group = {
+    setGroupSession({
       ...fresh(),
       participants: [
         {
@@ -656,7 +708,7 @@ export function setupAgentUI(host) {
         },
       ],
       source: { agent: names[active], messages: source.history.slice(-10) },
-    };
+    });
     openGroup();
     $("#groupInput").value =
       "Give a second opinion on the answer above. Where do you agree, disagree, or need more evidence?";
@@ -671,11 +723,11 @@ export function setupAgentUI(host) {
       return;
     }
     if (active === "group")
-      group = {
+      setGroupSession({
         ...fresh(),
         participants: session.participants.map((p) => ({ ...p })),
         source: null,
-      };
+      });
     else chats[active] = fresh();
     state.attachments = [];
     renderContexts();
@@ -691,13 +743,15 @@ export function setupAgentUI(host) {
     if (merrillCollect?.isOpen) switchTab(active);
     if (researchThreads?.isOpen) return researchThreads.history();
     const kind = active === "group" ? "group" : "chat",
-      agent = active;
-    modal("Conversation history", '<p class="help shimmer-text">Loading saved conversations…</p>');
+      agent = active,
+      caseInfo = activeCaseInfo();
+    modal(caseInfo ? "Case thread history" : "Conversation history", '<p class="help shimmer-text">Loading saved conversations…</p>');
     try {
-      const result = await api("/api/conversations?kind=" + kind);
+      const result = await api("/api/conversations?kind=" + kind + (caseInfo ? "&case=" + encodeURIComponent(caseInfo.id) : ""));
       const rows = result.conversations.filter((r) => kind === "group" || r.agent === agent);
       $("#modalBody").innerHTML =
-        '<button class="pill-btn" id="researchRunHistory">Research runs</button><div class="agent-history-list">' +
+        (caseInfo ? '' : '<button class="pill-btn" id="researchRunHistory">Research runs</button>') +
+        '<div class="agent-history-list">' +
         "".concat(
           rows
             .map(
@@ -732,11 +786,11 @@ export function setupAgentUI(host) {
           messages: r.messages.map((m) => ({ ...m, status: "completed" })),
         };
         if (kind === "group") {
-          group = {
+          setGroupSession({
             ...restored,
             participants: r.participants.length ? r.participants : group.participants,
             source: null,
-          };
+          });
           group.participants = group.participants.map((p) =>
             typeof p === "string" ? { agent: p, name: names[p], model: "", effort: "" } : p,
           );
@@ -800,6 +854,13 @@ export function setupAgentUI(host) {
   panel.addEventListener("click", (event) => {
     const t = event.target.closest("button");
     if (!t) return;
+    if (t.dataset.caseStarter && active !== "group") {
+      const prompt = "Walk me through the options for this case, the tax tradeoffs, and help me reach a plan or conclusion.";
+      chats[active].draft = prompt;
+      $("#chatInput").value = prompt;
+      $("#chatInput").focus({ preventScroll: true });
+      return;
+    }
     if(t.dataset.chatPrompt){
       const prompt=chatPrompts.find(p=>p.id===t.dataset.chatPrompt);if(!prompt || active==="group")return;
       const owner=active,conversation=chats[owner],previous=$("#chatInput").value,previousCard=conversation.promptCard;
@@ -994,6 +1055,139 @@ export function setupAgentUI(host) {
     },
     afterCollectionClose() {switchTab("codex");},
   });
+  function saveActiveDraft() {
+    if (researchThreads?.isOpen || merrillCollect?.isOpen) return;
+    if (active === "group") group.draft = $("#groupInput").value;
+    else {
+      chats[active].draft = $("#chatInput").value;
+      chats[active].attachments = state.attachments;
+    }
+  }
+  function updateScopeSwitch() {
+    const switcher = $("#caseThreadSwitch"),
+      inCase = scopeKey.startsWith("case:");
+    panel.dataset.threadScope = inCase ? "case" : "global";
+    if (!switcher) return;
+    switcher.hidden = !activeCase;
+    switcher.querySelectorAll("[data-thread-scope]").forEach((btn) => {
+      const on = btn.dataset.threadScope === (inCase ? "case" : "global");
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+  }
+  function applyScope(nextKey) {
+    if (scopeKey === nextKey) {
+      updateScopeSwitch();
+      return;
+    }
+    saveActiveDraft();
+    scopeKey = nextKey;
+    const s = scopes.get(nextKey);
+    chats = s.chats;
+    group = s.group;
+    state.attachments = active === "group" ? [] : chats[active].attachments || [];
+    state.discussionOrigin = active === "group" ? null : chats[active].origin;
+    updateScopeSwitch();
+    if (!researchThreads?.isOpen && !merrillCollect?.isOpen) {
+      $("#chatInput").value = chats[active === "group" ? "codex" : active]?.draft || "";
+      $("#groupInput").value = group.draft || "";
+      renderContexts();
+      if (active === "group") renderGroup();
+      else renderChat();
+      for (const agent of Object.keys(names)) busyTab(agent, chats[agent].busy);
+      busyTab("group", group.busy);
+    }
+  }
+  function applyRestoredRows(targetScope, kind, records) {
+    if (kind === "group") {
+      const r = records[0];
+      if (!r || targetScope.group.messages.length || targetScope.group.busy) return;
+      targetScope.group = {
+        ...fresh(r.model, r.effort),
+        id: r.id,
+        title: r.title,
+        lastPath: r.path,
+        attachments: r.attachments || [],
+        history: r.messages.map((m) => ({ ...m })),
+        messages: r.messages.map((m) => ({ ...m, status: "completed" })),
+        participants: r.participants?.length
+          ? r.participants.map((p) => (typeof p === "string" ? { agent: p, name: names[p], model: "", effort: "" } : p))
+          : targetScope.group.participants,
+        source: null,
+      };
+      if (scopes.get(scopeKey) === targetScope) group = targetScope.group;
+      return;
+    }
+    for (const a of Object.keys(names)) {
+      const r = records.find((x) => x.agent === a);
+      if (r && !targetScope.chats[a].messages.length && !targetScope.chats[a].busy) {
+        targetScope.chats[a] = {
+          ...fresh(r.model, r.effort),
+          id: r.id,
+          title: r.title,
+          origin: r.discussion_origin,
+          ticker: r.ticker,
+          lastPath: r.path,
+          attachments: r.attachments || [],
+          updatedBrief: r.updated_brief || "",
+          updateId: r.update_id || "",
+          history: r.messages.map((m) => ({ ...m })),
+          messages: r.messages.map((m) => ({ ...m, status: "completed" })),
+        };
+      }
+    }
+  }
+  async function loadCaseScope(caseInfo) {
+    const key = "case:" + caseInfo.id,
+      targetScope = scopes.get(key);
+    if (!targetScope || targetScope.restored) return;
+    targetScope.restored = true;
+    try {
+      const [chatData, groupData] = await Promise.all([
+        api("/api/conversations?kind=chat&case=" + encodeURIComponent(caseInfo.id)),
+        api("/api/conversations?kind=group&case=" + encodeURIComponent(caseInfo.id)),
+      ]);
+      applyRestoredRows(targetScope, "chat", chatData.conversations || []);
+      applyRestoredRows(targetScope, "group", groupData.conversations || []);
+      if (scopeKey === key && !researchThreads?.isOpen && !merrillCollect?.isOpen) {
+        if (active === "group") renderGroup();
+        else renderChat();
+      }
+    } catch {
+      targetScope.restored = false;
+    }
+  }
+  function setThreadScope(mode) {
+    if (mode === "case" && activeCase) applyScope("case:" + activeCase.id);
+    else applyScope("global");
+  }
+  function setCase(caseInfo) {
+    if (!caseInfo) {
+      activeCase = null;
+      applyScope("global");
+      return;
+    }
+    const isNew = activeCase?.id !== caseInfo.id;
+    activeCase = caseInfo;
+    const key = "case:" + caseInfo.id;
+    if (!scopes.has(key)) scopes.set(key, makeScope(caseInfo));
+    else scopes.get(key).caseInfo = caseInfo;
+    if (isNew) {
+      if (researchThreads?.isOpen) leaveResearch();
+      merrillCollect?.close();
+      applyScope(key);
+      $("#appShell").classList.remove("dock-closed");
+      loadCaseScope(caseInfo);
+    } else {
+      updateScopeSwitch();
+      updateContextLabel();
+    }
+  }
+  $("#caseThreadSwitch")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-thread-scope]");
+    if (!btn) return;
+    setThreadScope(btn.dataset.threadScope);
+  });
   panel.querySelector('[role="tablist"]').addEventListener("keydown", event => {
     if (!["ArrowLeft","ArrowRight","Home","End"].includes(event.key)) return;
     const tabs = [...Object.keys(names),"group"], index = tabs.indexOf(active);
@@ -1026,12 +1220,14 @@ export function setupAgentUI(host) {
         toast("Finish the current Group turn first");
         return;
       }
-      group = { ...fresh(), participants: group.participants, source: null };
+      setGroupSession({ ...fresh(), participants: group.participants, source: null });
       openGroup();
       group.draft = question;
       $("#groupInput").value = question;
     },
     switchTab,
+    setCase,
+    setThreadScope,
     compose(text, options = {}) {
       if (merrillCollect?.isOpen) switchTab(active);
       if (researchThreads.isOpen) leaveResearch();
@@ -1060,21 +1256,8 @@ export function setupAgentUI(host) {
       restored = true;
       try {
         const result = await api("/api/conversations?kind=chat");
-        for (const a of Object.keys(names)) {
-          const record = result.conversations.find((r) => r.agent === a);
-          if (record && !chats[a].messages.length)
-            chats[a] = {
-              ...fresh(record.model, record.effort),
-              id: record.id,
-              title: record.title,origin:record.discussion_origin,ticker:record.ticker,lastPath:record.path,attachments:record.attachments || [],updatedBrief:record.updated_brief || '',updateId:record.update_id || '',
-              history: record.messages,
-              messages: record.messages.map((m) => ({
-                ...m,
-                status: "completed",
-              })),
-            };
-        }
-        if (active !== "group") renderChat();
+        applyRestoredRows(scopes.get("global"), "chat", result.conversations || []);
+        if (scopeKey === "global" && active !== "group") renderChat();
       } catch {}
       if (!researchThreads.isOpen) await researchThreads.restore();
       merrillCollect.restore();

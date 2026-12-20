@@ -194,7 +194,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
       ` account` +
       `${s.accounts.length === 1 ? "" : "s"}` +
       `</p></div><div class="button-row">` +
-      `${compact ? '<button class="pill-btn" data-action="ask-portfolio">Ask Analyst about Portfolio →</button><button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
+      `<button class="pill-btn" data-action="ask-portfolio">Ask about my portfolio</button>${compact ? '<button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
       `</div></div><div class="hero-line"><div class="hero-value">` +
       `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}</div>` +
       `${s.holdings.length ? `<span data-hero-day="${esc(s.key)}">${scopeDayChange(state, s, esc)}</span>` : ""}</div>${compact ? staleHoldings(s) : ""}${riskBar}${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +

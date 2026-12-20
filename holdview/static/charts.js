@@ -146,8 +146,12 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
     if(!current())return;
     if(!target._chartInteractionBound) {
       target._chartInteractionBound=true;
-      target.addEventListener("pointerdown",()=>{target._chartPointerDown=true;},{capture:true,passive:true});
-      for(const event of ["pointerup","pointercancel"])window.addEventListener(event,()=>{target._chartPointerDown=false;},{passive:true});
+      let releasePointer;
+      target.addEventListener("pointerdown",()=>{clearTimeout(releasePointer);target._chartPointerDown=true;},{capture:true,passive:true});
+      // Pointerup precedes click; keep the old controls mounted through the click's default action.
+      for(const event of ["pointerup","pointercancel"])window.addEventListener(event,()=>{
+        releasePointer=setTimeout(()=>{target._chartPointerDown=false;},0);
+      },{passive:true});
     }
     const complete=async(force=false)=>{
       if(prepared && !force)return;
@@ -163,7 +167,7 @@ export function setupCharts({ state, api, esc, money, showError, refresh, render
         cache.set(key,next);return next;
       })().finally(()=>pending.delete(key)));
       try {const next=await pending.get(key);
-        while(current() && (target._chartPointerDown ||
+        while(current() && (target._chartPointerDown || target.querySelector('.indicator-settings[open]') ||
           (target.contains(document.activeElement) && document.activeElement.matches('input,select,textarea'))))
           await new Promise(resolve=>setTimeout(resolve,50));
         if(current())await render(target,next);

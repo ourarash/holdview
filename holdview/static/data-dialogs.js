@@ -1,3 +1,4 @@
+import {importInstructions} from './readiness-ui.js';
 import {preparePdfImports,pdfImportPreview,pdfImportDetails} from "./pdf-import-preview.js";
 export function setupDataDialogs({
   state,
@@ -16,9 +17,10 @@ export function setupDataDialogs({
   navigate,
   toast,
 }) {
-  function manualImportDialog(initialFile = null) {
+  function manualImportDialog(initialFile = null, context = null) {
     modal(
-      "Import holdings or research",
+      context ? `Import ${context.kind} · ${context.account_label || context.account}` : "Import holdings or research",
+      (context ? `<div class="import-context"><strong>${esc(context.broker)} · ${esc(context.account)}</strong><p>${esc(importInstructions(context))}</p></div>` : '') +
       `<p class="help">Known Holdview CSVs import directly. For a broker export, select exact columns` +
         ` and supply metadata explicitly. Original files and dated snapshots are preserved.</p><div` +
         ` class="button-row">` +
@@ -37,7 +39,7 @@ export function setupDataDialogs({
         `${field("Preamble rows to skip (explicit)", "skip_rows", "number", "0", 'min="0"')}` +
         `${field("Price-history ticker (prices only)", "ticker")}` +
         `</div><div class="form-grid">` +
-        `${select("Broker (if not in CSV)", "broker", [["", "Read from mapped column"], "Merrill", "Schwab", "Fidelity", "Vanguard"])}` +
+        `${select("Broker (if not in CSV)", "broker", [["", "Read from mapped column"], "Merrill", "Schwab", "Fidelity", "Vanguard", "HSBC"])}` +
         `${field("Account name (if not in CSV)", "account")}` +
         `${select("Account type (positions)", "account_type", [["", "Read from mapped column"], "IRA", "taxable"])}` +
         `${field("Positions / lots as-of date", "as_of", "date")}` +
@@ -56,6 +58,12 @@ export function setupDataDialogs({
         ` transfer. Missing values remain unavailable. Lots imports replace all lots for each included` +
         ` account.</p><button class="primary-pill" type="submit">Validate & import</button></form>`,
     );
+    if (context) {
+      const form = $("#importForm");
+      for (const name of ['kind', 'broker', 'account', 'account_type']) {
+        if (context[name]) form.elements[name].value = context[name];
+      }
+    }
     let text = "",
       headers = [];
     const showMapping = async () => {
