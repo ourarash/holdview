@@ -1148,7 +1148,7 @@ async function askAboutPassage({ root, dialog, source, text }) {
     toast(error.message);
   }
 }
-async function askNewsItem(button, { isMacro = false, symbol = "" } = {}) {
+async function askNewsItem(button, { isMacro = false, symbol = "", mode = "ask" } = {}) {
   const targetTicker = isMacro ? "" : (symbol || state.ticker);
   const title = button.dataset.title || (isMacro ? "this macro headline" : "this article");
   const src = button.dataset.source || "";
@@ -1175,11 +1175,32 @@ async function askNewsItem(button, { isMacro = false, symbol = "" } = {}) {
   }
 
   document.querySelector("#appShell")?.classList.remove("dock-closed");
-  const meta = `${src ? ` (${src}` : ""}${dt ? `${src ? ", " : " ("}${dt}` : ""}${src || dt ? ")" : ""}`;
-  const urlPart = url ? ` · ${url}` : "";
-  const prompt = isMacro
-    ? `Assess how this ${topic} development${articlePath ? " in the attached article" : ""} ("${title}"${src ? `, ${src}` : ""}${dt ? ` on ${dt}` : ""}${urlPart}) affects my current holdings and risks.`
-    : `Analyze ${articlePath ? "the attached article" : "this recent headline"} for ${targetTicker} against my current holding and thesis: "${title}"${meta}${urlPart}.`;
+  const sourceDate = [src, dt].filter(Boolean).join(", ");
+  const holdingRef = targetTicker ? `my ${targetTicker} position or brief` : "my current holdings";
+  const articleLabel = targetTicker ? `${targetTicker} article` : "article";
+  const inParens = `("${title}"${sourceDate ? ` — ${sourceDate}` : ""})`;
+  const headlineBlock = `"${title}"${sourceDate ? ` (${sourceDate})` : ""}${url ? `\n\n${url}` : ""}`;
+  let prompt;
+  if (mode === "summarize") {
+    if (articlePath) {
+      prompt = isMacro
+        ? `Summarize the local copy of this ${topic} article at \`${articlePath}\` ${inParens} in plain English — read the local file instead of fetching the web page:\n\n- In 2–3 sentences, what is actually new or substantive (separate reported facts from opinion/commentary)?\n- Up to 3 specific numbers, dates, or facts from the article that matter.\n- One line on whether anything here affects my portfolio or risks, or if it's routine noise.`
+        : `Summarize the local copy of this ${articleLabel} at \`${articlePath}\` ${inParens} in plain English — read the local file instead of fetching the web page:\n\n- In 2–3 sentences, what is actually new or substantive (separate reported facts from opinion/commentary)?\n- Up to 3 specific numbers, dates, or facts from the article that matter.\n- One line on whether anything here affects ${holdingRef}, or if it's routine noise.`;
+    } else {
+      toast("No local copy available; drafted a headline summary prompt instead");
+      prompt = isMacro
+        ? `Summarize what this ${topic} headline means for my current holdings and risks, and note what can't be verified without the full article:\n\n${headlineBlock}`
+        : `Summarize what this ${targetTicker ? `${targetTicker} ` : ""}headline means for ${holdingRef}, and note what can't be verified without the full article:\n\n${headlineBlock}`;
+    }
+  } else if (articlePath) {
+    prompt = isMacro
+      ? `Using the local copy at \`${articlePath}\` ${inParens} instead of fetching the web page, what—if anything—in this ${topic} article actually matters for my current holdings and risks? Separate concrete facts from commentary, and say plainly if it's routine noise.`
+      : `Using the local copy at \`${articlePath}\` ${inParens} instead of fetching the web page, what—if anything—in this article actually matters for ${holdingRef}? Separate concrete facts from commentary, and say plainly if it's routine noise.`;
+  } else {
+    prompt = isMacro
+      ? `What—if anything—does this ${topic} headline mean for my current holdings and risks? Note what can't be verified without the full article.\n\n${headlineBlock}`
+      : `What—if anything—does this ${targetTicker ? `${targetTicker} ` : ""}headline mean for ${holdingRef}? Note what can't be verified without the full article.\n\n${headlineBlock}`;
+  }
 
   agentUI.compose(
     prompt,
@@ -1750,6 +1771,8 @@ document.addEventListener("click", async (e) => {
       );
     } else if (a === "ask-macro-item") {
       await askNewsItem(t, { isMacro: true });
+    } else if (a === "summarize-macro-item") {
+      await askNewsItem(t, { isMacro: true, mode: "summarize" });
     } else if (a === "refresh-ticker-all") {
       // One refresh for the ticker page: latest price, key numbers and headlines together.
       const targetTicker = symbol || state.ticker;
@@ -1821,6 +1844,8 @@ document.addEventListener("click", async (e) => {
       });
     } else if (a === "ask-news-item") {
       await askNewsItem(t, { symbol });
+    } else if (a === "summarize-news-item") {
+      await askNewsItem(t, { symbol, mode: "summarize" });
     } else if (a === "metric-info") {
       const d = t.dataset;
       const info = metricInfoHtml(

@@ -480,11 +480,15 @@ def test_reader_modal_open_html_paywall_fallback_and_full_text_save(browser_page
     # Subscriber stories have no in-app reader: the headline opens the publisher's site, where the user's login works.
     wall_card = page.locator('.news-card[data-article-id="finnhub:wall01"]')
     expect(wall_card.locator(".news-read-btn")).to_have_count(0)
+    expect(wall_card.locator(".news-summarize-btn")).to_have_count(0)
     title_link = wall_card.locator("a.news-title-link")
     expect(title_link).to_have_attribute("href", "https://www.wsj.com/nvda-wall01")
     expect(title_link).to_have_attribute("target", "_blank")
     wall_card.locator('[data-action="ask-news-item"]').click()
-    expect(page.locator("#chatInput")).to_have_value(re.compile(r'^Analyze this recent headline for NVDA .*WSJ subscriber analysis of GPU pricing'))
+    expect(page.locator("#chatInput")).to_have_value(re.compile(r"WSJ subscriber analysis of GPU pricing"))
+    wsj_prompt = page.locator("#chatInput").input_value()
+    assert "\n\nhttps://www.wsj.com/nvda-wall01" in wsj_prompt
+    assert "what—if anything—does this nvda headline mean" in wsj_prompt.lower()
 
 
 def test_ask_agent_attaches_cached_news_article_from_card_and_reader(browser_page, app):
@@ -552,26 +556,46 @@ def test_ask_agent_attaches_cached_news_article_from_card_and_reader(browser_pag
     page.locator('#newsShowAll').click()
     card = page.locator(".news-page-list .news-feed-item", has_text="Why Oracle Stock Could Take Years To Recover")
     card.locator('[data-action="ask-news-item"]').click(force=True)
-
-    expect(page.locator("#chatInput")).to_have_value(
-        re.compile(r'^Analyze the attached article for ORCL against my current holding and thesis: "Why Oracle Stock Could Take Years To Recover"')
-    )
+    expect(page.locator("#chatInput")).to_have_value(re.compile(r"`research/news/articles/trefis_orcl634884\.md`"))
+    ask_prompt = page.locator("#chatInput").input_value()
+    assert "Why Oracle Stock Could Take Years To Recover" in ask_prompt
+    assert "https://www.trefis.com" not in ask_prompt
     chip = page.locator('#agentContexts [data-remove-context]')
     expect(chip).to_contain_text("Why Oracle Stock Could Take Years To Recover")
     expect(chip).to_have_attribute("title", "research/news/articles/trefis_orcl634884.md")
     assert store.path("research/news/articles/trefis_orcl634884.md").is_file()
 
-    # Removing the chip and triggering Ask agent from inside the Reader modal attaches it again without extra network calls.
+    # Clicking Summarize on the card drafts a local-copy summary prompt and keeps the chip attached.
+    card.locator('[data-action="summarize-news-item"]').click(force=True)
+    expect(page.locator("#chatInput")).to_have_value(re.compile(r"^Summarize the local copy of this ORCL article at "))
+    sum_prompt = page.locator("#chatInput").input_value()
+    assert "`research/news/articles/trefis_orcl634884.md`" in sum_prompt
+    expect(chip).to_contain_text("Why Oracle Stock Could Take Years To Recover")
+
+    # Removing the chip and triggering Summarize and Ask agent from inside the Reader modal attaches it again without extra network calls.
     chip.click()
+    expect(page.locator('#agentContexts [data-remove-context]')).to_have_count(0)
+    card.locator('.news-read-btn[data-news-reader="trefis:orcl634884"]').click(force=True)
+    expect(page.locator("#modalBody")).to_contain_text("Oracle capex expansion weighs on near-term free cash flow.")
+    page.locator('#modalBody [data-action="summarize-news-item"]').click()
+    expect(page.locator("#modal")).not_to_have_attribute("open", "")
+    expect(page.locator('#agentContexts [data-remove-context]')).to_contain_text("Why Oracle Stock Could Take Years To Recover")
+    expect(page.locator("#chatInput")).to_have_value(re.compile(r"^Summarize the local copy of this ORCL article at "))
+    modal_sum_prompt = page.locator("#chatInput").input_value()
+    assert "`research/news/articles/trefis_orcl634884.md`" in modal_sum_prompt
+
+    page.locator('#agentContexts [data-remove-context]').click()
     expect(page.locator('#agentContexts [data-remove-context]')).to_have_count(0)
     card.locator('.news-read-btn[data-news-reader="trefis:orcl634884"]').click(force=True)
     expect(page.locator("#modalBody")).to_contain_text("Oracle capex expansion weighs on near-term free cash flow.")
     page.locator('#modalBody [data-action="ask-news-item"]').click()
     expect(page.locator("#modal")).not_to_have_attribute("open", "")
     expect(page.locator('#agentContexts [data-remove-context]')).to_contain_text("Why Oracle Stock Could Take Years To Recover")
-    expect(page.locator("#chatInput")).to_have_value(
-        re.compile(r'^Analyze the attached article for ORCL against my current holding and thesis: "Why Oracle Stock Could Take Years To Recover"')
-    )
+    expect(page.locator("#chatInput")).to_have_value(re.compile(r"^Using the local copy at "))
+    modal_ask_prompt = page.locator("#chatInput").input_value()
+    assert "`research/news/articles/trefis_orcl634884.md`" in modal_ask_prompt
+    assert "Why Oracle Stock Could Take Years To Recover" in modal_ask_prompt
+    assert "https://www.trefis.com" not in modal_ask_prompt
 
 
 def test_news_visit_cutoff_holding_ask_scope_and_expired_snapshot_reset(browser_page, app):

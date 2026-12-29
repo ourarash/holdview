@@ -199,6 +199,10 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
       const aid = readerBtn.dataset.newsReader || "";
       const title = readerBtn.dataset.title || "Article reader";
       const sym = readerBtn.dataset.symbol || "";
+      const isMacro = readerBtn.dataset.macro === "1" || sym === "MACRO";
+      const topic = readerBtn.dataset.topic || "macro";
+      const askAction = isMacro ? "ask-macro-item" : "ask-news-item";
+      const sumAction = isMacro ? "summarize-macro-item" : "summarize-news-item";
       const rawUrl = safeExternalUrl(readerBtn.dataset.url);
       const li = readerBtn.closest(".news-feed-item");
       if (li) li.classList.add("is-read");
@@ -223,9 +227,9 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
               : res.message || "Subscriber-only or protected article — open in your browser ↗")}</p>` +
             `<div class="button-row news-reader-actions">` +
             `${extUrl ? `<a class="primary-pill" href="${safeEsc(extUrl)}" target="_blank" rel="noopener">Open in browser ↗</a>` : ""}` +
-            `<button type="button" class="pill-btn" data-action="ask-news-item" data-article-id="${safeEsc(res.article_id || aid)}" data-gated="1" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-date="${safeEsc(String(res.published_at || res.published || "").slice(0, 10))}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
+            `<button type="button" class="pill-btn" data-action="${askAction}" data-article-id="${safeEsc(res.article_id || aid)}" data-gated="1" data-symbol="${safeEsc(sym)}" data-topic="${safeEsc(topic)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-date="${safeEsc(String(res.published_at || res.published || "").slice(0, 10))}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
             `</div></div>`;
-          bodyEl.querySelector('[data-action="ask-news-item"]')?.addEventListener("click", () => bodyEl.closest("dialog")?.close());
+          bodyEl.querySelectorAll('[data-action="ask-news-item"], [data-action="ask-macro-item"], [data-action="summarize-news-item"], [data-action="summarize-macro-item"]').forEach((btn) => btn.addEventListener("click", () => bodyEl.closest("dialog")?.close()));
           return;
         }
         const ts = formatNewsTimestamp(res.published_at, res.published);
@@ -237,13 +241,14 @@ export function wireNewsCardActions(root, { api, esc, modal, showError, toast } 
           `<div class="news-reader-actions button-row">` +
           `<button type="button" class="primary-pill" id="newsReaderSaveFull" data-article-id="${safeEsc(res.article_id || aid)}">Save full text to research</button>` +
           `${extUrl ? `<a class="pill-btn" href="${safeEsc(extUrl)}" target="_blank" rel="noopener">Open original ↗</a>` : ""}` +
-          `<button type="button" class="pill-btn" data-action="ask-news-item" data-article-id="${safeEsc(res.article_id || aid)}" data-article-path="${safeEsc(res.path || "")}" data-article-hash="${safeEsc(res.hash || "")}" data-symbol="${safeEsc(sym)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-date="${safeEsc(String(res.published_at || res.published || "").slice(0, 10))}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
+          `<button type="button" class="pill-btn" data-action="${sumAction}" data-article-id="${safeEsc(res.article_id || aid)}" data-article-path="${safeEsc(res.path || "")}" data-article-hash="${safeEsc(res.hash || "")}" data-symbol="${safeEsc(sym)}" data-topic="${safeEsc(topic)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-date="${safeEsc(String(res.published_at || res.published || "").slice(0, 10))}" data-url="${safeEsc(extUrl)}" title="Draft a prompt for the agent to summarize the local copy">Summarize</button>` +
+          `<button type="button" class="pill-btn" data-action="${askAction}" data-article-id="${safeEsc(res.article_id || aid)}" data-article-path="${safeEsc(res.path || "")}" data-article-hash="${safeEsc(res.hash || "")}" data-symbol="${safeEsc(sym)}" data-topic="${safeEsc(topic)}" data-title="${safeEsc(res.title || title)}" data-source="${safeEsc(res.source || "")}" data-date="${safeEsc(String(res.published_at || res.published || "").slice(0, 10))}" data-url="${safeEsc(extUrl)}">Ask agent</button>` +
           `</div>` +
           `${res.lead ? `<aside class="news-reader-brief"><strong>In brief</strong><p>${safeEsc(res.lead)}</p></aside>` : ""}` +
           `<article class="news-reader-article">${res.html || ""}</article>`;
 
         const saveFullBtn = bodyEl.querySelector("#newsReaderSaveFull");
-        bodyEl.querySelector('[data-action="ask-news-item"]')?.addEventListener("click", () => bodyEl.closest("dialog")?.close());
+        bodyEl.querySelectorAll('[data-action="ask-news-item"], [data-action="ask-macro-item"], [data-action="summarize-news-item"], [data-action="summarize-macro-item"]').forEach((btn) => btn.addEventListener("click", () => bodyEl.closest("dialog")?.close()));
         saveFullBtn?.addEventListener("click", async () => {
           saveFullBtn.disabled = true;
           try {
@@ -404,7 +409,12 @@ export function renderNewsCardRow(item, { esc, contextTicker = "", isMacro = fal
     : esc(item.title);
   const readHere =
     href && aid && canRead && !isFiling
-      ? `<button type="button" class="news-action-btn news-read-btn" data-news-reader="${esc(aid)}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}" title="Read the story inside Holdview, without ads">Read here</button>`
+      ? `<button type="button" class="news-action-btn news-read-btn" data-news-reader="${esc(aid)}" data-macro="${isMacro ? "1" : ""}" data-topic="${esc(item.topic || "macro")}" data-title="${esc(item.title)}" data-symbol="${esc(askSym)}" data-url="${esc(href)}" title="Read the story inside Holdview, without ads">Read here</button>`
+      : "";
+  const ariaSummarize = `Summarize article: ${item.title}`;
+  const summarizeBtn =
+    href && aid && canRead && !isFiling
+      ? `<button type="button" class="news-action-btn news-summarize-btn" aria-label="${esc(ariaSummarize)}" data-action="${isMacro ? "summarize-macro-item" : "summarize-news-item"}" data-article-id="${esc(aid)}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}" title="Draft a prompt for the agent to summarize the local copy">Summarize</button>`
       : "";
   const brief = item.lead
     ? `<p class="news-feed-lead">${esc(item.lead)}</p>`
@@ -412,6 +422,7 @@ export function renderNewsCardRow(item, { esc, contextTicker = "", isMacro = fal
   const actions = isFiling
     ? filingButtons({ accession: item.accession, ticker: item.ticker, label: item.filing_label, form: item.form }, esc)
     : readHere +
+      summarizeBtn +
       `${aid ? `<button type="button" class="news-action-btn news-save-btn${saved ? " is-saved" : ""}" data-news-save="${esc(aid)}" data-saved="${saved ? "1" : "0"}" data-title="${esc(item.title)}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}" data-symbol="${esc(askSym)}">${saved ? "Saved ✓" : "Save"}</button>` : ""}` +
       `<button type="button" class="news-action-btn" aria-label="${esc(ariaAsk)}" data-action="${isMacro ? "ask-macro-item" : "ask-news-item"}" data-article-id="${esc(aid)}" data-symbol="${esc(askSym)}" data-title="${esc(item.title)}" data-topic="${esc(item.topic || "macro")}" data-source="${esc(item.source || "")}" data-date="${esc(item.published || "")}" data-url="${esc(href)}">Ask agent</button>`;
   return (
