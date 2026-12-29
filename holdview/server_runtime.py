@@ -6,6 +6,32 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+
+
+def restart_argv(root, port, *, remote=False, remote_https_port=443):
+    """The command that starts this server again: same workspace, options and port."""
+    argv = [
+        sys.executable, "-m", "holdview",
+        "--data", str(Path(root).resolve()),
+        "serve",
+        "--port", str(port),
+        "--no-browser",
+    ]
+    if remote:
+        argv.append("--remote")
+        if remote_https_port != 443:
+            argv.extend(["--remote-https-port", str(remote_https_port)])
+    return argv
+
+
+def restart_process(argv):
+    """Replace this process with a fresh server, loading the current code."""
+    print("Restarting Holdview…", flush=True)
+    sys.stderr.flush()
+    if os.name == "nt":
+        raise SystemExit(subprocess.call(argv))
+    os.execv(argv[0], argv)
 
 
 def bind_local_server(app, preferred_port):

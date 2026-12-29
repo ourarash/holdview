@@ -26,6 +26,7 @@
     <link rel="stylesheet" href="/static/research-threads.css" />
     <link rel="stylesheet" href="/static/merrill-collect.css" />
     <link rel="stylesheet" href="/static/topbar.css" />
+    <link rel="stylesheet" href="/static/settings-modal.css" />
     <script src="/static/vendor/marked.js"></script>
     <script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
     <script type="module" src="/static/app.js"></script>
@@ -209,10 +210,20 @@
                     </svg>
                     Switch appearance
                   </button>
-                  <button type="button" data-action="goals" aria-label="Investment goals and policy">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /></svg>
-                    Goals &amp; policy
+                  <button type="button" data-action="settings" aria-label="Settings">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></svg>
+                    Settings
                   </button>
+                  <div class="workspace-options-divider" role="separator"></div>
+                  <div class="restart-row is-compact" id="restartHoldviewRow">
+                    <div class="restart-row-head">
+                      <span class="restart-label">Restart Holdview<span class="restart-info-tip" tabindex="0" role="img" aria-label="Restarts the server so code changes take effect, then reloads this page. Same workspace, options and port. Waits until no agent is working and nothing is left unsaved." title="Restarts the server so code changes take effect, then reloads this page.&#10;- Same workspace, options and port.&#10;- Waits until no agent is working and nothing is left unsaved.">i</span></span>
+                      <span class="restart-actions">
+                        <button type="button" id="restartHoldviewBtn" class="restart-plain-btn" data-restart-btn>Restart</button>
+                      </span>
+                    </div>
+                    <span id="restartHoldviewMsg" class="restart-status" data-restart-msg role="status" aria-live="polite"></span>
+                  </div>
                 </div>
               </details>
               <span class="toolbar-divider" aria-hidden="true"></span>

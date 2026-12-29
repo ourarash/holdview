@@ -13,6 +13,7 @@ export function setupSessionUI({
   showJob,
   button,
   toast,
+  openSettings,
 }) {
   const $ = (s) => document.querySelector(s);
   function card(forceCompact = false) {
@@ -63,7 +64,7 @@ export function setupSessionUI({
             ` data-action="status-help" data-label="Goals unset" data-help="Reviews can cover sourced facts;` +
             ` fit with your goals is unavailable until you add your preferences. You can set a horizon and` +
             ` cash needs later, or leave either unknown.">Goals unset ⓘ</button> <button class="pill-btn"` +
-            ` data-action="setup">Set goals →</button></p>`
+            ` data-action="setup" data-settings-tab="goals">Set goals →</button></p>`
           : ""
       }` +
       `${
@@ -113,141 +114,12 @@ export function setupSessionUI({
         });
       };
   }
-  function setup() {
-    if (state.view !== "settings") return navigate("settings");
-    const s = state.data.setup;
-    if (!s.accounts.length) { $("#mainContent").innerHTML = `<section class="card"><h2>Settings</h2><p>Import accounts to edit their names, owners and review preferences.</p>${button("Back to Today", "home")}</section>`; return; }
-    const questions = [
-      ["How long do you plan to keep this money invested?", "horizon", "For example: at least 10 years"],
-      [
-        "Will you need to take money out soon?",
-        "cash_needs",
-        "For example: no planned withdrawals this year",
-      ],
-      [
-        "Do you have a mix of investments in mind?",
-        "target_allocation",
-        "For example: mostly funds, with some individual stocks",
-      ],
-      [
-        "What kind of loss would make you reconsider?",
-        "loss_tolerance",
-        "Describe a drop that would concern you",
-      ],
-    ];
-    const known = (value) =>
-      value && !["unknown", "not specified", "i'm not sure yet"].includes(String(value).trim().toLowerCase())
-        ? value
-        : "";
-    const settingsPage = (html) => { $("#mainContent").innerHTML = `<div class="hv-history-header"><div><button type="button" class="text-button" data-view="home">← Back to Today</button><h1>Settings</h1><p class="help">Account names, owners and optional investing preferences.</p></div></div><section class="card">${html}</section>`; };
-    settingsPage(
-      `<form id="setupForm"><p class="help">Account types come from your broker imports.</p><div class="setup-accounts">` +
-        "".concat(
-          s.accounts
-            .map(
-              (a) =>
-                `<div class="setup-account"><div><strong>` +
-                "".concat(esc(a.label)) +
-                `</strong><small>` +
-                "".concat(esc(a.broker)) +
-                ` · ` +
-                "".concat(esc(a.masked)) +
-                `</small></div><span class="placement-pill ` +
-                "".concat(a.account_type === "IRA" ? "is-ira" : "") +
-                `">` +
-                "".concat(a.account_type === "IRA" ? "IRA" : "Taxable") +
-                `</span></div>`,
-            )
-            .join(""),
-        ) +
-        `</div><details` +
-        ` class="setup-section"><summary>Add investing preferences <span` +
-        ` class="muted">optional</span></summary><p class="help">These help tailor reviews to your` +
-        ` goals. Leave anything blank if you're unsure; we'll keep it unknown. You can return here` +
-        ` later.</p>` +
-        "".concat(
-          questions
-            .map(
-              ([label, name, example]) =>
-                `<div class="setup-question">` +
-                "".concat(
-                  field(label, name, "text", known(s.policy[name]), `placeholder="${esc(example)}"`),
-                ) +
-                `<button class="setup-unsure" type="button" data-unsure="` +
-                "".concat(name) +
-                `">I'm not sure yet</button><span class="help" id="unknown-` +
-                "".concat(name) +
-                `" aria-live="polite"></span></div>`,
-            )
-            .join(""),
-        ) +
-        `<div class="setup-question">` +
-        `<label class="form-field">Tax preference for rebalancing<select name="tax_preference">` +
-        `<option value="">Not specified</option>` +
-        Object.entries(s.tax_preferences || {})
-          .map(([k, label]) => `<option value="${esc(k)}" ${s.tax_preference === k ? "selected" : ""}>${esc(label)}</option>`)
-          .join("") +
-        `</select></label></div>` +
-        `</details><details class="setup-section setup-rename"${state.openRename ? " open" : ""}><summary>Rename accounts <span` +
-        ` class="muted">optional</span></summary>` +
-        `${s.accounts.map((a, i) => `<div class="setup-account-fields">${field(`${a.label} · ${a.masked}`, `account_${i}`, "text", a.label)}${field(`Owner name for ${a.label}`, `owner_${i}`, "text", a.owner || "")}<label class="form-field">Belongs to<select name="owner_group_${i}" aria-label="Ownership for ${esc(a.label)}">${[["", "Not set"], ["me", "Me"], ["dependants", "Dependants"]].map(([value, label]) => `<option value="${value}"${a.owner_group === value ? " selected" : ""}>${label}</option>`).join("")}</select></label></div>`).join("")}` +
-        `</details><details class="setup-section" id="setupOptions"><summary>Options</summary><p` +
-        ` class="help">These are configurable review defaults, not confirmed personal investment` +
-        ` limits.</p>` +
-        `${field(
-          "Flag a position above (% of total)",
-          "position_cap_pct",
-          "number",
-          s.caps.position_cap_pct,
-          'min="0.01" max="100" step="any" required',
-        )}` +
-        `${field(
-          "Flag a sector above (% of single stocks)",
-          "stock_sector_cap_pct",
-          "number",
-          s.caps.stock_sector_cap_pct,
-          'min="0.01" max="100" step="any" required',
-        )}` +
-        `${field(
-          "First reviews per session",
-          "first_review_per_session",
-          "number",
-          state.data.portfolio.settings.first_review_per_session,
-          'min="1" max="20" required',
-        )}` +
-        `</details><div class="setup-footer"><button class="primary-pill" type="submit">` +
-        `Save changes` +
-        `</button><span class="help">Preferences are optional; leave uncertain answers blank.</span></div></form>`,
-    );
-    const form = $("#setupForm");
-    form.querySelectorAll("[data-unsure]").forEach(
-      (button) =>
-        (button.onclick = () => {
-          form.elements[button.dataset.unsure].value = "";
-          $("#unknown-" + button.dataset.unsure).textContent = "Kept as unknown. You can add this later.";
-        }),
-    );
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      formTask(form, async () => {
-        const data = Object.fromEntries(new FormData(form));
-        data.confirm_accounts = true;
-        data.accounts = s.accounts.map((a, i) => ({
-          broker: a.broker,
-          account: a.account,
-          account_type: a.account_type,
-          label: data["account_" + i],
-          owner: data["owner_" + i],
-          owner_group: data["owner_group_" + i],
-        }));
-        for (const key of ["position_cap_pct", "stock_sector_cap_pct"])
-          if (data[key] === s.caps[key]) delete data[key];
-        await api("/api/setup", data);
-        await refresh(false);
-        navigate("home");
-        toast("Settings saved");
-      });
-    };
+  function setup(tab = "general") {
+    if (openSettings) {
+      openSettings(tab);
+      return;
+    }
+    navigate("settings");
   }
   async function refreshFilings(ticker) {
     const run = async () => {
@@ -284,46 +156,14 @@ export function setupSessionUI({
     };
   }
   function goalsDialog() {
-    const s = state.data.setup;
-    if (!s.ready) return setup();
-    const known = (value) =>
-      value && !["unknown", "not specified", "i'm not sure yet"].includes(String(value).trim().toLowerCase())
-        ? value
-        : "";
-    modal(
-      "Investment policy & goals",
-      `<form id="goalsForm"><p class="help">Saved to <code>AGENTS.md</code> so briefs, reviews, and Option Cards reflect your real constraints instead of hedging.</p>` +
-        `<label class="form-field">Tax preference for rebalancing<select name="tax_preference">` +
-        `<option value="">Not specified</option>` +
-        Object.entries(s.tax_preferences || {})
-          .map(([k, label]) => `<option value="${esc(k)}" ${s.tax_preference === k ? "selected" : ""}>${esc(label)}</option>`)
-          .join("") +
-        `</select></label>` +
-        `${field("Investment horizon", "horizon", "text", known(s.policy.horizon), 'placeholder="For example: 10+ years"')}` +
-        `${field("Cash needs (next 12 months)", "cash_needs", "text", known(s.policy.cash_needs), 'placeholder="For example: no planned withdrawals"')}` +
-        `${field("Target allocation", "target_allocation", "text", known(s.policy.target_allocation), 'placeholder="For example: 60% ETFs, 40% single stocks"')}` +
-        `${field("Loss tolerance", "loss_tolerance", "text", known(s.policy.loss_tolerance), 'placeholder="For example: review a 20% drawdown"')}` +
-        `<div class="form-grid">` +
-        `${field("Flag a single stock above (% total)", "position_cap_pct", "number", s.caps.position_cap_pct, 'min="0.01" max="100" step="any" required')}` +
-        `${field("Flag a sector above (% single stocks)", "stock_sector_cap_pct", "number", s.caps.stock_sector_cap_pct, 'min="0.01" max="100" step="any" required')}` +
-        `</div><div class="setup-footer"><button class="primary-pill" type="submit">Save goals</button><button type="button" class="pill-btn" data-action="close-modal">Cancel</button></div></form>`,
-    );
-    const form = $("#goalsForm");
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      formTask(form, async () => {
-        await api("/api/goals", Object.fromEntries(new FormData(form)));
-        $("#modal").close();
-        await refresh();
-        toast("Investment goals saved to AGENTS.md");
-      });
-    };
+    setup("goals");
   }
   async function action(name, symbol) {
     if (name === "goals") goalsDialog();
     else if (name === "setup" || (name === "review" && !state.data.setup.ready)) {
-      setup();
+      const tab = state.openRename ? "accounts" : "general";
       state.openRename = false;
+      setup(tab);
     }
     else if (name === "filings") await refreshFilings(symbol);
     else if (name === "new-session") {

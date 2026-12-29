@@ -669,6 +669,10 @@ class Jobs:
                 for row in sorted(rows.values(), key=lambda r: r.get('created', ''), reverse=True)
                 if row.get('kind') in {'brief', 'review'}][:50]
 
+    def any_busy(self):
+        with self.lock:
+            return any(job.get("status") in {"queued", "running"} for job in self.jobs.values())
+
     def stop(self, ident):
         with self.lock:
             if ident not in self.cancels:

@@ -15,10 +15,14 @@ def test_home_radar_briefing_and_portfolio_filters(browser_page):
     expect(page.get_by_text('Next 30 days · Tax & calendar radar')).to_be_visible()
     # Rebalancing preferences live in Settings rather than an otherwise empty card.
     page.get_by_role('button', name='Account names & owners', exact=True).click()
-    expect(page.get_by_role('dialog')).not_to_be_visible()
-    page.locator('#setupForm summary').filter(has_text='Add investing preferences').click()
-    page.locator('#setupForm [name=tax_preference]').select_option('ira_first')
-    page.get_by_role('button', name='Save changes', exact=True).click()
+    dialog = page.locator('#settingsDialog')
+    expect(dialog).to_be_visible()
+    dialog.get_by_role('tab', name='Goals & policy', exact=True).click()
+    dialog.locator('[name=tax_preference]').select_option('ira_first')
+    dialog.get_by_role('button', name='Save changes', exact=True).click()
+    expect(dialog.locator('#settingsSaveBtn')).to_have_text('Saved')
+    page.keyboard.press('Escape')
+    expect(dialog).to_be_hidden()
     expect(page.locator('.home-tab-panel')).to_be_visible()
 
     # Portfolio filter pills

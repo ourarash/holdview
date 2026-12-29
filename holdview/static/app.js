@@ -14,6 +14,8 @@ import { organizeFiles } from "./file-organization-ui.js";
 import { factsTable } from "./ui-format.js";
 import { setupPanelLayout } from "./panel-layout.js";
 import { setupWorkspaceChrome } from "./workspace-chrome.js";
+import { setupRestartUI } from "./restart-ui.js";
+import { setupSettingsModal } from "./settings-modal.js";
 import { miniSignal, setupSignalUI } from "./signal-ui.js";
 import { setupFollowingUI } from "./following-ui.js";
 import { insiderTradesCard, applyInsiderFilter } from "./insider-trades.js";
@@ -639,7 +641,10 @@ function renderView() {
   else if (state.view === 'cases') casesUI?.list();
   else if (state.view === "portfolio")
     content.innerHTML = portfolioView();
-  else if (state.view === "settings") sessionUI.settings();
+  else if (state.view === "settings") {
+    content.innerHTML = `<div class="hv-history-header"><div><button type="button" class="text-button" data-view="home">← Back to Today</button><h1>Settings</h1><p class="help">Workspace preferences, goals, accounts, and appearance.</p></div></div><section class="card"><button type="button" class="primary-pill" data-action="settings">Open Settings</button></section>`;
+    settingsModal.open("general");
+  }
   else if (state.view === "import-history") mountImportHistory({state,api,esc,navigate,root:content}).catch(showError);
   else if (state.view === "news")
     mountNewsPage(content, { state, api, esc, button, toast, showError, modal }).catch(showError);
@@ -1309,6 +1314,8 @@ document.addEventListener("click", async (e) => {
       const call=(record?.agents || []).find(c=>c.role===t.dataset.role) || record?.agents?.at(-1);
       return agentUI.discuss({origin:{path,hash:file.hash,label:state.data.files.find(f=>f.path===path)?.title || path},agent:call?.agent || state.data.portfolio.settings.default_agent || "codex",model:call?.model || "",ticker:record?.ticker || state.ticker,question:t.dataset.role?`Explain the ${t.dataset.role} view and its evidence. What are the important uncertainties?`:""});
     }
+    if (a === "settings") return settingsModal.open(t.dataset.settingsTab || "general");
+    if (a === "setup" && t.dataset.settingsTab) return settingsModal.open(t.dataset.settingsTab);
     if (await sessionUI.action(a, symbol)) return;
     if (await inboxUI.action(a, t)) return;
     if (remoteUI.handleAction(a)) return;
@@ -2226,6 +2233,19 @@ const views = workspaceViews({
   accountCards,
   washView,
 });
+const settingsModal = setupSettingsModal({
+  state,
+  api,
+  esc,
+  refresh,
+  toast,
+  onThemeChange: (theme) => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("holdview-theme", theme);
+    if (state.view === "ticker" && state.tab === "chart") renderView();
+  },
+  onImport: () => importDialog(),
+});
 const sessionUI = setupSessionUI({
   toast,
   state,
@@ -2239,6 +2259,7 @@ const sessionUI = setupSessionUI({
   navigate,
   showJob,
   button,
+  openSettings: (tab) => settingsModal.open(tab),
 });
 const filesUI = setupFilesUI({
   state,
@@ -2451,3 +2472,4 @@ setupTodayLayout();
 setupImportHistory({state,api,esc,navigate,refresh,render:renderView,toast});
 
 setupHeatmapDetails({esc});
+setupRestartUI({state, toast});

@@ -149,7 +149,7 @@ export function reviewVisuals({ review, ticker, sources, policyUnknown, missingE
         <strong>Fit with your plans</strong>
         <p>
           ${esc(policy)}
-          <button class="pill-btn" data-action="setup">Set goals →</button>
+          <button class="pill-btn" data-action="setup" data-settings-tab="goals">Set goals →</button>
         </p>
       </li>
     </ul>

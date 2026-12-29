@@ -76,12 +76,106 @@
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  width: 252px;
+  width: 280px;
   padding: 6px;
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   background: var(--surface-card);
   box-shadow: 0 8px 32px #00000026;
+}
+.workspace-options-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--border);
+}
+.restart-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.restart-row.is-compact {
+  padding: 8px 10px 6px;
+  border-top: 0;
+}
+.restart-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.restart-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.restart-row.is-compact .restart-label {
+  font-size: 12px;
+}
+.restart-info-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 999px;
+  color: var(--text-muted);
+  font: 600 9.5px/1 var(--font-ui, system-ui);
+  cursor: help;
+}
+.restart-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.settings-inline-confirm {
+  display: inline-flex;
+}
+.restart-row button.restart-plain-btn,
+.workspace-options-menu button.restart-plain-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.restart-row button.restart-plain-btn:hover:not(:disabled),
+.workspace-options-menu button.restart-plain-btn:hover:not(:disabled) {
+  background: var(--button-hover);
+  color: var(--text-main);
+}
+.restart-row button.restart-plain-btn:disabled,
+.workspace-options-menu button.restart-plain-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.restart-row button.restart-plain-btn.is-confirming,
+.workspace-options-menu button.restart-plain-btn.is-confirming {
+  color: var(--danger, var(--primary));
+  border-color: currentColor;
+}
+.restart-status {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.restart-status:empty {
+  display: none;
 }
 .workspace-options-menu button {
   display: flex;
@@ -132,8 +226,10 @@
   .workspace-header .toolbar-actions { gap: 4px; }
   .workspace-header .toolbar-actions > button,
   .workspace-header .toolbar-icon { min-height: 36px; }
-  .workspace-options-menu { width: min(252px, calc(100vw - 48px)); }
+  .workspace-options-menu { width: min(280px, calc(100vw - 48px)); }
   .workspace-options-menu button { min-height: 44px; }
+  .workspace-options-menu button.restart-plain-btn,
+  .restart-row button.restart-plain-btn { min-height: 34px; }
   .app-shell .agent-dock {
     inset: 0 0 0 auto;
     width: min(420px, 100vw);

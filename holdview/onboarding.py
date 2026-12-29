@@ -176,6 +176,156 @@ def save_goals(store, data):
     return setup_state(store)
 
 
+def save_settings(store, data):
+    """Unified Settings modal save: updates settings.md, AGENTS.md, and accounts.csv."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    from .portfolio import number
+    from .store import DEFAULT_POLICY
+
+    current_settings = store.settings()
+    settings, settings_body = read_record(store.path('settings.md'))
+    settings_changed = False
+
+    int_ranges = {
+        'first_review_per_session': (1, 20, 'first reviews per session'),
+        'max_review_days': (1, 3650, 'max review days'),
+        'tax_long_term_notice_days': (1, 365, 'long-term tax notice days'),
+    }
+    for key, (low, high, label) in int_ranges.items():
+        if key not in data:
+            continue
+        try:
+            raw_val = data[key]
+            if isinstance(raw_val, bool):
+                raise ValueError()
+            value = int(str(raw_val).strip())
+            if not low <= value <= high:
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise ValueError(f'this needs {label} between {low} and {high}') from None
+        settings[key] = value
+        settings_changed = True
+
+    if 'minor_position_pct' in data:
+        try:
+            value = number(data['minor_position_pct'])
+            if not 0 <= value <= 50:
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise ValueError('this needs a minor position threshold between 0 and 50 percent') from None
+        settings['minor_position_pct'] = float(value)
+        settings_changed = True
+
+    if 'price_move_pct' in data:
+        try:
+            value = number(data['price_move_pct'])
+            if not 0 < value <= 100:
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise ValueError('this needs a price move alert between 0 and 100 percent') from None
+        settings['price_move_pct'] = float(value)
+        settings_changed = True
+
+    if 'default_agent' in data:
+        agent = str(data.get('default_agent') or '').strip().lower()
+        if agent not in {'codex', 'claude', 'agy'}:
+            raise ValueError('Choose Codex, Claude, or Agy as the default agent')
+        settings['default_agent'] = agent
+        settings_changed = True
+
+    if 'price_source' in data:
+        source = str(data.get('price_source') or '').strip().lower()
+        if source not in {'local', 'yahoo', 'tiingo', 'fmp'}:
+            raise ValueError('Choose a supported default price source')
+        settings['price_source'] = source
+        settings_changed = True
+
+    if 'timezone' in data:
+        tz = str(data.get('timezone') or '').strip()
+        try:
+            ZoneInfo(tz)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError('Choose a valid IANA time zone (for example, America/Los_Angeles)') from None
+        settings['timezone'] = tz
+        settings_changed = True
+
+    if 'sec_user_agent' in data:
+        contact = str(data.get('sec_user_agent') or '').strip()
+        if contact and ('@' not in contact or len(contact.split()) < 2 or '\n' in contact or '\r' in contact):
+            raise ValueError('this needs your name and contact email for SEC requests, or leave it blank')
+        settings['sec_user_agent'] = contact
+        settings_changed = True
+
+    policy_keys = (*POLICY_FIELDS, 'tax_preference', 'position_cap_pct', 'stock_sector_cap_pct')
+    policy_touched = any(k in data for k in policy_keys)
+    policy = body = None
+    caps_changed = False
+    if policy_touched:
+        policy, body = read_record(store.path('AGENTS.md'))
+        for key in POLICY_FIELDS:
+            if key in data:
+                value = str(data[key] or '').strip()
+                policy[key] = 'unknown' if value.lower() in {'', 'unknown', 'not specified', "i'm not sure yet"} else value
+        if 'tax_preference' in data:
+            tax_pref = str(data.get('tax_preference') or '').strip()
+            if tax_pref and tax_pref not in TAX_PREFERENCES:
+                raise ValueError('Choose a supported tax preference')
+            policy['tax_preference'] = tax_pref or 'unknown'
+        for key in ('position_cap_pct', 'stock_sector_cap_pct'):
+            if key in data and str(data[key]).strip() != '':
+                try:
+                    value = number(data[key])
+                    if not 0 < value <= 100:
+                        raise ValueError()
+                except (ValueError, TypeError):
+                    raise ValueError('this needs a review threshold between 0 and 100 percent') from None
+                if str(value) != str(current_settings.get(key)):
+                    caps_changed = True
+                policy[key] = str(value)
+        if body == DEFAULT_POLICY.split('---\n', 2)[2].lstrip():
+            body = '# Investment policy\n\nPreferences are recorded in the fields above. Unknown preferences remain unavailable; do not infer suitability. Position and sector thresholds are workspace defaults unless explicitly customized. All agent turns are read-only.'
+
+    updated_accounts = None
+    if 'accounts' in data:
+        accounts = store.rows('accounts.csv')
+        supplied = data.get('accounts') or []
+        if not accounts or account_key(accounts) != account_key(supplied):
+            raise ValueError('Imported accounts changed; reopen Settings and try again')
+        supplied_by_key = {(a['broker'], a['account']): a for a in supplied}
+        for a in accounts:
+            source = supplied_by_key[a['broker'], a['account']]
+            if 'owner' in source:
+                a['owner'] = str(source.get('owner') or '').strip()
+            if 'owner_group' in source:
+                group = str(source.get('owner_group') or '').strip()
+                if group not in {'', 'me', 'dependants'}:
+                    raise ValueError('Choose Me or Dependants for account ownership, or leave it not set')
+                a['owner_group'] = group
+            label = str(source.get('label') or '').strip()
+            a['nickname'] = label or a.get('nickname') or a.get('registration') or a['account']
+        updated_accounts = accounts
+
+    with store.lock:
+        if settings_changed:
+            store.write('settings.md', markdown_record(settings, settings_body))
+        if policy_touched:
+            store.write('AGENTS.md', markdown_record(policy, body))
+        if updated_accounts is not None:
+            store.put_rows('accounts.csv', updated_accounts, list(dict.fromkeys(k for a in updated_accounts for k in a)))
+            confirmation = read_record(store.path('setup.md'))[0] if store.path('setup.md').exists() else {}
+            store.write('setup.md', markdown_record({
+                'accounts_hash': account_key(updated_accounts),
+                'created': now(),
+                'caps_confirmed': bool(confirmation.get('caps_confirmed', False) or caps_changed),
+            }, '# Confirmed account setup'))
+        elif caps_changed and store.path('setup.md').exists():
+            confirmation = read_record(store.path('setup.md'))[0]
+            confirmation['caps_confirmed'] = True
+            store.write('setup.md', markdown_record(confirmation, '# Confirmed account setup'))
+
+    return {'ok': True, 'setup': setup_state(store), 'settings': store.settings()}
+
+
 def session_state(store, queue, holdings, *, restart=False, selection=None):
     path = store.path('session.md')
     saved = read_record(path)[0] if path.exists() else {}

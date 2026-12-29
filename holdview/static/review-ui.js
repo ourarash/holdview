@@ -210,7 +210,7 @@ export function reviewView({
           " review ran. It can assess the evidence, but cannot judge fit with your personal goals. For" +
           " example, the same short-term price drop matters differently for money needed next month and" +
           ' money invested for ten years.">Goals unset ⓘ</button> <button class="pill-btn"' +
-          ' data-action="setup">Set goals →</button></aside>'
+          ' data-action="setup" data-settings-tab="goals">Set goals →</button></aside>'
         : ""
     }` +
     `

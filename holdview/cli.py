@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -177,20 +178,24 @@ def main(argv=None):
         else:
             from .server import App, make_server
             from .remote import RemoteSession
-            from .server_runtime import bind_local_server, remember_server, forget_server
+            from .server_runtime import bind_local_server, remember_server, forget_server, restart_argv, restart_process
             remote = RemoteSession.prepare(args.remote_https_port) if getattr(args, "remote", False) else None
             app = App(store, remote=remote)
             preferred_port = getattr(args, "port", 8788)
             server = None
             remote_server = None
             saved_server = None
+            restart_requested = threading.Event()
             try:
                 server = bind_local_server(app, preferred_port)
                 port = server.server_address[1]
                 if preferred_port and port != preferred_port:
                     print(f"Port {preferred_port} is in use; using {port} instead.", flush=True)
+                def _request_restart():
+                    restart_requested.set()
+                    threading.Thread(target=server.shutdown, daemon=True).start()
+                app.request_restart = _request_restart
                 if remote:
-                    import threading
                     # Phone requests keep their separate identity-checked listener.
                     remote_server = make_server(app, 0, remote_only=True)
                     threading.Thread(target=remote_server.serve_forever, daemon=True).start()
@@ -217,6 +222,13 @@ def main(argv=None):
                 if remote_server:
                     remote_server.shutdown()
                     remote_server.server_close()
+            if restart_requested.is_set():
+                restart_process(restart_argv(
+                    store.root,
+                    port,
+                    remote=bool(remote),
+                    remote_https_port=remote.identity.https_port if remote else 443,
+                ))
             return
         print(json.dumps(result, indent=2))
         if args.command == 'merrill-research' and result['status'] not in {'completed', 'browser_open'}:

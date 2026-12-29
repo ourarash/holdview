@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import base64
 import gzip
+import hmac
 from html import escape
 import json
 import mimetypes
+import secrets
 import threading
 import traceback
 import time
@@ -24,7 +26,7 @@ from .remote import LOGIN_HEADER
 from .files import create_note, rename_file, reveal_file, capabilities as file_capabilities
 from .quotes import latest_quote, watchlist_view
 from .search import search_workspace
-from .onboarding import market_capabilities, setup_state, save_setup, save_goals, session_state, save_sec_contact
+from .onboarding import market_capabilities, setup_state, save_setup, save_goals, save_settings, session_state, save_sec_contact
 from .portfolio_briefing import home_radar, positions_confirmed, confirm_positions
 from .weekly import WeeklyReviews, refresh_all, review_defaults, save_defaults, workflow_defaults
 from .evidence_requests import requests_view, skip_request, reset_type, rerun_data
@@ -45,10 +47,12 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 class App:
-    def __init__(self, store, runner=None, remote=None):
+    def __init__(self, store, runner=None, remote=None, session_token=None):
         self.store = store
         self.jobs = Jobs(store, runner)
         self.remote = remote
+        self.session_token = session_token or secrets.token_urlsafe(32)
+        self.request_restart = None
         self.model_catalogs = {}
         self.skill_catalogs = {}
         self.search_cache = {}
@@ -498,6 +502,8 @@ class App:
             return save_setup(s, data)
         if route == '/api/goals':
             return save_goals(s, data)
+        if route == '/api/settings':
+            return save_settings(s, data)
         if route == '/api/assets/classify':
             from .classifications import refresh_asset_types, save_asset_types
             return save_asset_types(s, data['classifications']) if 'classifications' in data else refresh_asset_types(s)
@@ -842,6 +848,11 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send({'proposals': [json.loads(app.store.path(r['path']).read_text()) for r in index[-10:]]})
                 if path.path == "/api/health":
                     return self.send({"ok": True})
+                if path.path == "/api/session":
+                    values = parse_qs(path.query).get("token", [])
+                    supplied = values[0] if len(values) == 1 else ""
+                    current = bool(app.session_token) and hmac.compare_digest(supplied, app.session_token)
+                    return self.send({"ok": True, "current": current})
                 if path.path == '/api/chat/image':
                     from .chat_images import image_file
                     target = image_file(app.store, q.get('path', [''])[0])
@@ -1121,7 +1132,11 @@ def make_server(app, port=0, *, remote_only=False):
                 if path.path == "/favicon.ico":
                     return self.send((STATIC / "favicon.svg").read_bytes(), content_type="image/svg+xml")
                 if path.path == "/":
-                    return self.send((STATIC / "index.html").read_bytes(), content_type="text/html; charset=utf-8")
+                    html = (STATIC / "index.html").read_text(encoding="utf-8")
+                    meta = f'<meta name="holdview-session" content="{escape(app.session_token, quote=True)}" />\n  </head>'
+                    if "</head>" in html:
+                        html = html.replace("</head>", meta, 1)
+                    return self.send(html, content_type="text/html; charset=utf-8")
                 if path.path.startswith("/static/"):
                     target = (STATIC / unquote(path.path[8:])).resolve()
                     if not target.is_relative_to(STATIC.resolve()) or not target.is_file():
@@ -1148,6 +1163,18 @@ def make_server(app, port=0, *, remote_only=False):
                 if not isinstance(data, dict):
                     raise ValueError("Request must be an object")
                 route = urlparse(self.path).path
+                if route == "/api/restart":
+                    supplied = self.headers.get("X-Holdview-Session", "")
+                    if not app.session_token or not hmac.compare_digest(supplied, app.session_token):
+                        return self.send({"ok": False, "error": "Holdview was restarted since this page was opened. Reload the page to continue."}, 403)
+                    restart = app.request_restart
+                    if restart is None:
+                        return self.send({"ok": False, "error": "Restarting is not available here."}, 404)
+                    if app.jobs.any_busy():
+                        return self.send({"ok": False, "error": "An agent is still working. Wait for it to finish or stop it, then restart."}, 409)
+                    self.send({"ok": True})
+                    restart()
+                    return
                 if remote_only and (route.startswith(('/api/import', '/api/inbox')) or route in {"/api/research/upload", "/api/research/web/upload", "/api/research/files", "/api/research/remove", "/api/research/restore", "/api/files/reveal", '/api/following/congress/confirm', '/api/following/house/save'}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
                 if remote_only and route=='/api/jobs' and data.get('kind')=='chat':
