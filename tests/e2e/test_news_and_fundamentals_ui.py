@@ -170,7 +170,7 @@ def test_home_macro_strip_what_changed_and_ticker_market_tab(browser_page, app):
     expect(page.locator("#chatInput")).to_have_value(re.compile(r"FOMC minutes signal steady policy rate path"))
 
     # Dedicated News page reachable from top nav with search, topic filter, thumbnails/monograms & cross-ticker dedupe
-    page.locator('nav.tab-nav button[data-view="news"]').click()
+    page.locator('#activityBar button[data-view="news"]').click()
     expect(page.locator(".news-page-header")).to_contain_text("Market & portfolio news")
     # News opens on Focus (direct, last 24h, holdings >=2%); macro stories live under Show all.
     expect(page.locator(".news-result-count")).to_contain_text("Focus: direct stories")
@@ -205,7 +205,7 @@ def test_home_macro_strip_what_changed_and_ticker_market_tab(browser_page, app):
     expect(page.locator("#agentContexts")).to_contain_text("NVDA")
 
     # Open NVDA holding view from Home ticker link -> Brief tab shows single summary line
-    page.locator('nav.tab-nav button[data-view="home"]').click()
+    page.locator('#activityBar button[data-view="home"]').click()
     page.locator('.home-tabs [data-mode="news"]').click()
     page.locator('.home-catalysts button.ticker-link', has_text="NVDA").first.click()
     expect(page.locator("#briefMarketStrip .brief-market-summary")).to_contain_text("2 headlines")
@@ -256,7 +256,7 @@ def test_news_page_pagination_save_more_toggle_and_visit_badge(browser_page, app
         json.dumps({"fetched_at": f"{today}T15:00:00+00:00", "provider": "finnhub", "error": None, "items": items}),
     )
 
-    page.locator('nav.tab-nav button[data-view="news"]').click()
+    page.locator('#activityBar button[data-view="news"]').click()
     expect(page.locator(".news-page-header")).to_contain_text("Refresh news")
     expect(page.locator(".news-page-list .news-feed-item").first).to_contain_text("2 min ago")
     expect(page.locator(".news-result-count")).to_contain_text("Showing 25 of 30")
@@ -289,7 +289,7 @@ def test_news_page_pagination_save_more_toggle_and_visit_badge(browser_page, app
     expect(page.locator(".news-page-list")).to_contain_text("NVDA capacity story #0")
 
     # Home reflects visit watermark once News page has been visited
-    page.locator('nav.tab-nav button[data-view="home"]').click()
+    page.locator('#activityBar button[data-view="home"]').click()
     page.locator('.home-tabs [data-mode="news"]').click()
     expect(page.locator(".home-catalysts")).to_contain_text("Since your last visit")
 
@@ -342,7 +342,7 @@ def test_news_subscriber_filter_and_cluster_expand_ui(browser_page, app):
         ),
     )
 
-    page.locator('nav.tab-nav button[data-view="news"]').click()
+    page.locator('#activityBar button[data-view="news"]').click()
     # Wire cluster collapsed to 1 representative card (Reuters) with +1 more source (Benzinga)
     expect(page.locator(".news-subscriber-badge").first).to_have_text("Subscriber")
     cluster_toggle = page.locator(".news-cluster-toggle").first
@@ -467,7 +467,7 @@ def test_reader_modal_open_html_paywall_fallback_and_full_text_save(browser_page
     )
 
     page.route("**/api/news/reader?**", mock_reader)
-    page.locator('nav.tab-nav button[data-view="news"]').click()
+    page.locator('#activityBar button[data-view="news"]').click()
 
     page.locator('.news-read-btn[data-news-reader="finnhub:open01"]').click(force=True)
     expect(page.locator("#modalBody")).to_contain_text("Clean sanitized article body prose for in-app reading.")
@@ -548,7 +548,7 @@ def test_ask_agent_attaches_cached_news_article_from_card_and_reader(browser_pag
     )
 
     page.reload()
-    page.locator('nav.tab-nav button[data-view="news"]').click()
+    page.locator('#activityBar button[data-view="news"]').click()
     page.locator('#newsShowAll').click()
     card = page.locator(".news-page-list .news-feed-item", has_text="Why Oracle Stock Could Take Years To Recover")
     card.locator('[data-action="ask-news-item"]').click(force=True)
@@ -643,7 +643,7 @@ def test_news_visit_cutoff_holding_ask_scope_and_expired_snapshot_reset(browser_
         lambda r: r.fulfill(status=200, content_type="image/svg+xml", body=b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'),
     )
     page.reload()
-    page.locator('nav.tab-nav button[data-view="news"]').click()
+    page.locator('#activityBar button[data-view="news"]').click()
     expect(page.locator(".news-page-list")).to_contain_text("NVDA datacenter roadmap milestone beats estimates")
 
     # Toggling "New since last visit" preserves the pre-visit cutoff during the current browsing session.
@@ -652,7 +652,7 @@ def test_news_visit_cutoff_holding_ask_scope_and_expired_snapshot_reset(browser_
     expect(page.locator(".news-page-list")).not_to_contain_text("AMD server release note #0")
 
     # Opening AMD Market tab keeps Ask agent scoped to AMD on a multi-ticker card led by NVDA.
-    page.locator('nav.tab-nav button[data-view="portfolio"]').click()
+    page.locator('#activityBar button[data-view="portfolio"]').click()
     page.locator('.holdings-table .ticker-link', has_text="AMD").first.click()
     page.locator('.ws-subtabs button[data-tab="market"]').click()
     shared_ask = page.locator('#tickerMarketNewsList .news-feed-item', has_text="NVDA datacenter roadmap milestone").locator('[data-action="ask-news-item"]')
@@ -691,7 +691,7 @@ def test_market_tab_price_chart_shows_change_by_range_drag_measure_and_sp500(bro
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
     page.route("**/api/prices?*", prices)
     page.evaluate("localStorage.setItem('holdview.pricePerfRange', '1Y')")
-    page.locator('nav.tab-nav button[data-view="portfolio"]').click()
+    page.locator('#activityBar button[data-view="portfolio"]').click()
     page.locator('.holdings-table .ticker-link', has_text="NVDA").first.click()
     page.locator('.ws-subtabs button[data-tab="market"]').click()
     card = page.locator(".price-perf")

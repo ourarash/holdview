@@ -24,7 +24,7 @@ def test_create_case_keyboard_and_pending_comment_preserve_followup(browser_page
     page = browser_page
     network = []
     page.on('request', lambda req: network.append(('request', req.url)) if '/api/findings' in req.url else None)
-    page.locator('#fileTree').get_by_role('button', name='Cases', exact=True).click()
+    page.locator('#activityBar').get_by_role('button', name='Cases', exact=True).click()
     page.get_by_role('button', name='New case', exact=True).click()
     assert len(network) <= 3, 'Opening Cases should reuse the in-flight findings request'
     form = page.locator('#caseCreate')

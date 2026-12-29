@@ -1,0 +1,169 @@
+/* Proseview / VS Code-style left activity bar for primary navigation and Settings. */
+.activity-bar {
+  position: relative;
+  flex: 0 0 48px;
+  width: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0 10px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-card);
+  z-index: 25;
+  overflow: visible;
+}
+
+.activity-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.activity-group::before {
+  content: "";
+  width: 22px;
+  height: 1px;
+  margin: 5px 0;
+  background: var(--border);
+}
+
+.activity-spacer {
+  flex: 1 1 auto;
+  min-height: 8px;
+}
+
+.activity-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.activity-btn svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.activity-btn:hover {
+  background: var(--button-hover);
+  color: var(--text-main);
+}
+
+.activity-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}
+
+.activity-btn[aria-pressed="true"] {
+  color: var(--text-main);
+  background: color-mix(in srgb, var(--text-main) 6%, transparent);
+}
+
+.activity-btn.active {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+}
+
+.activity-btn[aria-pressed="true"]::before,
+.activity-btn.active::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--primary);
+}
+
+.activity-badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: color-mix(in srgb, var(--text-main) 12%, var(--surface-card));
+  color: var(--text-soft);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 1.5px var(--surface-card);
+  pointer-events: auto;
+}
+
+.activity-btn.active .activity-badge {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface-card));
+  color: var(--text-main);
+}
+
+.activity-badge:empty,
+.activity-badge[data-zero="1"] {
+  display: none;
+}
+
+/* Crisp hover/focus tooltip floating to the right of the rail without clipping. */
+.activity-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--surface-card);
+  color: var(--text-main);
+  font: 500 11.5px/1.2 var(--font-ui, system-ui);
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 80;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.activity-btn[data-tip]:hover::after,
+.activity-btn[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* Desktop: primary nav lives on the activity bar, giving #fileTree full height. */
+@media (min-width: 761px) {
+  .repo-sidebar .sidebar-main-nav,
+  .repo-sidebar nav.tree-role-section {
+    display: none;
+  }
+}
+
+/* Phone: hide the vertical rail; nav stays inside the slide-over drawer. */
+@media (max-width: 760px) {
+  .activity-bar {
+    display: none;
+  }
+}

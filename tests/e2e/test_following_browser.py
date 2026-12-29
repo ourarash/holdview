@@ -318,7 +318,7 @@ def test_stock_market_tab_shows_insiders_funds_and_congress_and_the_fund_filter_
     page.route('**/api/following/ticker?**',lambda route:(calls.append(route.request.url),route.fulfill(json=activity)))
     page.route('**/api/following/ticker/insiders',lambda route:route.fulfill(json={'filings_read':3}))
     page.route('**/api/following/funds/profile**',lambda route:route.fulfill(json={'error':'not in this test'},status=400))
-    page.locator('nav.tab-nav button[data-view="portfolio"]').click()
+    page.locator('#activityBar button[data-view="portfolio"]').click()
     page.locator('.holdings-table .ticker-link',has_text='NVDA').first.click()
     page.locator('.ws-subtabs button[data-tab="market"]').click()
     card=page.locator('[data-ticker-activity="NVDA"]')

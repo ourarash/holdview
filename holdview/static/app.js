@@ -14,6 +14,7 @@ import { organizeFiles } from "./file-organization-ui.js";
 import { factsTable } from "./ui-format.js";
 import { setupPanelLayout } from "./panel-layout.js";
 import { setupWorkspaceChrome } from "./workspace-chrome.js";
+import { setupActivityBar } from "./activity-bar.js";
 import { setupRestartUI } from "./restart-ui.js";
 import { setupSettingsModal } from "./settings-modal.js";
 import { miniSignal, setupSignalUI } from "./signal-ui.js";
@@ -97,7 +98,7 @@ const state = {
   chart: null,
   job: null,
 };
-let toastTimer, findingsUI, casesUI;
+let toastTimer, findingsUI, casesUI, activityBar;
 const labels = {
   needs_review: "Needs review",
   review_ready: "Review ready",
@@ -540,12 +541,16 @@ function syncQueueCount() {
   const count = (state.data?.portfolio?.queue || []).filter(
     (q) => q.needs_attention && q.status !== "decided",
   ).length;
-  const el = $("#queueCount");
-  if (!el) return;
-  el.textContent = count;
-  el.setAttribute("tabindex", "0");
-  el.dataset.badgeTitle = "Daily review queue";
-  el.dataset.badgeBody = `${count} holding${count === 1 ? "" : "s"} need attention in your Daily Review on Today (separate from portfolio Findings).`;
+  $$("[data-queue-count]").forEach((el) => {
+    el.textContent = count;
+    if (count > 0) delete el.dataset.zero;
+    else el.dataset.zero = "1";
+    el.setAttribute("tabindex", "0");
+    el.dataset.badgeTitle = "Daily review queue";
+    el.dataset.badgeBody = `${count} holding${count === 1 ? "" : "s"} need attention in your Daily Review on Today (separate from portfolio Findings).`;
+  });
+  const homeRailBtn = document.querySelector('#activityBar [data-view="home"]');
+  if (homeRailBtn) homeRailBtn.dataset.tip = count > 0 ? `Home · ${count} due` : "Home";
 }
 function renderFiles(options) {
   filesUI.render(options);
@@ -556,6 +561,7 @@ document.addEventListener('input', event => {
   if(form)form.dataset.dirty='true';
 });
 function updateFindingsView() {
+  activityBar?.syncCounts();
   const slot = document.querySelector('[data-home-findings]');
   if (slot && !slot.contains(document.activeElement)) slot.innerHTML = findingsUI.card();
   syncTitle();
@@ -600,9 +606,30 @@ function navigate(view, ticker = "", tab, reviewPath = "", briefSearch = null) {
     ...(['findings','cases'].includes(view) ? {finding: view==='findings' ? state.findingId || '' : '', ...Object.fromEntries([...new URLSearchParams(location.hash.slice(1))].filter(([key])=>new URLSearchParams(location.hash.slice(1)).get('view')===view && ['q','priority','state','status','review','sort','page','accounts'].includes(key)))} : {}),
     ...(view === "research" && tab === "claims"
       ? { claimView: state.claimTab || "claims", claim: state.claimId, person: state.claimPerson } : {}) });
-  $$("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
-  document.querySelectorAll(".tree-role-section [data-findings-open]").forEach((b) => b.classList.toggle("active", view === "findings"));
-  document.querySelectorAll(".tree-role-section [data-cases-open]").forEach((b) => b.classList.toggle("active", view === "cases" || view === "case"));
+  $$("[data-view]").forEach((b) => {
+    const active = b.dataset.view === view;
+    b.classList.toggle("active", active);
+    if (b.closest("#activityBar")) {
+      if (active) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
+  });
+  document.querySelectorAll(".tree-role-section [data-findings-open], #activityBar [data-findings-open]").forEach((b) => {
+    const active = view === "findings";
+    b.classList.toggle("active", active);
+    if (b.closest("#activityBar")) {
+      if (active) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
+  });
+  document.querySelectorAll(".tree-role-section [data-cases-open], #activityBar [data-cases-open]").forEach((b) => {
+    const active = view === "cases" || view === "case";
+    b.classList.toggle("active", active);
+    if (b.closest("#activityBar")) {
+      if (active) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
+  });
   $("#appShell").classList.remove("sidebar-open");
   renderView();
   renderContexts();
@@ -2526,3 +2553,10 @@ setupImportHistory({state,api,esc,navigate,refresh,render:renderView,toast});
 
 setupHeatmapDetails({esc});
 setupRestartUI({state, toast});
+activityBar = setupActivityBar({
+  state,
+  onToggleFiles: () => {
+    if (innerWidth < 760) $("#appShell").classList.toggle("sidebar-open");
+    else $("#appShell").classList.toggle("sidebar-closed");
+  },
+});

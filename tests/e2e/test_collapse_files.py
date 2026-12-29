@@ -24,8 +24,8 @@ def test_collapse_all_folders_closes_every_open_folder_and_stays_closed(browser_
     expect(tree.locator('details[open]')).to_have_count(0)
     expect(toggle).to_have_text('Expand all')
     # Switching views redraws the tree; folders stay folded.
-    page.locator('nav.tab-nav button[data-view="news"]').click()
-    page.locator('nav.tab-nav button[data-view="home"]').click()
+    page.locator('#activityBar button[data-view="news"]').click()
+    page.locator('#activityBar button[data-view="home"]').click()
     expect(tree.locator('details[open]')).to_have_count(0)
     # The same button now unfolds every folder.
     toggle.click()
@@ -40,7 +40,7 @@ def test_opening_a_ticker_opens_its_files_folder(browser_page):
     expect(folder).to_be_attached()
     page.locator('#treeFoldToggle').click()
     expect(tree.locator('details[open]')).to_have_count(0)
-    page.locator('nav.tab-nav button[data-view="portfolio"]').click()
+    page.locator('#activityBar button[data-view="portfolio"]').click()
     page.locator('.holdings-table .ticker-link', has_text="NVDA").first.click()
     expect(folder).to_have_attribute('open', '')
     # Only NVDA's folder opens; the rest stay folded.
