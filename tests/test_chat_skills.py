@@ -78,7 +78,8 @@ def test_runner_delivers_native_skill_input_without_changing_permissions():
     Runner(lambda agent, cwd, receive: Client(receive)).run('codex', '$explain this', skills=[SKILL])
     thread = next(p for m, p in calls if m == 'thread/start')
     turn = next(p for m, p in calls if m == 'turn/start')
-    assert thread['sandbox'] == 'read-only' and turn['approvalPolicy'] == 'never'
+    assert thread['sandbox'] == 'read-only'
+    assert 'approvalPolicy' not in thread and 'approvalPolicy' not in turn
     assert turn['sandboxPolicy']['networkAccess'] is False
     assert turn['input'] == [{'type': 'text', 'text': '$explain this'}, {'type': 'skill', **SKILL}]
     for agent, tool_less in [('claude', True), ('codex', True)]:
@@ -186,7 +187,8 @@ def test_non_codex_runner_delivers_complete_selected_instructions_without_native
     assert supplied[0]['base_directory'] == str(tmp_path / 'explain')
     turn = next(p for m, p in calls if m == 'turn/start')
     assert not any(item['type'] == 'skill' for item in turn['input'])
-    assert turn['approvalPolicy'] == 'never' and turn['mayWrite'] is False
+    assert turn.get('approvalPolicy') == (None if agent == 'codex' else 'never')
+    assert turn['mayWrite'] is False
     calls.clear()
     runner.run(agent, 'What changed?', instructions='App instructions.')
     assert next(p for m, p in calls if m == 'thread/start')['developerInstructions'] == 'App instructions.'

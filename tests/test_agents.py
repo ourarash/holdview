@@ -434,3 +434,63 @@ def test_resumed_workspace_chat_includes_attachment_paths(demo):
     assert 'Summarize this article.' in resume_prompt
     assert selection in resume_prompt
     assert 'SECRET_BODY_SHOULD_NOT_BE_INLINED' not in resume_prompt
+
+
+@pytest.mark.parametrize('mode,allow_write', [
+    ('start', False), ('start', True), ('resume', True),
+    ('fallback', True), ('tool_less', False),
+])
+def test_codex_inherits_managed_approval_policy_and_declines_escalations(tmp_path, mode, allow_write):
+    calls, replies, errors = [], [], []
+
+    def make_client(agent, cwd, receive):
+        class Client:
+            def start(self): pass
+            def close(self): pass
+            def respond(self, ident, result): replies.append((ident, result))
+            def respond_error(self, ident, message): errors.append((ident, message))
+            def request(self, method, params, **kwargs):
+                calls.append((method, params))
+                if method in {'thread/start', 'thread/resume', 'turn/start'}:
+                    # Emulate the managed workspace rejecting any forced policy.
+                    if params.get('approvalPolicy', 'on-request') != 'on-request':
+                        raise RuntimeError('approval_policy must be on-request')
+                if method == 'thread/resume' and mode == 'fallback':
+                    raise RuntimeError('thread expired')
+                if method in {'thread/start', 'thread/resume'}:
+                    return {'thread': {'id': params.get('threadId') or 'thread'}}
+                if method == 'turn/start':
+                    for ident, kind in [(1, 'commandExecution'), (2, 'fileChange')]:
+                        receive({'id': ident, 'method': f'item/{kind}/requestApproval', 'params': {}})
+                    receive({'id': 3, 'method': 'item/tool/requestUserInput', 'params': {}})
+                    receive({'method': 'item/completed', 'params': {
+                        'item': {'type': 'agentMessage', 'text': 'Answer'}}})
+                    receive({'method': 'turn/completed', 'params': {'turn': {'status': 'completed'}}})
+                    return {'turn': {'id': 'turn'}}
+                return {}
+        return Client()
+
+    result = Runner(make_client).run(
+        'codex', 'Check the supplied evidence', workspace=tmp_path, allow_write=allow_write,
+        tool_less=mode == 'tool_less', persist_thread=True,
+        resume_thread_id='previous-thread' if mode in {'resume', 'fallback'} else '',
+    )
+    assert result['text'] == 'Answer'
+    assert result['resumed'] is (mode == 'resume')
+    expected_methods = {
+        'start': ['thread/start', 'turn/start'],
+        'resume': ['thread/resume', 'turn/start'],
+        'fallback': ['thread/resume', 'thread/start', 'turn/start'],
+        'tool_less': ['thread/start', 'turn/start'],
+    }[mode]
+    assert [m for m, _ in calls if m != 'turn/interrupt'] == expected_methods
+    for method, params in calls:
+        assert 'approvalPolicy' not in params
+        if method in {'thread/start', 'thread/resume'}:
+            assert params['sandbox'] == ('workspace-write' if allow_write else 'read-only')
+        if method == 'turn/start':
+            assert params['sandboxPolicy'] == {
+                'type': 'workspaceWrite' if allow_write else 'readOnly', 'networkAccess': False}
+            assert params['mayWrite'] is allow_write
+    assert replies == [(1, {'decision': 'decline'}), (2, {'decision': 'decline'})]
+    assert errors == [(3, 'Holdview research turns cannot perform this action')]

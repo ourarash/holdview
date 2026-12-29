@@ -168,6 +168,9 @@ class Runner:
             selected_instructions = skill_instructions(portable_skills)
         if tool_less:
             web = False
+        # Codex resolves approvals from its local and managed configuration.
+        # Keep the other adapters on their existing noninteractive policy.
+        approval_params = {} if agent == "codex" else {"approvalPolicy": "never"}
         events = queue.Queue()
         files_read = set()
         callback = on_event or (lambda event: None)
@@ -206,7 +209,7 @@ class Runner:
             try:
                 callback({'type': 'provider.status', 'phase': 'connecting'})
                 client.start()
-                params = {"cwd": run_cwd, "approvalPolicy": "never", "sandbox": "workspace-write" if can_write else "read-only", "ephemeral": ephemeral,
+                params = {**approval_params, "cwd": run_cwd, "sandbox": "workspace-write" if can_write else "read-only", "ephemeral": ephemeral,
                           "developerInstructions": (INSTRUCTIONS if instructions is None else instructions) + selected_instructions, "model": model or None}
                 if can_write:
                     params["allowWrite"] = True
@@ -304,8 +307,8 @@ class Runner:
                     if cancel and cancel.is_set():
                         raise InterruptedError('Stopped by you')
                     sandbox_policy = {'type': 'workspaceWrite', 'networkAccess': False} if can_write else {'type': 'readOnly', 'networkAccess': False}
-                    turn = {'threadId': thread_id, 'input': [{'type': 'text', 'text': text}], 'cwd': run_cwd,
-                            'approvalPolicy': 'never', 'sandboxPolicy': sandbox_policy, 'mayWrite': can_write}
+                    turn = {**approval_params, 'threadId': thread_id, 'input': [{'type': 'text', 'text': text}], 'cwd': run_cwd,
+                            'sandboxPolicy': sandbox_policy, 'mayWrite': can_write}
                     if images and not intermediate:
                         turn['input'].extend({'type': 'localImage', 'path': str(path)} for path in images)
                     if native_skills and not intermediate:
