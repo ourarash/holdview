@@ -159,7 +159,7 @@ def test_activity_maps_actions_ids_and_quarter_coverage():
     assert not fidelity.detect_text(CLOSED)
 
 
-def test_activity_import_covers_every_fidelity_account_and_closed_positions_fill_the_sale(store):
+def test_activity_import_covers_every_fidelity_account_and_closed_positions_fill_the_sale(store, monkeypatch):
     import_csv(store, {'content': SAMPLE, 'filename': 'Portfolio_Positions_Dec-18-2026.csv'})
     assert import_csv(store, {'content': Q3})['rows'] == 3
     assert import_csv(store, {'content': Q4})['rows'] == 4
@@ -173,6 +173,25 @@ def test_activity_import_covers_every_fidelity_account_and_closed_positions_fill
     from holdview.portfolio import wash_checks
     flagged = wash_checks(store, date(2026, 12, 18))['checks']
     assert [(c['ticker'], c['status']) for c in flagged] == [('NVDA', 'Potential wash sale')]
+
+    # A sell-to-cover: 5 of the 15 vested shares sold, 10 still held at the same $150 basis.
+    snap = store.snapshot()
+    lot = {'broker': 'Fidelity', 'account': 'Z11111111', 'ticker': 'NVDA', 'acquired': '2026-11-05', 'shares': '10', 'cost_basis': '1500'}
+    monkeypatch.setattr(store, 'snapshot', lambda *a, **k: {**snap, 'lots': [lot]})
+    check = wash_checks(store, date(2026, 12, 18))['checks'][0]
+    assert check['status'] != 'Potential wash sale' and not check['matches']
+    assert [t['date'] for t in check['same_lot']] == ['2026-11-05']
+    assert wash_checks(store, date(2026, 11, 20))['checks'][0]['status'] == 'Window open'
+    # A different basis means other shares were sold, so the vest is a replacement.
+    lot['cost_basis'] = '1400'
+    assert wash_checks(store, date(2026, 12, 18))['checks'][0]['status'] == 'Potential wash sale'
+    # Another purchase in the window still flags a sale from the vest.
+    lot['cost_basis'] = '1500'
+    rows = store.rows('transactions.csv')
+    vest = next(t for t in rows if t['action'] == 'buy' and t['ticker'] == 'NVDA')
+    store.put_rows('transactions.csv', rows + [{**vest, 'date': '2026-11-20', 'shares': '2', 'transaction_id': 'later'}])
+    check = wash_checks(store, date(2026, 12, 18))['checks'][0]
+    assert check['status'] == 'Potential wash sale' and [t['date'] for t in check['matches']] == ['2026-11-20']
 
 
 def test_accounts_show_by_name_with_what_they_are(store):

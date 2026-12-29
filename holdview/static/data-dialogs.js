@@ -286,7 +286,14 @@ export function setupDataDialogs({
           state.data.portfolio.holdings.find((h) => h.ticker === ticker)?.price || "",
           'required min="0.000001" step="any"',
         )}` +
-        `</div><div id="pretradeLots"></div><p class="help">For taxable sales, enter the exact shares to` +
+        `</div><div id="pretradeLots"></div><details id="pretradePlanned"><summary>Upcoming vests and purchases</summary>` +
+        `<p class="help">Shares you receive within 30 days after a loss sale can disallow the loss.</p>` +
+        `<ul id="plannedList"></ul><div class="form-grid">` +
+        `<label class="form-field">Date<input type="date" id="plannedDate"></label>` +
+        `<label class="form-field">Kind<select id="plannedKind"><option>RSU vest</option><option>ESPP purchase</option>` +
+        `<option>Other purchase</option></select></label></div>` +
+        `<button type="button" class="pill-btn" id="plannedAdd">Add date</button>` +
+        `<p class="help" id="plannedError" role="alert"></p></details><p class="help">For taxable sales, enter the exact shares to` +
         ` dispose from each lot. No disposal method or tax rate is assumed.</p><button type="submit"` +
         ` class="primary-pill">Calculate before / after</button><div id="pretradeResult"></div></form>`,
     );
@@ -332,11 +339,62 @@ export function setupDataDialogs({
       const key = best && JSON.stringify([best.broker, best.account]);
       if (key && [...form.elements.account_key.options].some((o) => o.value === key)) form.elements.account_key.value = key;
     };
+    const plannedTicker = () => form.elements.ticker.value.trim().toUpperCase();
+    const planned = () => {
+      const rows = (state.data.planned || []).filter((r) => r.ticker === plannedTicker());
+      $("#plannedError").textContent = "";
+      $("#plannedList").innerHTML = rows.length
+        ? rows
+            .map(
+              (r) =>
+                `<li>${esc(r.kind)} · ${esc(r.date)} <button type="button" class="pill-btn" data-planned-remove` +
+                ` data-date="${esc(r.date)}" data-kind="${esc(r.kind)}" aria-label="Remove ${esc(r.kind)} ${esc(r.date)}">Remove</button></li>`,
+            )
+            .join("")
+        : `<li>None entered${plannedTicker() ? ` for ${esc(plannedTicker())}` : ""}</li>`;
+    };
+    const savePlanned = async (row) => {
+      try {
+        const r = await api("/api/planned-acquisitions", { ticker: plannedTicker(), ...row });
+        state.data.planned = r.planned;
+        planned();
+        $("#pretradeResult").innerHTML = "";
+      } catch (error) {
+        $("#plannedError").textContent = error.message;
+      }
+    };
+    const addPlanned = () => {
+      if (!plannedTicker() || !$("#plannedDate").value) {
+        $("#plannedError").textContent = "Enter a ticker and a date first.";
+        return;
+      }
+      savePlanned({ date: $("#plannedDate").value, kind: $("#plannedKind").value });
+    };
+    $("#plannedAdd").onclick = addPlanned;
+    $("#plannedDate").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addPlanned();
+      }
+    };
+    $("#plannedList").onclick = (e) => {
+      const remove = e.target.closest("[data-planned-remove]");
+      if (!remove) return;
+      if (!remove.dataset.armed) {
+        remove.dataset.armed = "1";
+        remove.textContent = "Confirm remove";
+        remove.setAttribute("aria-label", `Confirm remove ${remove.dataset.kind} ${remove.dataset.date}`);
+        return;
+      }
+      savePlanned({ operation: "remove", date: remove.dataset.date, kind: remove.dataset.kind });
+    };
+    planned();
     if (!proposal) pickHoldingAccount();
     form.elements.account_key.onchange = lots;
     form.elements.ticker.onchange = () => {
       pickHoldingAccount();
       lots();
+      planned();
     };
     lots();
     if (proposal)
@@ -409,7 +467,7 @@ export function setupDataDialogs({
           `</p></div></div>` +
           `${
             r.wash_conflicts.length
-              ? '<div class="callout">Potential wash-sale conflict. Review replacement purchases and open windows.</div>'
+              ? `<div class="callout">${esc(r.wash_note || "Potential wash-sale conflict. Review replacement purchases and open windows.")}</div>`
               : ""
           }` +
           `${r.warnings.map((w) => `<p class="help">${esc(w)}</p>`).join("")}` +

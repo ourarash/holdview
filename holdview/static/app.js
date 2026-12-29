@@ -884,6 +884,7 @@ function washView(ticker = "") {
             "".concat(c.through) +
             ` · ` +
             "".concat(c.coverage_complete ? "Imported coverage complete" : "Partial imported coverage") +
+            "".concat(c.same_lot?.length ? ` · Sold from the ${esc(c.same_lot[0].date)} purchase or vest itself` : "") +
             `</small></div><span>` +
             "".concat(c.matches.length) +
             ` replacement buys/DRIPs</span></div>`,

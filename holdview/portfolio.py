@@ -5,6 +5,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 import json
+import re
 
 from .quotes import latest_quote
 from .store import digest
@@ -97,6 +98,91 @@ def long_term_date(acquired):
     return anniversary + timedelta(days=1)
 
 
+PLANNED_FIELDS = ['ticker', 'date', 'kind']
+PLANNED_KINDS = ('RSU vest', 'ESPP purchase', 'Other purchase')
+
+
+def planned_acquisitions(store, ticker=None):
+    """Upcoming vests and purchases you entered; imports only know the past."""
+    return sorted((r for r in store.rows('planned-acquisitions.csv') if ticker is None or r['ticker'] == ticker), key=lambda r: r['date'])
+
+
+def save_planned(store, data):
+    ticker, when, kind = str(data.get('ticker', '')).strip().upper(), str(data.get('date', '')), str(data.get('kind') or PLANNED_KINDS[0])
+    if not re.fullmatch(r'[A-Z0-9.\-^]+', ticker):
+        raise ValueError('Invalid ticker')
+    when = date.fromisoformat(when).isoformat()
+    if kind not in PLANNED_KINDS:
+        raise ValueError('Choose RSU vest, ESPP purchase or Other purchase')
+    remove = data.get('operation') == 'remove'
+    if not remove and when < store.today().isoformat():
+        raise ValueError('Enter a date from today onward; past purchases come from imported activity')
+    row = {'ticker': ticker, 'date': when, 'kind': kind}
+    with store.lock:
+        rows = [r for r in planned_acquisitions(store) if {k: r[k] for k in PLANNED_FIELDS} != row]
+        store.put_rows('planned-acquisitions.csv', sorted(rows + ([] if remove else [row]), key=lambda r: r['date']), PLANNED_FIELDS)
+    return {'planned': planned_acquisitions(store)}
+
+
+def lot_from_purchase(lot, buy, transactions):
+    """True when this open lot is what that purchase or vest bought, and no other purchase that day could be."""
+    def key(r):
+        return r['broker'], r['account'], r['ticker']
+    if key(lot) != key(buy) or not lot.get('acquired'):
+        return False
+    # Plan purchases can post a few days after the acquisition date.
+    if not 0 <= (date.fromisoformat(buy['date']) - date.fromisoformat(lot['acquired'])).days <= 5:
+        return False
+    return sum(key(t) == key(buy) and t['date'] == buy['date'] and t['action'] in {'buy', 'drip'} for t in transactions) == 1
+
+
+def recent_replacements(loss_lots, transactions, today):
+    """Buys in the past 30 days that could replace shares sold from these lots; a lot never replaces itself."""
+    if not loss_lots:
+        return []
+    ticker, cutoff = loss_lots[0]['ticker'], (today - timedelta(days=30)).isoformat()
+    return [t for t in transactions if t['ticker'] == ticker and t['action'] in {'buy', 'drip'} and cutoff <= t['date'] <= today.isoformat()
+            and not all(lot_from_purchase(lot, t, transactions) for lot in loss_lots)]
+
+
+def wash_clear_date(dates, planned):
+    """First sale date more than 30 days after these acquisitions and clear of every planned one."""
+    clear = max(dates) + timedelta(days=31)
+    for when in sorted(planned):
+        if abs((when - clear).days) <= 30:
+            clear = when + timedelta(days=31)
+    return clear
+
+
+def same_lot_purchase(sale, buy, transactions, lots):
+    """True when the imported basis shows the sold shares came out of this very purchase.
+
+    Selling part of a single lot (an RSU sell-to-cover, say) does not make the rest of that lot
+    a replacement purchase (Rev. Rul. 56-602). Anything ambiguous returns False and stays flagged.
+    """
+    def key(r):
+        return r['broker'], r['account'], r['ticker']
+    if key(buy) != key(sale) or buy['date'] > sale['date'] or not buy.get('shares') or not sale.get('shares'):
+        return False
+    if sum(key(t) == key(buy) and t['date'] == buy['date'] and t['action'] in {'buy', 'drip'} for t in transactions) != 1:
+        return False
+    sold, bought = number(sale['shares']), number(buy['shares'])
+    if sold > bought:
+        return False
+    if sale.get('acquired'):
+        return sale['acquired'] == buy['date']
+    if not sold or not sale.get('amount'):
+        return False
+    basis = number(sale['amount']) - number(sale['realized_gain'])
+    for lot in lots:
+        if not lot_from_purchase(lot, buy, transactions) or not lot.get('cost_basis') or not number(lot['shares']):
+            continue
+        held = number(lot['shares'])
+        if sold + held <= bought and abs(number(lot['cost_basis']) / held * sold - basis) <= Decimal('0.05'):
+            return True
+    return False
+
+
 def wash_checks(store, today=None):
     today = today or store.today()
     transactions = store.rows("transactions.csv")
@@ -109,6 +195,7 @@ def wash_checks(store, today=None):
     unknown_loss += [r for r in realized if r['realized_gain']=='']
     sales = [t for t in transactions if t.get('source_format') != 'merrill']
     sales += [{**r,'action':'sell','date':r['sold']} for r in realized if r.get('ticker')]
+    lots = store.snapshot()['lots']
     checks = []
     for sale in sales:
         if sale["action"] != "sell" or sale["realized_gain"] == "" or number(sale["realized_gain"]) >= 0:
@@ -120,9 +207,11 @@ def wash_checks(store, today=None):
         sold = date.fromisoformat(sale["date"])
         start, end = sold - timedelta(days=30), sold + timedelta(days=30)
         matches = [t for t in transactions if t["ticker"] == sale["ticker"] and t["action"] in {"buy", "drip"} and start.isoformat() <= t["date"] <= end.isoformat()]
+        same_lot = [t for t in matches if same_lot_purchase(sale, t, transactions, lots)]
+        matches = [t for t in matches if t not in same_lot]
         complete = bool(accounts) and all(a["transactions_from"] and a["transactions_from"] <= start.isoformat() and a["transactions_through"] >= min(today, end).isoformat() for a in accounts)
         checks.append({"ticker": sale["ticker"], "sale": sale, "through": end.isoformat(), "open": today <= end,
-                       "matches": matches, "coverage_complete": complete,
+                       "matches": matches, "same_lot": same_lot, "coverage_complete": complete,
                        "status": "Potential wash sale" if matches else "Window open" if today <= end else "No exact-ticker match in complete imported window" if complete else "No match in available history"})
     return {"checks": checks, "missing_accounts": missing, "unknown_loss_sales": len(unknown_loss), 'unresolved_realized_symbols':sum(not r.get('ticker') for r in realized),
             "scope": "Exact ticker only; substantially identical securities and unimported accounts are not checked."}
@@ -421,7 +510,7 @@ def pretrade(store, data, *, position_state=None):
     if action == "buy" and cash is None:
         warnings.append("Cash availability is unknown; no cash position was imported for this account")
     gain = None
-    allocations = []
+    allocations, loss_lots = [], []
     if action == "sell" and tax_bucket(account_info) == "taxable":
         selected = data.get("lots") or []
         if not selected:
@@ -444,6 +533,8 @@ def pretrade(store, data, *, position_state=None):
                 lot_gain = qty * price - qty / number(lot["shares"]) * number(lot["cost_basis"])
                 gain += lot_gain
                 total_selected += qty
+                if lot_gain < 0:
+                    loss_lots.append(lot)
                 allocations.append({"lot_id": key, "shares": float(qty), "gain": float(lot_gain), "term": lot["term"]})
             if total_selected != shares:
                 raise ValueError("Selected lot shares must equal the proposed sale shares")
@@ -483,11 +574,23 @@ def pretrade(store, data, *, position_state=None):
         warnings.append("Some single stocks have no sector classification; sector exposure may be incomplete")
     wash = p['wash_sales']
     conflicts = [c for c in wash["checks"] if c["ticker"] == ticker and c["open"]] if action == "buy" else []
-    if gain is not None and any(a["gain"] < 0 for a in allocations):
-        txns = store.rows("transactions.csv")
-        cutoff = (store.today() - timedelta(days=30)).isoformat()
-        recent = [t for t in txns if t["ticker"] == ticker and t["action"] in {"buy", "drip"} and cutoff <= t["date"] <= store.today().isoformat()]
+    wash_note = None
+    if loss_lots:
+        today = store.today()
+        recent = recent_replacements(loss_lots, store.rows("transactions.csv"), today)
+        planned = [r for r in planned_acquisitions(store, ticker) if r['date'] >= today.isoformat()]
+        soon = [r for r in planned if r['date'] <= (today + timedelta(days=30)).isoformat()]
         conflicts += [{"status": "Recent replacement purchase before proposed loss sale", "matches": recent}] if recent else []
+        conflicts += [{"status": "Upcoming vest or purchase after proposed loss sale", "matches": soon}] if soon else []
+        if recent or soon:
+            clear = wash_clear_date([date.fromisoformat(r['date']) for r in recent + soon], [date.fromisoformat(r['date']) for r in planned])
+            what = [f"{number(t['shares']):,f} shares acquired {t['date']} in {t['broker']} {t['account']}" for t in recent] + [f"{r['kind']} on {r['date']}" for r in soon]
+            wash_note = (f"Selling at a loss today could be a wash sale because of: {'; '.join(what)}. The loss is disallowed for up to as many shares as you acquire. "
+                         f"Selling on or after {clear} avoids these, if nothing else is bought within 30 days before or after.")
+            if clear.year > today.year:
+                wash_note += f" That is after December 31, so the loss would count for {clear.year}, not {today.year}."
+        if not planned and any(l.get('origin') for l in holding['lots']):
+            warnings.append(f"You receive {ticker} through a stock plan, but no upcoming vest or purchase date is entered. One within 30 days after a loss sale can disallow the loss.")
         warnings.append("Any loss lot opens a 30-day forward wash-sale window, even if other lots have gains")
     if wash["missing_accounts"] or wash["unknown_loss_sales"]:
         warnings.append("Wash-sale history is incomplete; a clear result cannot be established")
@@ -497,4 +600,4 @@ def pretrade(store, data, *, position_state=None):
                 "sector": sector, "sector_cap": sector_cap, "sector_complete": sector_complete,
                 "before_sector_weight": before_sector_weight, "after_sector_weight": after_sector_weight, "within_sector_cap": within_sector_cap,
                 "realized_gain": gain, "tax": "No taxable capital gain (IRA)" if tax_bucket(account_info) != "taxable" else "Tax rate not assumed",
-                "allocations": allocations, "wash_conflicts": conflicts, "warnings": warnings, "snapshot": p["snapshot"]["id"]})
+                "allocations": allocations, "wash_conflicts": conflicts, "wash_note": wash_note, "warnings": warnings, "snapshot": p["snapshot"]["id"]})

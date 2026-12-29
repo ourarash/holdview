@@ -223,7 +223,7 @@ class App:
                 'actions': actions,
                 'signals': signals,
                 "journal": self.store.journal(), "voided_journal": [e for e in self.store.journal(include_voided=True) if e["void"]], 'realized': self.store.rows('realized.csv'), "reviews": reviews, "watchlist": watchlist_view(self.store, p["queue"]), 'web_sources': saved_web_sources(self.store),
-                "calendar": self.store.rows("calendar.csv"), "filings": filings_val, "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
+                "calendar": self.store.rows("calendar.csv"), "planned": self.store.rows("planned-acquisitions.csv"), "filings": filings_val, "agents": capabilities(), "workspace": str(self.store.root), "demo": self.store.path("DEMO.md").exists(),
                 'inbox': saved.get('inbox') if lite else self.inbox_state(evidence=evidence, position_state=raw), 'evidence_requests': evidence, 'evidence_sources':confirmed_sources(self.store), 'batches': self.weekly.list(), 'review_defaults': review_defaults(self.store), 'brief_defaults':workflow_defaults(self.store, 'brief'),
                 "jobs": [self.jobs.get(i) for i in list(self.jobs.jobs)], "research_runs": self.jobs.research_runs(), "remote": self.remote_info(is_phone=is_phone),
                 'home_radar': None if lite else home_radar(self.store, raw),
@@ -579,6 +579,9 @@ class App:
                 rows.append({"ticker": ticker, "date": event_date, "status": status, "source": source, "confirmed_at": now(), "fetched_at": ""})
                 s.put_rows("calendar.csv", sorted(rows, key=lambda r: r["date"]), CALENDAR_FIELDS)
             return {"message": "Sourced earnings date saved"}
+        if route == "/api/planned-acquisitions":
+            from .portfolio import save_planned
+            return save_planned(s, data)
         if route == "/api/watchlist":
             ticker = str(data.get("ticker", "")).strip().upper()
             if not ticker or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-^" for c in ticker):

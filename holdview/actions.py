@@ -2,7 +2,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
-from .portfolio import number
+from .portfolio import number, planned_acquisitions, recent_replacements
 from .store import now
 
 
@@ -27,17 +27,21 @@ def tax_context(store, holding, *, today=None):
     if gains:
         chips.append({'text': 'Short-term gains present; a sale estimate needs quantity and selected lots', 'kind': 'tax'})
     loss_lots = [l for l in valid if l.get('gain') is not None and l['gain'] < 0]
-    buys = [t for t in store.rows('transactions.csv') if t['ticker'] == holding['ticker']
-            and t['action'] in {'buy', 'drip'} and (today-timedelta(days=30)).isoformat() <= t['date'] <= today.isoformat()]
-    if loss_lots and buys:
+    buys = recent_replacements(loss_lots, store.rows('transactions.csv'), today)
+    if buys:
         latest = max(t['date'] for t in buys)
         chips.append({'text': f'A loss sale could conflict with an imported buy/DRIP on {latest}',
                       'kind': 'wash', 'buy_date': latest})
+    soon_buys = [r for r in planned_acquisitions(store, holding['ticker'])
+                 if today.isoformat() <= r['date'] <= (today+timedelta(days=30)).isoformat()] if loss_lots else []
+    if soon_buys:
+        chips.append({'text': f"A loss sale could conflict with the {soon_buys[0]['kind']} on {soon_buys[0]['date']}",
+                      'kind': 'wash', 'buy_date': soon_buys[0]['date']})
     if not lots or any(not a.get('lots_match') or not a.get('lots_fresh') for a in taxable):
         chips.append({'text': 'Lot-level tax checks unavailable: this needs current reconciled tax lots', 'kind': 'unavailable'})
     if not chips:
         chips.append({'text': 'Sale tax estimate needs quantity and selected lots', 'kind': 'context'})
-    chips.append({'text': 'Wash-sale checks cover exact tickers in imported accounts; future buys are unknown', 'kind': 'coverage'})
+    chips.append({'text': 'Wash-sale checks cover exact tickers in imported accounts and upcoming dates you entered; other future buys are unknown', 'kind': 'coverage'})
     return chips
 
 
