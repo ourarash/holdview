@@ -170,9 +170,19 @@ def test_today_ranks_portfolio_gainers_and_losers_with_dollar_impact(browser_pag
     expect(card.locator('.hv-heat-legend')).to_contain_text('Size = portfolio weight')
     expect(card.locator('.hv-heat-legend')).to_contain_text('Color = today’s % move')
     tile = card.locator('.heat-tile').first
+    ticker = tile.get_attribute('data-ticker')
+    q = data['holdings'][ticker]
+    exp_price = f"${q['price']:,.2f}"
+    sign = '+' if q['change'] > 0 else '−' if q['change'] < 0 else ''
+    exp_move = f"{sign}${abs(q['change']):,.2f} ({sign}{abs(q['change_pct']):.2f}%)"
+    expect(tile.locator('.hv-heat-price')).to_have_text(exp_price)
     tile.focus()
     tooltip = page.get_by_role('tooltip')
     expect(tooltip).to_be_visible()
+    expect(tooltip).to_contain_text('Price')
+    expect(tooltip).to_contain_text(exp_price)
+    expect(tooltip).to_contain_text('Today’s move')
+    expect(tooltip).to_contain_text(exp_move)
     expect(tooltip).to_contain_text('Position value')
     expect(tooltip).to_contain_text('Portfolio weight')
     expect(tooltip).to_contain_text('Dollar impact')

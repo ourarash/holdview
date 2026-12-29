@@ -30,8 +30,9 @@ export function portfolioMoves(state, scope = null) {
     if (!q || !(Number(q.price) > 0) || !(Number(q.prev) > 0) || !q.day) continue;
     const shares = Number(h.shares), price = Number(q.price), prev = Number(q.prev);
     quoted.push({
+      ...q,
       ticker: h.ticker, value: Number(h.value), name: h.quote?.company_name || h.description || "", weight: h.weight_total == null ? null : Number(h.weight_total),
-      price, pct: (price / prev - 1) * 100, usd: shares * (price - prev), prior: shares * prev, ...q,
+      price, prev, change: price - prev, pct: (price / prev - 1) * 100, usd: shares * (price - prev), prior: shares * prev,
     });
   }
   const day = quoted.reduce((d, r) => (r.day > d ? r.day : d), "");
@@ -105,9 +106,9 @@ function heatmap(rows, esc, of = "portfolio") {
     const strength = Math.round(14 + Math.min(Math.abs(r.pct) / 3, 1) * 62);
     const color = r.pct > 0.000001 ? "var(--success)" : r.pct < -0.000001 ? "var(--danger)" : "var(--text-muted)";
     const company=heatmapCompany(r.ticker,r.name),value=r.value ?? (r.prior+r.usd);
-    return `<button type="button" class="heat-tile" data-ticker="${esc(r.ticker)}" data-heat-company="${esc(company)}" data-heat-value="${value}" data-heat-weight="${r.weight ?? ''}" data-heat-percent="${r.pct}" data-heat-impact="${r.usd}" data-heat-scope="${esc(of)}" aria-label="${esc(`${r.ticker} — ${company}. ${pct(r.pct)} today. Open holding.`)}" ` +
+    return `<button type="button" class="heat-tile" data-ticker="${esc(r.ticker)}" data-heat-company="${esc(company)}" data-heat-price="${r.price}" data-heat-change="${r.change}" data-heat-value="${value}" data-heat-weight="${r.weight ?? ''}" data-heat-percent="${r.pct}" data-heat-impact="${r.usd}" data-heat-scope="${esc(of)}" aria-label="${esc(`${r.ticker} — ${company}. ${price(r.price)}, ${usd(r.change, 2)} (${pct(r.pct)}) today. Open holding.`)}" ` +
       `style="--basis:${Math.round(70 + r.weight * 12)}px;flex:${Math.max(r.weight, 0.3).toFixed(2)} 1 var(--basis);--heat:color-mix(in srgb, ${color} ${r.pct ? strength : 10}%, var(--surface-note))">` +
-      `<strong class="hv-heat-ticker">${esc(r.ticker)}</strong><span class="hv-heat-readings"><strong class="hv-heat-percent">${esc(pct(r.pct,1))}</strong><small class="hv-heat-impact">${esc(usd(r.usd))}</small></span></button>`;
+      `<span class="hv-heat-head"><strong class="hv-heat-ticker">${esc(r.ticker)}</strong><small class="hv-heat-price">${esc(price(r.price))}</small></span><span class="hv-heat-readings"><strong class="hv-heat-percent">${esc(pct(r.pct,1))}</strong><small class="hv-heat-impact">${esc(usd(r.usd))}</small></span></button>`;
   }).join("");
   return `<div class="movers-heatmap"><h3>${rows.length === 1 ? "1 holding" : `All ${rows.length} holdings`}</h3><p class="hv-heat-legend"><span>${rows.every(r=>r.weight!=null)?"Size = portfolio weight":"Size unavailable · incomplete portfolio values"}</span><span class="hv-heat-color-key" aria-hidden="true"></span><span>Color = today’s % move</span></p>` +
     `<div class="heat-grid">${tiles}<span class="heat-fill" aria-hidden="true"></span></div></div>`;

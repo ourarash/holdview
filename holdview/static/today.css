@@ -926,10 +926,25 @@
   container-name: heatmap-tile;
 }
 
+.hv-heat-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
 .heat-tile .hv-heat-ticker {
   font-size: 13px;
   font-weight: 650;
   letter-spacing: 0.01em;
+}
+
+.heat-tile .hv-heat-price {
+  font-size: 11px;
+  color: var(--text-soft);
+  white-space: nowrap;
 }
 
 .hv-heat-readings {
@@ -981,7 +996,7 @@
   position: fixed;
   z-index: 650;
   pointer-events: none;
-  width: min(270px, calc(100vw - 20px));
+  width: min(290px, calc(100vw - 20px));
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   background: var(--surface-card);
@@ -1044,6 +1059,12 @@
   border-top: 1px solid var(--border);
   padding-top: 10px;
   margin: 11px 0 0;
+}
+
+@container heatmap-tile (max-width:130px) {
+  .hv-heat-price {
+    display: none;
+  }
 }
 
 @container heatmap-tile (max-width:105px) {

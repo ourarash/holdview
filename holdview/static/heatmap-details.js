@@ -8,13 +8,17 @@ export function setupHeatmapDetails({ esc }) {
   tip.hidden = true;
   let active = null,
     timer = 0;
+  const EPS = 0.000001;
+  const sign = (v) => (v > EPS ? "+" : v < -EPS ? "−" : "");
+  const tone = (v) => (v > EPS ? "is-up" : v < -EPS ? "is-down" : "");
   const usd = (v) =>
     Number(v).toLocaleString("en-US", {
       style: "currency",
       currency: "USD",
+      minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
-  const signed = (v) => (Number(v) < 0 ? "−" : "+") + usd(Math.abs(Number(v)));
+  const signed = (v) => sign(Number(v)) + usd(Math.abs(Number(v)));
   function hide() {
     clearTimeout(timer);
     active?.removeAttribute("aria-describedby");
@@ -46,11 +50,25 @@ export function setupHeatmapDetails({ esc }) {
     active = tile;
     if (!tip.isConnected) document.body.append(tip);
     const d = tile.dataset,
+      price =
+        d.heatPrice === "" || d.heatPrice == null
+          ? null
+          : Number.isFinite(Number(d.heatPrice))
+            ? Number(d.heatPrice)
+            : null,
+      change =
+        d.heatChange === "" || d.heatChange == null
+          ? null
+          : Number.isFinite(Number(d.heatChange))
+            ? Number(d.heatChange)
+            : null,
       value = Number(d.heatValue),
       weight = d.heatWeight === "" ? null : Number(d.heatWeight),
       move = Number(d.heatPercent),
-      impact = Number(d.heatImpact);
-    tip.innerHTML = `<div class="hv-heatmap-tooltip-heading"><strong>${esc(d.ticker)}</strong><span>${esc(d.heatCompany)}</span></div><dl><div><dt>Position value</dt><dd>${usd(value)}</dd></div><div><dt>Portfolio weight</dt><dd>${weight == null ? "Unavailable" : weight.toFixed(1) + "%"}</dd></div><div><dt>Today’s move</dt><dd class="${move >= 0 ? "is-up" : "is-down"}">${move >= 0 ? "+" : "−"}${Math.abs(move).toFixed(2)}%</dd></div><div><dt>Dollar impact</dt><dd class="${impact >= 0 ? "is-up" : "is-down"}">${signed(impact)}</dd></div></dl><p>${d.heatScope === "portfolio" ? "All accounts" : "Selected accounts"} · Click to open holding</p>`;
+      impact = Number(d.heatImpact),
+      pctText = `${sign(move)}${Math.abs(move).toFixed(2)}%`,
+      moveText = change != null ? `${signed(change)} (${pctText})` : pctText;
+    tip.innerHTML = `<div class="hv-heatmap-tooltip-heading"><strong>${esc(d.ticker)}</strong><span>${esc(d.heatCompany)}</span></div><dl>${price != null ? `<div><dt>Price</dt><dd>${usd(price)}</dd></div>` : ""}<div><dt>Today’s move</dt><dd class="${tone(move)}">${moveText}</dd></div><div><dt>Position value</dt><dd>${usd(value)}</dd></div><div><dt>Portfolio weight</dt><dd>${weight == null ? "Unavailable" : weight.toFixed(1) + "%"}</dd></div><div><dt>Dollar impact</dt><dd class="${tone(impact)}">${signed(impact)}</dd></div></dl><p>${d.heatScope === "portfolio" ? "All accounts" : "Selected accounts"} · Click to open holding</p>`;
     tip.hidden = false;
     tile.setAttribute("aria-describedby", tip.id);
     place();
