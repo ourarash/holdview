@@ -170,7 +170,7 @@ export function reviewView({
     .map((section) => {
       const title = labels[section.title.toLowerCase()] || section.title || "More evidence";
       const open =
-        /^(Your decision|Reasons to hold|Main risks|What would change this view|Calculated proposal \(code\)|Proposed trade needs a check)$/i.test(
+        /^(Your decision|Reasons to hold|Main risks|Where this differs from consensus|What would change this view|Calculated proposal \(code\)|Proposed trade needs a check)$/i.test(
           title,
         );
       return (

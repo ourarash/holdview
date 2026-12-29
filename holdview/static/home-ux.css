@@ -741,3 +741,34 @@ button.risk-pill{cursor:pointer}
 @container(max-width:950px){.outlook-grid{grid-template-columns:1fr;gap:14px}.outlook-grid>.market-clock{grid-column:1;grid-row:1;border:0;padding:0;max-width:420px;justify-self:start}.outlook-grid>.outlook-column:first-child{grid-column:1;grid-row:2}.outlook-grid>.outlook-column:nth-child(2){grid-column:1;grid-row:3;border-left:0;padding-left:0;border-top:1px solid var(--border);padding-top:12px}.outlook-vix{flex-wrap:wrap;gap:8px 16px}.outlook-vix>p{flex-basis:100%}.outlook-heading h2{font-size:16px}}
 
 @container(max-width:500px){.outlook-vix{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:6px 12px}.outlook-vix-trend,.outlook-vix-trend svg{width:100px}.outlook-vix>p{grid-column:1/-1}}
+.price-expectations{padding:16px 0 4px;border-top:1px solid var(--border)}
+.price-expectations h3{margin:0 0 6px;font-size:15px}
+.price-expectations>p{margin:0 0 10px;line-height:1.5;max-width:90ch}
+.price-expectations-lead{font-size:15px}
+.pe-chart{margin:16px 0 12px;max-width:820px}
+.pe-chart figcaption{margin-bottom:6px;font-size:13px;color:var(--text-muted)}
+.pe-row{display:grid;grid-template-columns:230px minmax(0,1fr) 88px;gap:12px;align-items:stretch}
+.pe-label{padding:8px 0;font-size:13px;line-height:1.35}
+.pe-label small{display:block;font-size:12px;color:var(--text-muted)}
+.pe-track{position:relative;display:flex;align-items:center;border-left:1px solid var(--border-strong)}
+.pe-track b{height:16px;border-radius:0 4px 4px 0;background:var(--chart-primary)}
+.pe-line{position:absolute;top:0;bottom:0;width:0;margin-left:-1px;border-left:2px solid var(--text-main)}
+.pe-line.is-quarter{border-left:2px dashed var(--text-muted)}
+.pe-value{align-self:center;font-weight:600;font-variant-numeric:tabular-nums}
+.pe-legend{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;font-size:12px;color:var(--text-soft)}
+.pe-legend span{display:inline-flex;align-items:center;gap:6px}
+.pe-key{width:12px;height:10px;border-radius:2px;background:var(--chart-primary)}
+.pe-key.is-past,.pe-key.is-quarter{width:0;height:14px;border-radius:0;background:none;border-left:2px solid var(--text-main)}
+.pe-key.is-quarter{border-left:2px dashed var(--text-muted)}
+.price-expectations caption{padding:0 0 6px;text-align:left;font-size:12px;color:var(--text-muted)}
+.price-expectations tbody th{font-weight:500;text-align:left}
+.price-expectations td,.price-expectations thead th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.price-expectations details{margin-top:10px;font-size:13px}
+.price-expectations summary{cursor:pointer;color:var(--text-muted)}
+.price-expectations li{margin:4px 0}
+@media (max-width:760px){
+  .pe-row{grid-template-columns:112px minmax(0,1fr) 58px;gap:8px}
+  .price-expectations table{min-width:0;width:100%;table-layout:fixed;font-size:12px}
+  .price-expectations th,.price-expectations td,.price-expectations caption{white-space:normal;padding-left:3px;padding-right:3px;overflow-wrap:break-word}
+  .price-expectations thead th:first-child{width:30%}
+}

@@ -901,7 +901,9 @@ def make_server(app, port=0, *, remote_only=False):
                     from .fundamentals import load_fundamentals_record
                     ticker = q.get("ticker", [""])[0].upper()
                     price_cache_base(ticker)
-                    return self.send(load_fundamentals_record(app.store, ticker))
+                    from .price_expectations import expectations
+                    record = load_fundamentals_record(app.store, ticker)
+                    return self.send({**record, "price_expectations": expectations(app.store, ticker, record=record)})
                 if path.path == '/api/action':
                     from .actions import action_for
                     ticker = q.get('ticker', [''])[0].upper()

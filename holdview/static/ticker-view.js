@@ -1,4 +1,5 @@
 import { mountPricePerformance } from "./price-performance.js";
+import { priceExpectationsCard } from "./price-expectations.js";
 import { holdingFiles } from "./holding-files.js";
 import { freshnessNotice } from "./file-freshness.js";
 import { briefChangeCard } from "./brief-change-ui.js";
@@ -132,7 +133,7 @@ export function setupTickerView({
       const docCoverage = evidencePanel({ data: state.data, esc, button, money, ticker: state.ticker });
       const pastDecisions = state.data.journal.filter((j) => j.ticker === state.ticker);
       const unifiedExtras =
-        `<div id="briefMarketStrip" style="margin-top:16px"><div class="brief-market-summary" aria-busy="true"><span class="skeleton-line med"></span></div></div>` +
+        `<div id="briefMarketStrip" style="margin-top:16px"><div class="brief-market-summary" aria-busy="true"><span class="skeleton-line med"></span></div></div><div id="briefExpectations"></div>` +
         // With a brief, the who-else line sits under the brief's own summary instead.
         (f ? "" : whoElseSlot(state, state.ticker, esc, "who-else brief-who-else")) +
         (latestReview
@@ -235,6 +236,8 @@ export function setupTickerView({
         ]).then(([newsData, fundData]) => {
           if (!stripEl.isConnected || state.view !== "ticker" || state.ticker !== curTicker || state.tab !== "brief") return;
           stripEl.innerHTML = renderBriefMarketSummary({ ticker: curTicker, newsData, fundData, esc });
+          const expectations = target.querySelector("#briefExpectations");
+          if (expectations) expectations.innerHTML = priceExpectationsCard(fundData.price_expectations, { esc, button });
         });
       }
     } else if (state.tab === "market") {

@@ -31,8 +31,9 @@ Lead with ## Decision summary: put the short judgment in bold as the first sente
 and its main condition. Be clear when evidence does not support a recommendation. Preserve a hold/wait option.
 Then use these headings:
 ### Reasons to hold — at most three short bullets, with supporting evidence.
-### Main risks — at most three short bullets, including reasons to reduce if supported.
-### What would change this view — concrete, observable developments; distinguish targets from results.
+### Main risks — at most three short bullets, including reasons to reduce if supported. Lead with the most likely way this holding could lose a third of its value within a year, labeled as inference.
+### Where this differs from consensus — one or two sentences on what the sources show most analysts or the price expect, and where this view differs. If it does not differ, or consensus is not in the sources, say so plainly.
+### What would change this view — concrete, observable developments; distinguish targets from results. Name the earliest sign that this view is wrong and when it should be visible. For the strongest opposing point, say whether the evidence answers it, concedes it or cannot settle it.
 ### Shared conclusions — briefly identify what the reviewers agree on; avoid repeating earlier evidence.
 ### Disagreements — separate factual discrepancies from differences in judgment. Do not invent consensus.
 ### Missing evidence — only gaps that could change the decision. Mention unknown personal goals once.
@@ -121,6 +122,10 @@ class Jobs:
             fund_slice = fundamentals_context_slice(self.store, ticker, max_bytes=4000)
             if fund_slice:
                 payload['fundamentals'] = fund_slice
+            from .price_expectations import expectations, for_agents
+            priced_in = for_agents(expectations(self.store, ticker))
+            if priced_in:
+                payload['price_expectations'] = priced_in
             from .signal_evidence import pack as signal_pack
             payload['signals'] = signal_pack(self.store, p, ticker, chart, attachments)
         if chart:
@@ -718,7 +723,7 @@ class Jobs:
                 else:
                     prompts = {
                         "bull": "Give the strongest sourced case for continuing to hold or adding. Test the user's thesis and invalidation criteria. Acknowledge counterevidence.",
-                        "bear": "Give the strongest sourced case for trimming, selling or waiting. Test business deterioration, valuation and thesis invalidation; do not manufacture a bearish conclusion.",
+                        "bear": "Give the strongest sourced case for trimming, selling or waiting. Test business deterioration, valuation and thesis invalidation; do not manufacture a bearish conclusion. Then run a pre-mortem: imagine it is a year from now and this holding has lost a third of its value; name the most likely cause, the evidence for it today and the earliest observable sign. Say what the sources show consensus expects and where the user's thesis differs; if consensus is not in the sources, say so. Label pre-mortem scenarios as inference, not forecasts.",
                         "risk": "Assess portfolio fit, account placement, concentration, lots, tax friction and missing data. Do not choose tax lots or assume tax rates. A policy breach is a review trigger, not an order.",
                     }
                     retained = dict(data.get("_retained", {}).get("passes", {}))
@@ -757,7 +762,7 @@ class Jobs:
                 from .option_cards import PROMPT as OPTIONS_PROMPT, unpack as unpack_options, verify as verify_options
                 brief_start = (f"Create a fresh Markdown investment brief for {ticker} from the supplied sources. The previous brief is deliberately excluded; build the analysis from scratch. "
                                if data.get('fresh_brief') else f"Create or update the Markdown investment brief for {ticker}. Preserve useful existing material. ")
-                brief_prompt = brief_start + f"Begin with # {ticker} and ## What's new ({self.store.today().isoformat()}). Cover business/fund structure, latest quarter, guidance, valuation assumptions, thesis, risks and invalidation criteria. Use attached broker digests and source filings; web search only when enabled. Never invent current facts to fill gaps. Return the complete brief. User focus: " + str(data.get("question", ""))
+                brief_prompt = brief_start + f"Begin with # {ticker} and ## What's new ({self.store.today().isoformat()}). Cover business/fund structure, latest quarter, guidance, valuation assumptions, thesis, risks and invalidation criteria. When price_expectations is supplied, say in the valuation section what sales growth the price assumes and whether past growth makes that realistic. Use attached broker digests and source filings; web search only when enabled. Never invent current facts to fill gaps. Return the complete brief. User focus: " + str(data.get("question", ""))
                 brief_prompt += "\nOpen What's new with one short takeaway paragraph: the main judgment, its reason and what could change it. Then give at most three key updates. Use short paragraphs and descriptive headings; avoid repeating the same fact across sections. Keep the main explanation concise. Put useful secondary detail in a clearly named appendix. Prefer a small sourced Mermaid diagram when a relationship, process or comparison is easier to understand visually. Diagrams are optional; use a short table or paragraph when clearer. Never invent data or a confidence score. Preserve dates, caveats and exact source links. The app will automatically ask you to select and check useful figures from the attached PDFs after writing; do not ask the user to clip them."
                 if data.get('_chat_request'):
                     recent=[{'role':m.get('role',''),'text':str(m.get('text',''))[:4000]} for m in (data['_chat_request'].get('history') or [])[-6:]]

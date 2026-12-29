@@ -373,6 +373,82 @@ def _quarter_history(candidates, *, size=HISTORY_QUARTERS):
     return slots[-size:]
 
 
+CASH_FLOW_TAGS = {
+    "revenue": DURATION_METRICS["revenue_latest"][1],
+    "operating_cash_flow": ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"],
+    "capital_spending": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"],
+    "stock_pay": ["ShareBasedCompensation"],
+}
+# Each group holds alternative names for one balance-sheet line, so only one per group is counted.
+INVESTMENT_TAGS = (
+    ["MarketableSecuritiesCurrent", "ShortTermInvestments", "AvailableForSaleSecuritiesDebtSecuritiesCurrent"],
+    ["MarketableSecuritiesNoncurrent", "AvailableForSaleSecuritiesDebtSecuritiesNoncurrent"],
+)
+
+
+def _near(day, other, slack=15):
+    return abs((day - other).days) <= slack
+
+
+def _latest_twelve_months(us_gaap, tags, annual):
+    """Last full year, plus this year so far, minus the same months a year earlier."""
+    start, end = _parse_iso_date(annual["entry"]["period_start"]), annual["end_date"]
+    partial = _select_duration_entries(us_gaap, "USD", tags, min_days=75, max_days=290, allowed_forms={"10-Q", "10-Q/A"})
+    current = next((c for c in partial if c["end_date"] > end and _near(_parse_iso_date(c["entry"]["period_start"]), end)), None)
+    if current is None:
+        return {"value": annual["entry"]["value"], "period_end": annual["entry"]["period_end"]}
+    before = next((c for c in partial if _near(c["end_date"], current["end_date"] - timedelta(days=365))
+                   and _near(_parse_iso_date(c["entry"]["period_start"]), start)), None)
+    if before is None:
+        return None
+    return {"value": annual["entry"]["value"] + current["entry"]["value"] - before["entry"]["value"],
+            "period_end": current["entry"]["period_end"]}
+
+
+def cash_flow_history(payload, *, size=6):
+    """Yearly and latest-twelve-month sales, operating cash flow and capital spending from SEC companyfacts.
+
+    10-Q cash flow is reported year to date, so single quarters are not available. A year is kept only when
+    all three figures exist for it.
+    """
+    us_gaap = ((payload or {}).get("facts") or {}).get("us-gaap") or {}
+    if not isinstance(us_gaap, dict):
+        return {}
+    annual = {}
+    for name, tags in CASH_FLOW_TAGS.items():
+        kept = []
+        for cand in _select_duration_entries(us_gaap, "USD", tags, min_days=330, max_days=385, allowed_forms=ANNUAL_FORMS):
+            if not any(_near(cand["end_date"], k["end_date"]) for k in kept):
+                kept.append(cand)
+        annual[name] = kept
+    needed = ("revenue", "operating_cash_flow", "capital_spending")
+    years = []
+    for cand in annual["revenue"][: size + 2]:
+        row = {"period_end": cand["entry"]["period_end"]}
+        for name in CASH_FLOW_TAGS:
+            hit = next((c for c in annual[name] if _near(c["end_date"], cand["end_date"])), None)
+            row[name] = hit["entry"]["value"] if hit else None
+        if all(row[n] is not None for n in needed) and row["revenue"] > 0:
+            years.append(row)
+    years = sorted(years, key=lambda r: r["period_end"])[-size:]
+    latest = {}
+    if years and annual["revenue"] and years[-1]["period_end"] == annual["revenue"][0]["entry"]["period_end"]:
+        found = {}
+        for name, tags in CASH_FLOW_TAGS.items():
+            newest = annual[name][0] if annual[name] else None
+            if newest and _near(newest["end_date"], annual["revenue"][0]["end_date"]):
+                found[name] = _latest_twelve_months(us_gaap, tags, newest)
+        ends = {found[n]["period_end"] for n in needed if found.get(n)}
+        if all(found.get(n) for n in needed) and len(ends) == 1 and found["revenue"]["value"] > 0:
+            end = ends.pop()
+            latest = {"period_end": end, **{n: found[n]["value"] for n in needed}}
+            pay = found.get("stock_pay")
+            latest["stock_pay"] = pay["value"] if pay and pay["period_end"] == end else None
+    investments = [hit for hit in (_select_instant_entry(us_gaap, "USD", tags) for tags in INVESTMENT_TAGS) if hit]
+    return {"years": years, "latest": latest,
+            "investments": [{k: h[k] for k in ("value", "period_end", "xbrl_tag")} for h in investments]}
+
+
 def normalize_sec_companyfacts(payload):
     """Normalize SEC EDGAR companyfacts JSON into quarterly, annual, and balance-sheet metrics."""
     us_gaap = ((payload or {}).get("facts") or {}).get("us-gaap") or {}
@@ -693,6 +769,7 @@ def load_fundamentals_record(store, ticker):
         "sources": {},
         "metrics": {},
         "annual_metrics": {},
+        "cash_flow": None,
         "stale": True,
     }
     if not sym:
@@ -716,6 +793,7 @@ def load_fundamentals_record(store, ticker):
             "sources": data.get("sources") if isinstance(data.get("sources"), dict) else {},
             "metrics": data.get("metrics") if isinstance(data.get("metrics"), dict) else {},
             "annual_metrics": data.get("annual_metrics") if isinstance(data.get("annual_metrics"), dict) else {},
+            "cash_flow": data.get("cash_flow") if isinstance(data.get("cash_flow"), dict) else None,
             "stale": _is_stale(fetched_at),
         }
     except (OSError, json.JSONDecodeError):
@@ -762,6 +840,9 @@ def refresh_fundamentals(store, tickers=None, *, force=False, fetcher=None, sec_
         needs_history = (
             isinstance(cached_revenue, dict) and cached_revenue.get("source") == "sec_xbrl" and "history" not in cached_revenue
         )
+        # Likewise for records saved before cash flow was collected.
+        cash_flow = prior.get("cash_flow")
+        needs_history = needs_history or cash_flow is None
         sec_cached_ok = sec_info.get("status") == "ok" and bool(sec_info.get("fetched_at")) and not needs_history
         sec_fresh = sec_cached_ok and (
             (bool(known_filing_accn) and accn == known_filing_accn)
@@ -772,6 +853,7 @@ def refresh_fundamentals(store, tickers=None, *, force=False, fetcher=None, sec_
             try:
                 raw_facts = _fetch_sec_companyfacts(store, sym, sec_fetcher=sec_fetcher)
                 sec_metrics, sec_annual, parsed_accn = normalize_sec_companyfacts(raw_facts)
+                cash_flow = cash_flow_history(raw_facts)
                 for k in list(merged_metrics):
                     if isinstance(merged_metrics[k], dict) and merged_metrics[k].get("source") == "sec_xbrl" and k not in sec_metrics:
                         del merged_metrics[k]
@@ -847,6 +929,7 @@ def refresh_fundamentals(store, tickers=None, *, force=False, fetcher=None, sec_
                 "sources": sources,
                 "metrics": merged_metrics,
                 "annual_metrics": merged_annual,
+                **({"cash_flow": cash_flow} if cash_flow is not None else {}),
             }
             with store.lock:
                 store.write(f"research/fundamentals/{sym}.json", json.dumps(record, indent=2, ensure_ascii=False))
