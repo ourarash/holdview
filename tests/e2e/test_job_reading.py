@@ -349,7 +349,8 @@ def test_research_group_tags_summary_one_agent_and_everyone_in_one_saved_room(br
     box.press('Escape')
     expect(pane.locator('.research-mention-menu')).not_to_be_visible()
     expect(page.locator('#appShell')).not_to_have_class(re.compile('dock-closed'))
-    box.fill('@Su')
+    box.press('ControlOrMeta+a')
+    box.type('@Su')
     pane.locator('[data-research-mention="Summary"]').click()
     box.fill(pane.locator('#researchReplyInput').input_value()+'Explain your conclusion')
     with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/job/thread/reply')) as sent:
