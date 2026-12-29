@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from hashlib import sha1
 import json
@@ -19,6 +20,7 @@ from .news import (
     all_news_view,
     compute_article_id,
     iter_ticker_news_paths,
+    is_news_stale,
     load_news_record,
     sanitize_url,
 )
@@ -42,6 +44,7 @@ META_PATH = "research/news/_meta.json"
 
 SNAPSHOT_TTL_SECONDS = 20 * 60
 SNAPSHOT_MAX_ENTRIES = 64
+FEED_CACHE_MAX_ENTRIES = 8
 
 _PRIMARY_QUALITY_SOURCES = {
     "sec edgar",
@@ -120,6 +123,8 @@ _CLUSTER_STOPWORDS = {
 
 _snapshot_lock = threading.Lock()
 _SNAPSHOTS: OrderedDict[str, dict] = OrderedDict()
+_feed_cache_lock = threading.Lock()
+_FEED_CACHE: OrderedDict[tuple[str, bool], dict] = OrderedDict()
 
 
 def current_generation_id(store) -> str:
@@ -167,7 +172,7 @@ def bump_news_generation(store) -> int:
 
 
 def clear_snapshot_cache(store=None) -> None:
-    """Clear in-memory snapshots (optionally scoped to one workspace store)."""
+    """Clear in-memory snapshots and merged feeds, optionally for one workspace."""
     ws_key = str(store.root) if store is not None else None
     with _snapshot_lock:
         if ws_key is None:
@@ -175,6 +180,10 @@ def clear_snapshot_cache(store=None) -> None:
         else:
             for sid in [k for k, v in _SNAPSHOTS.items() if v.get("workspace_key") == ws_key]:
                 _SNAPSHOTS.pop(sid, None)
+    with _feed_cache_lock:
+        for key in list(_FEED_CACHE):
+            if ws_key is None or key[0] == ws_key:
+                _FEED_CACHE.pop(key, None)
 
 
 def _load_seen_unlocked(store) -> dict:
@@ -680,6 +689,7 @@ def _annotate_freshness(
     *,
     last_visit_override: str | None = None,
     gated: dict | None = None,
+    access_already_classified: bool = False,
 ) -> list[dict]:
     seen_ids = set((seen_state.get("seen_ids") or {}).keys())
     last_visit = str(seen_state.get("last_visit_at") or "") if last_visit_override is None else str(last_visit_override)
@@ -691,15 +701,86 @@ def _annotate_freshness(
         is_read = bool(all_ids & seen_ids)
         first_seen = str(c.get("first_seen_at") or c.get("fetched_at") or "")
         is_new = bool(last_visit and first_seen and first_seen > last_visit)
-        access, domain = classify_access(c, url_cache_entries, gated)
-        c["access"] = access
-        if domain and not c.get("domain"):
-            c["domain"] = domain
+        if not access_already_classified:
+            access, domain = classify_access(c, url_cache_entries, gated)
+            c["access"] = access
+            if domain and not c.get("domain"):
+                c["domain"] = domain
         c["is_unread"] = not is_read
         c["is_new"] = is_new
         c["is_saved"] = bool(all_ids & saved_ids)
         out.append(c)
     return out
+
+
+def _feed_signature(store, position_state, include_filings):
+    # Only portfolio fields used for news relevance and holding weights belong here.
+    holdings = tuple(
+        (str(h.get("ticker") or ""), str(h.get("asset_type") or ""),
+         str(h.get("weight_total")), str(h.get("description") or ""))
+        for h in position_state.get("holdings") or []
+    )
+    paths = ["research/news/_aliases.json", "filings/tickers.csv", "watchlist.csv",
+             "research/news/_url_cache.json", GATED_INDEX_PATH]
+    if include_filings:
+        paths.extend(f"research/fundamentals/{str(h.get('ticker') or '').upper()}.json"
+                     for h in position_state.get("holdings") or [] if h.get("ticker"))
+    files = []
+    for relative in paths:
+        path = store.path(relative)
+        try:
+            stat = path.stat()
+            files.append((str(path), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
+        except OSError:
+            files.append((str(path), None))
+    return current_generation_id(store), holdings, tuple(files)
+
+
+def _cached_feed_cards(store, position_state, *, include_filings, cluster):
+    """Cache archive merging and grouping; visit/read/saved flags stay request-local."""
+    key = (str(store.root), include_filings)
+    signature = _feed_signature(store, position_state, include_filings)
+    # Coalesce simultaneous cold requests. Building the feed only reads files and
+    # never acquires Store.lock, so writers do not wait on clustering or vice versa.
+    with _feed_cache_lock:
+        entry = _FEED_CACHE.get(key)
+        if entry is None or entry["signature"] != signature:
+            weights = {
+                str(h["ticker"]).upper(): round(float(h.get("weight_total") or 0), 2)
+                for h in position_state.get("holdings") or []
+                if h.get("ticker") and h.get("asset_type") not in {"cash", "money_market"}
+            }
+            base = all_news_view(store, position_state)
+            cards = list(base["items"])
+            if include_filings:
+                seen_ids = {c.get("article_id") for c in cards}
+                for row in _sec_filing_items(store, weights):
+                    if row["article_id"] not in seen_ids:
+                        cards.append(row)
+                        seen_ids.add(row["article_id"])
+            url_cache_entries = {}
+            path = store.path("research/news/_url_cache.json")
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+                if isinstance(raw, dict) and isinstance(raw.get("entries"), dict):
+                    url_cache_entries = raw["entries"]
+            except (OSError, ValueError):
+                pass
+            cards = _annotate_freshness(cards, {}, set(), url_cache_entries, gated=load_gated_index(store))
+            cards.sort(key=lambda r: (r["published_at"] or r["published"], r["weight_total"]), reverse=True)
+            entry = {"signature": signature, "unclustered": cards,
+                     "macro_meta": base["macro_meta"], "weights": weights}
+            _FEED_CACHE[key] = entry
+        if cluster and "clustered" not in entry:
+            entry["clustered"] = cluster_news_cards(entry["unclustered"])
+            entry["clustered"].sort(key=lambda r: (r["published_at"] or r["published"], r["weight_total"]), reverse=True)
+        _FEED_CACHE.move_to_end(key)
+        while len(_FEED_CACHE) > FEED_CACHE_MAX_ENTRIES:
+            _FEED_CACHE.popitem(last=False)
+        # Readers, image enrichment and pagination must not mutate shared cards.
+        return deepcopy({"items": entry["clustered"] if cluster else entry["unclustered"],
+                         "unclustered": entry["unclustered"],
+                         "macro_meta": entry["macro_meta"], "weights": entry["weights"]})
 
 
 def _merged_feed_cards(
@@ -711,62 +792,39 @@ def _merged_feed_cards(
     last_visit_override: str | None = None,
 ) -> dict:
     p = position_state if position_state is not None else portfolio(store, raw=True)
-    weights: dict[str, float] = {}
-    for h in p.get("holdings") or []:
-        sym = str(h.get("ticker") or "").upper()
-        if sym and h.get("asset_type") not in {"cash", "money_market"}:
-            weights[sym] = round(float(h.get("weight_total") or 0), 2)
-
-    base = all_news_view(store, p)
-    cards = list(base["items"])
-    if include_filings:
-        sec_rows = _sec_filing_items(store, weights)
-        seen_sec_ids = {c.get("article_id") for c in cards}
-        for sr in sec_rows:
-            if sr["article_id"] not in seen_sec_ids:
-                cards.append(sr)
-                seen_sec_ids.add(sr["article_id"])
-
+    base = _cached_feed_cards(store, p, include_filings=include_filings, cluster=cluster)
     with _news_write_lock(store):
         seen_state = _load_seen_unlocked(store)
         saved_rows = _load_saved_unlocked(store)["items"]
-        url_cache_entries = {}
-        uc_path = store.path("research/news/_url_cache.json")
-        if uc_path.is_file():
-            try:
-                uc_raw = json.loads(uc_path.read_text(encoding="utf-8"))
-                if isinstance(uc_raw, dict) and isinstance(uc_raw.get("entries"), dict):
-                    url_cache_entries = uc_raw["entries"]
-            except (OSError, ValueError):
-                url_cache_entries = {}
-
-    saved_ids: set[str] = set()
-    for sr in saved_rows:
-        aid = str(sr.get("article_id") or "")
-        if aid:
-            saved_ids.add(aid)
-        for alias in sr.get("aliases") or []:
-            if alias:
-                saved_ids.add(str(alias))
-
+    saved_ids = {
+        str(ident)
+        for row in saved_rows
+        for ident in [row.get("article_id"), *(row.get("aliases") or [])]
+        if ident
+    }
     annotated = _annotate_freshness(
-        cards,
-        seen_state,
-        saved_ids,
-        url_cache_entries,
-        gated=load_gated_index(store),
-        last_visit_override=last_visit_override,
+        base["unclustered"], seen_state, saved_ids,
+        last_visit_override=last_visit_override, access_already_classified=True,
     )
-    annotated.sort(key=lambda r: (r["published_at"] or r["published"], r["weight_total"]), reverse=True)
-    clustered = cluster_news_cards(annotated) if cluster else annotated
+    clustered = annotated
     if cluster:
-        clustered.sort(key=lambda r: (r["published_at"] or r["published"], r["weight_total"]), reverse=True)
+        clustered = _annotate_freshness(
+            base["items"], seen_state, saved_ids,
+            last_visit_override=last_visit_override, access_already_classified=True,
+        )
+        by_id = {c["article_id"]: c for c in annotated}
+        for card in clustered:
+            # Match cluster_news_cards: new/saved flags include all wire pickups,
+            # while unread refers to the representative article and its aliases.
+            siblings = [by_id[s["article_id"]] for s in card.get("cluster_others") or []]
+            card["is_new"] = card["is_new"] or any(s["is_new"] for s in siblings)
+            card["is_saved"] = card["is_saved"] or any(s["is_saved"] for s in siblings)
     effective_visit = str(seen_state.get("last_visit_at") or "") if last_visit_override is None else str(last_visit_override)
     return {
         "items": clustered,
         "unclustered": annotated,
-        "macro_meta": base["macro_meta"],
-        "weights": weights,
+        "macro_meta": {**base["macro_meta"], "stale": is_news_stale(base["macro_meta"].get("fetched_at"))},
+        "weights": base["weights"],
         "last_visit_at": effective_visit,
     }
 
