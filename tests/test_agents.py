@@ -386,3 +386,51 @@ def test_workspace_chat_allow_write_and_thread_resume_with_fallback(tmp_path):
     turn = next(p for _, m, p in calls if m == 'turn/start')
     assert set(turn['autoApproveTools']) == (READ_TOOLS | WRITE_TOOLS | WEB_TOOLS)
     assert turn['mayWrite'] is True
+
+
+def test_resumed_workspace_chat_includes_attachment_paths(demo):
+    import threading
+    from holdview.workflows import Jobs
+
+    captured = {}
+
+    class FakeRunner:
+        def run(self, provider, prompt, **kwargs):
+            captured['provider'] = provider
+            captured['prompt'] = prompt
+            captured['kwargs'] = kwargs
+            return {'text': 'Done.', 'agent': provider, 'model': 'test-model', 'thread_id': 'prev-tid', 'resumed': True}
+
+    selection = 'Passage from saved research. ' * 60 + 'End of the selected passage.'
+    demo.write('research/news/articles/sample.md', f'# Sample\n\n{selection}\n\nSECRET_BODY_SHOULD_NOT_BE_INLINED\n')
+    jobs = Jobs(demo, runner=FakeRunner())
+    jobs.chat_threads[('conv-1', 'codex')] = {
+        'thread_id': 'prev-tid',
+        'model': '',
+        'snapshot': 'snap-1',
+        'policy_hash': 'pol-1',
+        'case_sig': '',
+    }
+    jobs.cancels['job-1'] = threading.Event()
+    job = {
+        'id': 'job-1',
+        'kind': 'chat',
+        'ticker': 'ORCL',
+        'provenance': {'snapshot': 'snap-1', 'policy_hash': 'pol-1', 'evidence': 'chats/evidence-job-1.md'},
+        'models': [],
+        'drafts': {},
+        'progress': [],
+    }
+    data = {
+        '_workspace_chat': True,
+        'conversation_id': 'conv-1',
+        'question': 'Summarize this article.',
+        'attachments': [{'path': 'research/news/articles/sample.md', 'label': 'Oracle headline', 'selection': selection}],
+    }
+    jobs._call(job, data, 'FULL_PROMPT', 'answer', 'codex', '', '')
+    resume_prompt = captured['kwargs']['resume_prompt']
+    assert 'research/news/articles/sample.md' in resume_prompt
+    assert 'Oracle headline' in resume_prompt
+    assert 'Summarize this article.' in resume_prompt
+    assert selection in resume_prompt
+    assert 'SECRET_BODY_SHOULD_NOT_BE_INLINED' not in resume_prompt

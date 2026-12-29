@@ -277,6 +277,10 @@ def test_original_pdf_search_page_quote_and_context_identity(browser_page,app):
     page.get_by_role('button',name='Ask agent about passage').click()
     expect(page.locator('#agentContexts')).to_contain_text('p.2 · quote')
     expect(page.locator('#chatInput')).to_have_value(re.compile('page 2'))
+    page.get_by_role('button',name='Preview prompt context',exact=True).click()
+    preview = page.get_by_role('dialog',name='Context for your next message',exact=True)
+    expect(preview).to_contain_text('demo-research.pdf')
+    expect(preview).to_contain_text('p. 2 · passage')
     page.get_by_role('button',name='Close agents').click()
     page.get_by_role('button',name='‹ Prev',exact=True).click()
     expect(page.locator('#pdfSelection')).to_be_hidden()
@@ -791,6 +795,99 @@ def test_fulltext_search_pdf_routes_and_browser_back(browser_page,app):
     page.get_by_role('tab',name='Symbols & companies',exact=True).click()
     page.get_by_role('textbox',name='Search',exact=True).fill('Nvidia')
     expect(page.locator('.search-hit')).to_contain_text('NVIDIA Corporation')
+
+
+@pytest.mark.parametrize('kind,width', [('brief', 1440), ('review', 430)])
+def test_workspace_search_reveals_matching_research_paragraph(browser_page, app, kind, width):
+    from holdview.store import markdown_record
+
+    page = browser_page
+    page.set_viewport_size({'width': width, 'height': 900})
+    path = 'briefs/NVDA.md' if kind == 'brief' else 'reviews/review-NVDA-liquidity.md'
+    first = 'Look for liquidity improvement in the next quarter.'
+    repeated = 'The stress case assumes liquidity improvement. Check for liquidity improvement.'
+    body = '\n\n'.join([
+        '## Decision summary', 'Watch results before changing the position.',
+        '## Liquidity check' if kind == 'brief' else '### Liquidity check',
+        *['Demand explains last quarter’s results. Sales and costs need a separate review.' for _ in range(14)],
+        'Look for **liquidity** improvement in the next quarter.',
+        '## Stress case' if kind == 'brief' else '### Stress case',
+        repeated,
+        '## Sizing check' if kind == 'brief' else '### Sizing check',
+        repeated,
+    ])
+    app['store'].write(path, markdown_record({'kind': kind, 'ticker': 'NVDA'}, body))
+
+    if kind == 'brief':
+        page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=brief')
+        page.reload()
+        page.get_by_role('button', name='Collapse all', exact=True).wait_for()
+        expect(page.locator('.brief-section').filter(has_text='Sizing check')).not_to_have_attribute('open', '')
+
+    page.get_by_role('button', name='Search', exact=True).click()
+    search = page.get_by_role('textbox', name='Search', exact=True)
+    search.fill('liquidity improvement')
+    hits = page.locator('.search-hit').filter(has_text=path.split('/')[-1])
+    expect(hits).to_have_count(3)
+    expect(hits.nth(0)).to_contain_text(first)
+    expect(hits.nth(1)).to_contain_text(repeated)
+    expect(hits.nth(2)).to_contain_text('Sizing check')
+    expect(hits.nth(2)).to_contain_text('Match 3 of 3')
+    if kind == 'brief':
+        hits.nth(2).click()
+    else:
+        search.press('ArrowUp')
+        search.press('Enter')
+
+    mark = page.locator('.search-passage-highlight')
+    expect(mark).to_have_count(1)
+    expect(mark).to_have_text(repeated)
+    expect(mark).to_be_focused()
+    expect(mark).to_be_in_viewport()
+    section = mark.locator('xpath=ancestor::details[1]')
+    expect(section.locator('summary')).to_contain_text('Sizing check')
+    expect(section).to_have_attribute('open', '')
+    expect(page.locator('#modal')).not_to_be_visible()
+
+    controls = page.get_by_role('group', name='Search matches')
+    previous = controls.get_by_role('button', name='Previous match')
+    next_match = controls.get_by_role('button', name='Next match')
+    count = controls.locator('output')
+    expect(controls).to_be_in_viewport()
+    expect(count).to_have_text('Match 3 of 3')
+    expect(next_match).to_be_disabled()
+
+    previous.click()
+    expect(count).to_have_text('Match 2 of 3')
+    expect(section.locator('summary')).to_contain_text('Stress case')
+    expect(mark).to_be_in_viewport()
+    previous.press('Enter')
+    expect(count).to_have_text('Match 1 of 3')
+    expect(mark).to_have_text(first)
+    expect(mark).to_be_in_viewport()
+    expect(previous).to_be_disabled()
+    expect(next_match).to_be_focused()
+
+    next_match.press('Enter')
+    expect(count).to_have_text('Match 2 of 3')
+    expect(section.locator('summary')).to_contain_text('Stress case')
+    next_match.click()
+    expect(count).to_have_text('Match 3 of 3')
+    expect(section.locator('summary')).to_contain_text('Sizing check')
+    expect(section).to_have_attribute('open', '')
+    expect(mark).to_have_count(1)
+    expect(mark).to_be_in_viewport()
+    expect(page.locator('#modal')).not_to_be_visible()
+
+    page.get_by_role('button', name='Search', exact=True).click()
+    search.fill('next quarter')
+    hits.filter(has_text=first).click()
+    expect(controls).to_have_count(0)
+    expect(mark).to_have_count(1)
+    expect(mark).to_have_text(first)
+    expect(mark).to_be_focused()
+    expect(mark).to_be_in_viewport()
+    assert page.locator('.main-area').evaluate('(area) => area.scrollTop') > 0
 
 
 def test_chart_comparison_settings_csv_and_actual_agent_evidence(browser_page,app):

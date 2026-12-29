@@ -8,6 +8,7 @@ import {setupResearchThreads} from "./research-threads.js";
 import {setupMerrillCollect} from "./merrill-collect-ui.js";
 import {setupSkillMentions} from "./chat-skills.js";
 import {setupChatImages, imageMarkup} from "./chat-images.js";
+import {listCardSkeleton} from "./skeletons.js";
 
 // Proseview's dock, composer, model controls and Group surfaces, wired to
 // Holdview's file-backed research jobs rather than manuscript editing.
@@ -59,6 +60,8 @@ export function setupAgentUI(host) {
   const catalogs = {},
     catalogRequests = {};
   const panel = $(".agent-dock");
+  const contextPreview = $("#discussPromptContext");
+  let contextPreviewRequest = 0;
   let researchThreads;
   let merrillCollect;
   const current = () => (active === "group" ? group : chats[active]);
@@ -69,8 +72,14 @@ export function setupAgentUI(host) {
   const chatImages = setupChatImages({input: $('#chatInput'), api, esc, toast, getDraft: () => chats[active] || chats.codex});
   const groupImages = setupChatImages({input: $('#groupInput'), api, esc, toast, getDraft: () => group});
   const activeCaseInfo = () => (scopeKey.startsWith("case:") ? scopes.get(scopeKey)?.caseInfo || activeCase : null);
+  const expandedContextTrigger = () => panel.querySelector('[data-agent-action="prompt-context"][aria-expanded="true"]');
+  function closePromptContext() {
+    contextPreview.hidden = true;
+    expandedContextTrigger()?.setAttribute("aria-expanded", "false");
+  }
   function hidePopovers() {
     chatSkills.hide(); groupSkills.hide();
+    closePromptContext();
     for (const id of ["discussModelPicker", "discussSendMenu", "discussContextPicker", "discussHistoryMenu"]) {
       const el = $("#" + id);
       if (el) el.hidden = true;
@@ -81,33 +90,56 @@ export function setupAgentUI(host) {
     );
     modelTarget = null;
   }
+  function replyActions(message, copyCaseId) {
+    const source = esc(message.source);
+    const index = message.messageIndex;
+    const copyButton = `<button type="button" class="${copyCaseId ? "chat-reply-action" : "pill-btn"}"
+      data-copy-chat="${source}" data-message="${index}"${copyCaseId ? ` data-copy-case="${esc(copyCaseId)}"` : ""}>Copy as comment</button>`;
+    const cases = (state.findings?.cases || []).filter((c) => c.status === "open")
+      .map((c) => `<option value="${esc(c.id)}">${esc(c.number ? c.number + " · " + c.title : c.title)}</option>`).join("");
+    return `<div class="message-bubble-actions">
+      ${copyCaseId ? copyButton : `<details class="message-copy-picker">
+        <summary class="chat-reply-action">Copy as comment</summary>
+        <div class="chat-reply-form message-copy-form">
+          <label>Case <select>${cases}<option value="">New case</option></select></label>
+          ${copyButton}
+        </div>
+      </details>`}
+      <details class="keep-finding-picker" data-keep-source="${source}" data-keep-message="${index}">
+        <summary class="chat-reply-action">Keep as finding</summary>
+        <form class="chat-reply-form keep-finding-form" data-keep-form>
+          <label>Title <input type="text" name="title" maxlength="160" required placeholder="Short summary of this suggestion"></label>
+          <label>Priority <select name="priority"><option value="P0">P0 · High</option><option value="P1" selected>P1 · Medium</option><option value="P2">P2 · Low</option></select></label>
+          <label>Selected passage <textarea name="quote" required>${esc((message.text || "").trim())}</textarea></label>
+          <div class="button-row">
+            <button type="submit" class="pill-btn" data-keep-mode="finding">Save as finding</button>
+            <button type="submit" class="pill-btn" data-keep-mode="case">Work through in a case</button>
+          </div>
+          <span class="keep-finding-status" role="status" aria-live="polite"></span>
+        </form>
+      </details>
+    </div>`;
+  }
   function messageCard(message, groupMessage = false, copyCaseId = "") {
     const user = message.role === "user";
     const name = user ? "Me" : message.name || names[message.agent] || "Assistant";
     const body = user
       ? `<div class="message-text markdown">${readableMessage(markdown(message.text))}</div>${imageMarkup(message.images, esc)}`
       : `<div class="markdown">${readableMessage(markdown(message.text))}</div>`;
-    const keepPicker = !user && !groupMessage && message.source && message.status === 'completed'
-      ? `<details class="keep-finding-picker" data-keep-source="${esc(message.source)}" data-keep-message="${message.messageIndex}"><summary>Keep as finding</summary><form class="keep-finding-form" data-keep-form><label>Title <input type="text" name="title" maxlength="160" required placeholder="Short summary of this suggestion"></label><label>Priority <select name="priority"><option value="P0">P0 · High</option><option value="P1" selected>P1 · Medium</option><option value="P2">P2 · Low</option></select></label><label>Selected passage <textarea name="quote" required>${esc((message.text || '').trim())}</textarea></label><div class="button-row"><button type="submit" class="pill-btn" data-keep-mode="finding">Save as finding</button><button type="submit" class="pill-btn" data-keep-mode="case">Work through in a case</button></div><span class="keep-finding-status" role="status" aria-live="polite"></span></form></details>`
-      : '';
-    const copyControl = !user && !groupMessage && message.source && message.status === 'completed'
-      ? `<div class="message-bubble-actions">` + (copyCaseId
-          ? `<div class="message-copy-row"><button class="pill-btn" data-copy-chat="${esc(message.source)}" data-message="${message.messageIndex}" data-copy-case="${esc(copyCaseId)}">Copy as comment</button></div>`
-          : `<details class="message-copy-picker"><summary>Copy as comment</summary><label>Case <select>${(state.findings?.cases||[]).filter(c=>c.status==='open').map(c=>`<option value="${esc(c.id)}">${esc(c.number ? c.number+' · '+c.title : c.title)}</option>`).join('')}<option value="">New case</option></select></label><button class="pill-btn" data-copy-chat="${esc(message.source)}" data-message="${message.messageIndex}">Copy as comment</button></details>`) + keepPicker + `</div>`
-      : '';
+    const status = message.status && message.status !== "completed"
+      ? `<span class="message-state${["queued", "running", "responding", "waiting", "streaming"].includes(message.status) ? " shimmer-text" : ""}">${esc(message.status)}</span>`
+      : "";
     return (
       `<article class="chat-message-card ` +
       `${groupMessage ? "group-turn-card " : ""}` +
-      `${user ? "user is-user" : ""}` +
+      `${user ? "user is-user" : "assistant"}` +
       `"><header class="chat-message-header ` +
       `${groupMessage ? "group-turn-head" : ""}` +
       `"><span class="chat-message-name">` +
       `${esc(name)}` +
-      `</span><span class="message-state${["queued", "running", "responding", "waiting", "streaming"].includes(message.status) ? " shimmer-text" : ""}">` +
-      `${esc(message.status || "")}` +
-      `</span>${user ? Object.entries(message.context_paths || {}).map(([role,path])=>`<button class="text-button message-context" data-turn-context="${esc(path)}">Context${role === "answer" ? "" : " · "+esc(role)}</button>`).join("") : ""}</header>` +
+      `</span>${status}${user ? Object.entries(message.context_paths || {}).map(([role,path])=>`<button class="text-button message-context" data-turn-context="${esc(path)}">Context${role === "answer" ? "" : " · "+esc(role)}</button>`).join("") : ""}</header>` +
       `${body}` +
-      `${copyControl}` +
+      (!user && !groupMessage && message.source && message.status === "completed" ? replyActions(message, copyCaseId) : "") +
       `</article>`
     );
   }
@@ -185,12 +217,20 @@ export function setupAgentUI(host) {
         ? conversation.messages.map((m,index)=>messageCard({...m,source:conversation.lastPath,messageIndex:index}, false, copyCaseId)).join("") +
           (conversation.queue || []).map((item,index,arr)=>queuedMessageCard(item,index,arr.length)).join("")
         : (caseInfo ? caseEmptyCard(caseInfo, conversation.promptCard) : promptCards(esc,conversation.promptCard,{hasContext:Boolean(conversation.origin || conversation.ticker || (state.attachments || []).some(a=>!a.viaMention))}))));
-    if(conversation.lastPath && !conversation.busy && conversation.messages.at(-1)?.status!=='failed') {
+    if(conversation.lastPath && !conversation.busy && conversation.messages.at(-1)?.status!=='failed' &&
+       (conversation.updatedBrief || conversation.ticker || conversation.origin?.claim_id)) {
       const actions=document.createElement("div");actions.className="chat-save-actions button-row";
       const update=state.data.brief_changes?.find((c)=>c.id===conversation.updateId);
       actions.innerHTML=conversation.updatedBrief
         ? `<button class="pill-btn" data-open-chat-update>${conversation.updatedBrief.startsWith('briefs/')?'Open updated brief':'Review proposed update'}</button>${update?.can_undo?'<button class="pill-btn" data-undo-chat-update>Undo brief update</button>':''}<span class="help">${conversation.updateUndone?'Update undone.':'Saved from your request. The earlier brief is preserved.'}</span>`
-        : (conversation.ticker?'<button class="pill-btn" data-save-chat="review">Save updated review</button><button class="pill-btn" data-save-chat="brief">Apply answer to brief</button>':'')+(conversation.origin?.claim_id?'<button class="pill-btn" data-record-chat>Record new stance</button>':'')+'<span class="help">Discussion is saved automatically. These actions create a separate research record.</span>';
+        : (conversation.ticker ? `<details class="chat-save-menu">
+            <summary class="chat-reply-action">Save to research</summary>
+            <div class="workspace-options-menu">
+              <button type="button" data-save-chat="review">Save updated review</button>
+              <button type="button" data-save-chat="brief">Apply answer to brief</button>
+            </div>
+          </details>` : "") +
+          (conversation.origin?.claim_id ? '<button class="pill-btn" data-record-chat>Record new stance</button>' : "");
       actions.onclick=async(e)=>{
         if(e.target.closest('[data-open-chat-update]'))return host.openFile?.(conversation.updatedBrief);
         if(e.target.closest('[data-undo-chat-update]')) {
@@ -201,7 +241,10 @@ export function setupAgentUI(host) {
         const control=e.target.closest('[data-save-chat],[data-record-chat]');if(!control)return;
         const savingAgent=active;
         if(control.hasAttribute('data-record-chat'))return document.dispatchEvent(new CustomEvent('holdview-record-stance',{detail:{id:conversation.origin.claim_id,path:conversation.lastPath}}));
-        control.disabled=true;
+        const menu = control.closest(".chat-save-menu");
+        menu.open = false;
+        menu.querySelector("summary").focus({ preventScroll: true });
+        for (const button of menu.querySelectorAll("button")) button.disabled = true;
         try { const answer=await api('/api/file?path='+encodeURIComponent(conversation.lastPath));
           let result=await api('/api/discussion/save',{path:conversation.lastPath,hash:answer.hash,ticker:conversation.ticker,kind:control.dataset.saveChat});
           if(result.id) {
@@ -223,7 +266,7 @@ export function setupAgentUI(host) {
           }
           await refresh(false);toast(control.dataset.saveChat==='brief'?(result.path.startsWith('briefs/')?'Brief updated · open Brief to compare or Undo':'The brief changed; a separate proposal was saved'):'New review saved; the earlier review is unchanged');
           if(current()===conversation)host.openFile?.(result.path);
-        }catch(error){toast(error.message);}finally{conversation.busy=false;busyTab(savingAgent,false);control.disabled=false;if(current()===conversation)renderChat();}
+        }catch(error){toast(error.message);}finally{conversation.busy=false;busyTab(savingAgent,false);if(current()===conversation)renderChat();}
       };
       $("#chatLog").append(actions);
     }
@@ -240,16 +283,19 @@ export function setupAgentUI(host) {
     restoreScroll($("#chatLog"),scroll,$("#chatNewActivity"));
   }
   function updateContextLabel() {
+    const contextButton = $("#discussSees");
+    const label = $("#discussSeesLabel");
     const caseInfo = activeCaseInfo();
     if (caseInfo) {
-      $("#discussSees").textContent = "Case · " + (caseInfo.number || caseInfo.title);
-      $("#discussSees").title = "Prompt context: case details, comments, linked finding facts, policy, portfolio";
+      label.textContent = "Case · " + (caseInfo.number || caseInfo.title);
+      contextButton.title = "Prompt context: case details, comments, linked finding facts, policy, portfolio";
       return;
     }
-    $("#discussSees").textContent = current().origin ? "Saved inputs + added sources" : (current().ticker || (state.view==="ticker" && state.ticker)) ? "Holding context" : "Portfolio";
-    $("#discussSees").title =
+    const ticker = draftMarketContext(current(), caseInfo, active === "group").ticker;
+    label.textContent = current().origin ? "Saved context" : ticker ? "Holding context" : "Context";
+    contextButton.title =
       "Prompt context: policy, snapshot" +
-      (state.ticker ? ", " + state.ticker : "") +
+      (ticker ? ", " + ticker : "") +
       (state.attachments.length ? ", " + state.attachments.length + " attached sources" : "");
   }
   function switchTab(agent) {
@@ -541,6 +587,15 @@ export function setupAgentUI(host) {
       tab.title = busy ? "Working in background" : "";
     }
   }
+  function draftMarketContext(conversation, caseInfo, groupChat = false) {
+    const viewTicker = !caseInfo && state.view === "ticker" ? state.ticker : "";
+    const ticker = groupChat
+      ? (viewTicker || conversation.ticker || "")
+      : (conversation.portfolioWide ? "" : conversation.ticker || viewTicker);
+    const chart = !caseInfo && ticker && state.chartContext?.ticker === ticker &&
+      (state.chartPinned || (state.view === "ticker" && state.tab === "chart")) ? state.chartContext : null;
+    return { ticker, chart };
+  }
   function captureChatDraft(turnScope, turnCase, conversation) {
     const images = chatImages.selection();
     const question = $("#chatInput").value.trim() || (images.length ? 'Please review the attached image(s).' : '');
@@ -560,15 +615,9 @@ export function setupAgentUI(host) {
       skills,
       images: images.map((img) => ({ ...img })),
       attachments: sendAttachments,
-      ticker: conversation.portfolioWide ? "" : (conversation.ticker || (!turnCase && state.view === "ticker" ? state.ticker : "")),
+      ...draftMarketContext(conversation, turnCase),
       promptCard: conversation.promptCard || "",
       origin: conversation.origin,
-      chart:
-        !turnCase && state.chartContext &&
-        ((state.view === "ticker" && state.tab === "chart") ||
-          (state.chartPinned && state.chartContext.ticker === (conversation.ticker || state.ticker)))
-          ? state.chartContext
-          : null,
     };
     conversation.lastDraft = {text: question, skillMentions: skills, images, attachments: sendAttachments.map(a => ({...a}))};
     conversation.draft = "";
@@ -793,13 +842,7 @@ export function setupAgentUI(host) {
         ...(turnCase ? { case: turnCase.id, web: false } : { web: true }),
         conversation_id: session.id,
         title: session.title,
-        ticker: !turnCase && state.view === "ticker" ? state.ticker : (session.ticker || ""),
-        chart:
-          !turnCase && state.chartContext &&
-          ((state.view === "ticker" && state.tab === "chart") ||
-            (state.chartPinned && state.chartContext.ticker === state.ticker))
-            ? state.chartContext
-            : null,
+        ...draftMarketContext(session, turnCase, true),
         question,
         skills,
         images,
@@ -890,6 +933,7 @@ export function setupAgentUI(host) {
       toast("Stop the current turn before starting a new conversation");
       return;
     }
+    hidePopovers();
     if (active === "group")
       setGroupSession({
         ...fresh(),
@@ -921,50 +965,119 @@ export function setupAgentUI(host) {
       caseInfo = activeCaseInfo();
     menu.hidden = false;
     trigger?.setAttribute("aria-expanded", "true");
-    menu.innerHTML =
-      `<div class="discuss-history-head"><strong>${caseInfo ? "Case thread history" : "Conversation history"}</strong></div>` +
-      `<p class="discuss-history-status shimmer-text">Loading saved conversations…</p>`;
+    menu.innerHTML = `
+      <div class="discuss-history-head">
+        <strong id="discussHistoryTitle">${caseInfo ? "Case thread history" : "Conversation history"}</strong>
+        ${caseInfo ? "" : '<button type="button" class="text-button discuss-history-runs" id="researchRunHistory">Research runs</button>'}
+      </div>
+      <div class="discuss-history-search">
+        <input type="search" aria-label="Search conversations" aria-describedby="discussHistoryKeys" placeholder="Search conversations…">
+        <span id="discussHistoryKeys" class="sr-only">Use the arrow keys to choose a conversation and Enter to open it.</span>
+      </div>
+      <div class="agent-history-list" aria-busy="true">
+        ${listCardSkeleton({ rows: 2, attrs: 'aria-label="Loading saved conversations"' })}
+      </div>
+      <span class="sr-only" role="status"></span>`;
+    const search = menu.querySelector("input");
+    const list = menu.querySelector(".agent-history-list");
+    const announcement = menu.querySelector('[role="status"]');
+    const isOpen = () => search.isConnected && !menu.hidden;
+    const optionSelector = "[data-history-index]";
+    const highlight = (option) => {
+      list.querySelector(".is-highlighted")?.classList.remove("is-highlighted");
+      option?.closest(".agent-history-item").classList.add("is-highlighted");
+    };
+    menu.querySelector("#researchRunHistory")?.addEventListener("click", () => {
+      hidePopovers();
+      researchThreads.history();
+    });
+    menu.onkeydown = (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        const cancel = list.querySelector("[data-history-cancel]");
+        if (cancel) cancel.click();
+        else {
+          hidePopovers();
+          trigger?.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (event.target !== search || event.isComposing) return;
+      const options = [...list.querySelectorAll(optionSelector)];
+      if (!options.length) return;
+      const index = options.indexOf(list.querySelector(".is-highlighted " + optionSelector));
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        const next = index < 0 ? (step === 1 ? 0 : options.length - 1) : (index + step + options.length) % options.length;
+        const option = options[next];
+        highlight(option);
+        option.scrollIntoView({ block: "nearest" });
+        announcement.textContent = option.querySelector(".discuss-history-title").textContent.trim();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        options[Math.max(0, index)].click();
+      }
+    };
+    menu.onclick = (event) => event.stopPropagation();
+    search.focus({ preventScroll: true });
     try {
       const result = await api("/api/conversations?kind=" + kind + (caseInfo ? "&case=" + encodeURIComponent(caseInfo.id) : ""));
-      if (menu.hidden) return;
-      const rows = result.conversations.filter((r) => kind === "group" || r.agent === agent);
+      if (!isOpen()) return;
+      list.removeAttribute("aria-busy");
+      let rows = result.conversations.filter((r) => kind === "group" || r.agent === agent)
+        .map((record) => ({
+          record,
+          searchText: [record.title, record.ticker, ...record.messages.map((message) => message.text)].join("\n").toLowerCase(),
+        }));
       const renderHistoryRows = (armedIndex = null) => {
-        menu.innerHTML =
-          `<div class="discuss-history-head"><strong>${caseInfo ? "Case thread history" : "Conversation history"}</strong>` +
-          `${caseInfo ? "" : '<button type="button" class="text-button discuss-history-runs" id="researchRunHistory">Research runs</button>'}</div>` +
-          `<div class="agent-history-list">` +
-          (rows
-            .map(
-              (r, i) =>
-                `<div class="agent-history-item${armedIndex === i ? " is-confirming" : ""}">` +
-                `<button type="button" role="menuitem" class="agent-history-row" data-history-index="${i}">` +
-                `<strong>${esc(r.title)}</strong>` +
-                `<small>${esc(new Date(r.created).toLocaleString())} · ${esc(kind === "group" ? "Group" : names[r.agent])}</small></button>` +
-                (armedIndex === i
-                  ? `<div class="history-delete-confirm"><button type="button" class="history-confirm-btn" data-history-confirm="${i}">Delete</button><button type="button" class="history-cancel-btn" data-history-cancel>Cancel</button></div>`
-                  : `<button type="button" class="history-delete-btn" data-history-delete="${i}" aria-label="Delete ${esc(r.title)}" title="Archive conversation">×</button>`) +
-                `</div>`,
-            )
-            .join("") || '<p class="discuss-history-empty">No saved conversations yet.</p>') +
-          `</div>`;
+        const terms = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+        const matches = rows.map((row, index) => ({ ...row, index }))
+          .filter(({ searchText }) => terms.every((word) => searchText.includes(word)));
+        const scrollTop = list.scrollTop;
+        list.innerHTML = matches.map(({ record: r, index }) => `
+          <div class="agent-history-item${armedIndex === index ? " is-confirming" : ""}">
+            <button type="button" class="agent-history-row" data-history-index="${index}">
+              <span class="discuss-history-title">
+                ${r.ticker ? `<span class="ticker-pill small">${esc(r.ticker)}</span>` : ""}
+                <strong>${esc(r.title)}</strong>
+              </span>
+              <small>${esc(new Date(r.created).toLocaleString())} · ${esc(kind === "group" ? "Group" : names[r.agent])}</small>
+            </button>
+            ${armedIndex === index
+              ? `<div class="history-delete-confirm"><button type="button" class="history-confirm-btn" data-history-confirm="${index}">Delete</button><button type="button" class="history-cancel-btn" data-history-cancel="${index}">Cancel</button></div>`
+              : `<button type="button" class="history-delete-btn" data-history-delete="${index}" aria-label="Delete ${esc(r.title)}" title="Archive conversation">×</button>`}
+          </div>`).join("") || `<p class="discuss-history-empty">${terms.length ? "No matching conversations." : "No saved conversations yet."}</p>`;
+        list.scrollTop = scrollTop;
+        if (terms.length) highlight(list.querySelector(optionSelector));
+        announcement.textContent = matches.length
+          ? `${matches.length} conversation${matches.length === 1 ? "" : "s"}`
+          : list.textContent.trim();
       };
       renderHistoryRows();
+      search.oninput = () => {
+        renderHistoryRows();
+        list.scrollTop = 0;
+      };
       menu.onclick = async (event) => {
         event.stopPropagation();
-        if (event.target.closest("#researchRunHistory")) { hidePopovers(); researchThreads.history(); return; }
         const delBtn = event.target.closest("[data-history-delete]");
         if (delBtn) {
           renderHistoryRows(Number(delBtn.dataset.historyDelete));
+          list.querySelector("[data-history-cancel]")?.focus({ preventScroll: true });
           return;
         }
-        if (event.target.closest("[data-history-cancel]")) {
-          renderHistoryRows(null);
+        const cancelBtn = event.target.closest("[data-history-cancel]");
+        if (cancelBtn) {
+          renderHistoryRows();
+          list.querySelector(`[data-history-delete="${cancelBtn.dataset.historyCancel}"]`)?.focus({ preventScroll: true });
           return;
         }
         const confirmBtn = event.target.closest("[data-history-confirm]");
         if (confirmBtn) {
           const idx = Number(confirmBtn.dataset.historyConfirm);
-          const r = rows[idx];
+          const r = rows[idx]?.record;
           if (!r) return;
           confirmBtn.disabled = true;
           try {
@@ -973,7 +1086,7 @@ export function setupAgentUI(host) {
               kind,
               ...(caseInfo ? { case: caseInfo.id } : {}),
             });
-            rows.splice(idx, 1);
+            rows = rows.filter(({ record }) => record !== r);
             if (kind === "group" && group.id === r.id) {
               setGroupSession({ ...makeGroup() });
               renderGroup();
@@ -981,7 +1094,10 @@ export function setupAgentUI(host) {
               chats[agent] = fresh(chats[agent].model, chats[agent].effort);
               renderChat();
             }
-            renderHistoryRows(null);
+            if (isOpen()) {
+              renderHistoryRows();
+              search.focus({ preventScroll: true });
+            }
             toast("Conversation moved to archive");
           } catch (error) {
             confirmBtn.disabled = false;
@@ -989,9 +1105,9 @@ export function setupAgentUI(host) {
           }
           return;
         }
-        const b = event.target.closest("[data-history-index]");
+        const b = event.target.closest(optionSelector);
         if (!b) return;
-        const r = rows[Number(b.dataset.historyIndex)];
+        const r = rows[Number(b.dataset.historyIndex)].record;
         if (current().busy) {
           toast("Stop the current turn before opening a saved conversation");
           return;
@@ -1015,10 +1131,12 @@ export function setupAgentUI(host) {
         } else chats[agent] = restored;
         hidePopovers();
         switchTab(agent);
+        $(kind === "group" ? "#groupInput" : "#chatInput").focus();
       };
     } catch (error) {
-      if (!menu.hidden) {
-        menu.innerHTML = `<div class="discuss-history-head"><strong>History</strong></div><p class="discuss-history-empty">${esc(error.message)}</p>`;
+      if (isOpen()) {
+        list.removeAttribute("aria-busy");
+        list.innerHTML = `<p class="discuss-history-empty" role="alert">${esc(error.message)}</p>`;
       }
     }
   }
@@ -1076,9 +1194,67 @@ export function setupAgentUI(host) {
     if(/webFetch|web_fetch/i.test(value))return "Reading a public source";
     return value.replace(/^(answer|seat \d+|recap):\s*/,"") || "Reading the supplied evidence";
   }
+  function promptContextData(caseInfo = activeCaseInfo()) {
+    const conversation = current();
+    return {
+      ...draftMarketContext(conversation, caseInfo, active === "group"),
+      case: caseInfo?.id,
+      discussion_origin: conversation.origin,
+      discussion_previous: conversation.origin ? conversation.lastPath : undefined,
+      agent: active,
+      model: conversation.model,
+      attachments: state.attachments,
+    };
+  }
   function promptContext() {
-    const c=current();
-    return inspectContext({discussion_origin:c.origin,discussion_previous:c.origin?c.lastPath:undefined,ticker:c.ticker || (state.view==="ticker"?state.ticker:""),agent:active,model:c.model,chart:state.chartContext && ((state.view==="ticker" && state.tab==="chart") || (state.chartPinned && state.chartContext.ticker===(c.ticker || state.ticker)))?state.chartContext:undefined,attachments:state.attachments});
+    const trigger = expandedContextTrigger();
+    hidePopovers();
+    trigger?.focus({ preventScroll: true });
+    return inspectContext(promptContextData());
+  }
+  function contextSources(label, sources, empty = "") {
+    return `<h3>${label}</h3>` + (sources.length ? `<ul>${sources.map((source) =>
+      `<li>${esc(source.name)}${source.page || source.selection ? ` <small>${source.page ? `· p. ${esc(source.page)}` : ""}${source.selection ? " · passage" : ""}</small>` : ""}</li>`,
+    ).join("")}</ul>` : `<p>${empty}</p>`);
+  }
+  async function togglePromptContext(trigger) {
+    const opening = contextPreview.hidden;
+    hidePopovers();
+    if (!opening) return;
+    const caseInfo = activeCaseInfo();
+    const data = promptContextData(caseInfo);
+    const scopeLabel = caseInfo ? "Case" : data.ticker ? "Ticker" : "Scope";
+    const scopeName = caseInfo ? [caseInfo.number, caseInfo.title].filter(Boolean).join(" · ") : data.ticker || "Portfolio";
+    const scope = `<dt>${scopeLabel}</dt><dd>${esc(scopeName)}</dd>`;
+    const extraSources = (active === "group" ? groupImages : chatImages).selection();
+    if (data.chart) extraSources.push({ name: `${data.chart.ticker} chart · ${data.chart.interval}` });
+
+    const body = $("#discussPromptContextBody");
+    const request = ++contextPreviewRequest;
+    trigger.closest(".discuss-composer-area,.group-composer").append(contextPreview);
+    body.innerHTML = `<dl>${scope}</dl>${listCardSkeleton({ rows: 2, attrs: 'aria-label="Loading context preview"' })}`;
+    body.setAttribute("aria-busy", "true");
+    contextPreview.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    contextPreview.querySelector("button").focus({ preventScroll: true });
+
+    try {
+      const preview = await api("/api/discussion/context", { ...data, preview: true });
+      if (contextPreview.hidden || request !== contextPreviewRequest) return;
+      const dates = preview.positions_dates;
+      const date = dates.length > 1 ? `${dates[0]} – ${dates.at(-1)}` : dates[0] || "Not recorded";
+      body.innerHTML = `<dl>${scope}<dt>Positions as of</dt><dd>${esc(date)}</dd></dl>` +
+        contextSources("Attached sources", [...preview.attached_sources, ...extraSources], "No sources attached.") +
+        (preview.original_sources.length ? contextSources("From saved research", preview.original_sources) : "");
+    } catch (error) {
+      if (contextPreview.hidden || request !== contextPreviewRequest) return;
+      const attachments = data.attachments.map((item) => ({ ...item, name: item.label || item.path?.split("/").pop() }));
+      body.innerHTML = `<dl>${scope}<dt>Positions as of</dt><dd>Unavailable</dd></dl>` +
+        contextSources("Attached sources", [...attachments, ...extraSources], "No sources attached.") +
+        `<p role="status">${esc(error.message)}</p>`;
+    } finally {
+      if (request === contextPreviewRequest) body.removeAttribute("aria-busy");
+    }
   }
   document.addEventListener('selectionchange',()=>{
     if(!getSelection()?.isCollapsed)return;
@@ -1088,12 +1264,26 @@ export function setupAgentUI(host) {
   wireScroll($("#chatLog"),$("#chatNewActivity"));
   wireScroll($("#groupBody"),$("#groupNewActivity"));
   const keptByMessage = new Map();
+  const selectedQuotes = new WeakMap();
+  function selectedReplyText(details) {
+    const body = details.closest(".chat-message-card")?.querySelector(".markdown");
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !body?.contains(selection.anchorNode) ||
+        !body.contains(selection.focusNode)) return "";
+    return selection.toString().trim();
+  }
+  panel.addEventListener("pointerdown", (event) => {
+    const summary = event.target.closest(".keep-finding-picker:not([open]) > summary");
+    if (event.button !== 0 || !summary) return;
+    const details = summary.parentElement;
+    // The browser clears the page selection when the summary receives focus.
+    selectedQuotes.set(details, selectedReplyText(details));
+  });
   panel.addEventListener("toggle", (event) => {
     const details = event.target;
     if (!details?.classList?.contains("keep-finding-picker") || !details.open) return;
-    const card = details.closest(".chat-message-card");
-    const sel = window.getSelection?.();
-    const selectedText = sel && !sel.isCollapsed && card?.contains(sel.anchorNode) ? sel.toString().trim() : "";
+    const selectedText = selectedQuotes.get(details) || selectedReplyText(details);
+    selectedQuotes.delete(details);
     const quoteInput = details.querySelector('textarea[name="quote"]');
     const titleInput = details.querySelector('input[name="title"]');
     if (selectedText && quoteInput) quoteInput.value = selectedText;
@@ -1278,7 +1468,8 @@ export function setupAgentUI(host) {
     else if (action === "model") openModelPicker();
     else if (action === "group-model") openModelPicker(Number(t.dataset.seat));
     else if (action === "context") toggleContext();
-    else if (action === "prompt-context") promptContext();
+    else if (action === "prompt-context") togglePromptContext(t);
+    else if (action === "open-context-inspector") promptContext();
     else if (action === "group-context") {
       modal(
         "Group evidence",
@@ -1438,55 +1629,62 @@ export function setupAgentUI(host) {
         }, 0);
       }
     });
+  const chatPane = $("#agentChatPane");
+  const chatInput = $("#chatInput");
+  const chatEditor = chatInput.mentionEditor?.view.dom || chatInput;
+  const chatResizer = $("#chatInputResizer");
+  const minComposerHeight = parseFloat(getComputedStyle(chatEditor).minHeight);
   let manualComposerHeight = null;
   function autoSizeChatInput() {
-    const input = $("#chatInput").mentionEditor?.view.dom || $("#chatInput");
-    if (!input) return;
-    const minH = 72;
-    if (manualComposerHeight !== null) {
-      const maxManual = Math.min(Math.round(window.innerHeight * 0.65), 560);
-      input.style.maxHeight = maxManual + "px";
-      input.style.height = Math.max(minH, Math.min(manualComposerHeight, maxManual)) + "px";
-      return;
-    }
-    const maxAuto = Math.min(Math.round(window.innerHeight * 0.42), 360);
-    input.style.maxHeight = maxAuto + "px";
-    input.style.height = "auto";
-    input.style.height = Math.max(minH, Math.min(input.scrollHeight, maxAuto)) + "px";
+    if (!chatPane.clientHeight) return;
+    const log = $("#chatLog");
+    const following = log.scrollHeight - log.scrollTop - log.clientHeight <= 8;
+    const maxManual = Math.max(minComposerHeight, Math.min(Math.round(chatPane.clientHeight * 0.55), 560));
+    const maxAuto = Math.max(minComposerHeight, Math.min(Math.round(chatPane.clientHeight * 0.4), 360));
+    const maxHeight = manualComposerHeight === null ? maxAuto : maxManual;
+    chatEditor.style.maxHeight = maxHeight + "px";
+    if (manualComposerHeight === null) chatEditor.style.height = "auto";
+    const height = Math.max(minComposerHeight, Math.min(manualComposerHeight ?? chatEditor.scrollHeight, maxHeight));
+    chatEditor.style.height = height + "px";
+    chatResizer.setAttribute("aria-valuemin", minComposerHeight);
+    chatResizer.setAttribute("aria-valuemax", maxManual);
+    chatResizer.setAttribute("aria-valuenow", height);
+    if (following) log.scrollTop = log.scrollHeight;
   }
-  const chatResizer = $("#chatInputResizer");
-  if (chatResizer) {
-    chatResizer.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      const input = $("#chatInput").mentionEditor?.view.dom || $("#chatInput");
-      if (!input) return;
-      const startY = e.clientY;
-      const startH = input.getBoundingClientRect().height;
-      chatResizer.classList.add("is-dragging");
-      chatResizer.setPointerCapture(e.pointerId);
-      const onMove = (ev) => {
-        const delta = startY - ev.clientY;
-        const maxManual = Math.min(Math.round(window.innerHeight * 0.65), 560);
-        input.style.maxHeight = maxManual + "px";
-        manualComposerHeight = Math.max(72, Math.min(Math.round(startH + delta), maxManual));
-        input.style.height = manualComposerHeight + "px";
-      };
-      const onUp = (ev) => {
-        chatResizer.classList.remove("is-dragging");
-        chatResizer.releasePointerCapture(ev.pointerId);
-        chatResizer.removeEventListener("pointermove", onMove);
-        chatResizer.removeEventListener("pointerup", onUp);
-        chatResizer.removeEventListener("pointercancel", onUp);
-      };
-      chatResizer.addEventListener("pointermove", onMove);
-      chatResizer.addEventListener("pointerup", onUp);
-      chatResizer.addEventListener("pointercancel", onUp);
-    });
-    chatResizer.addEventListener("dblclick", () => {
-      manualComposerHeight = null;
-      autoSizeChatInput();
-    });
-  }
+  let composerDrag;
+  chatResizer.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    const height = chatEditor.offsetHeight;
+    composerDrag = { y: event.clientY, height, scale: chatEditor.getBoundingClientRect().height / height };
+    chatResizer.setPointerCapture(event.pointerId);
+    chatResizer.classList.add("is-dragging");
+  });
+  chatResizer.addEventListener("pointermove", (event) => {
+    if (!composerDrag || !event.isPrimary) return;
+    manualComposerHeight = Math.round(composerDrag.height + (composerDrag.y - event.clientY) / composerDrag.scale);
+    autoSizeChatInput();
+  });
+  chatResizer.addEventListener("lostpointercapture", () => {
+    composerDrag = null;
+    chatResizer.classList.remove("is-dragging");
+    if (manualComposerHeight !== null) manualComposerHeight = chatEditor.offsetHeight;
+  });
+  chatResizer.addEventListener("dblclick", () => {
+    manualComposerHeight = null;
+    autoSizeChatInput();
+  });
+  chatResizer.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowUp") manualComposerHeight = chatEditor.offsetHeight + 12;
+    else if (event.key === "ArrowDown") manualComposerHeight = chatEditor.offsetHeight - 12;
+    else if (event.key === "Enter") manualComposerHeight = null;
+    else return;
+    event.preventDefault();
+    autoSizeChatInput();
+    if (manualComposerHeight !== null) manualComposerHeight = chatEditor.offsetHeight;
+  });
+  new ResizeObserver(autoSizeChatInput).observe(chatPane);
+  chatInput.addEventListener("change", autoSizeChatInput);
   $("#chatInput").addEventListener("input", () => {
     renderMentionChips(); autoSizeChatInput();
     if (mentionRange && !$("#discussContextPicker").hidden) {
@@ -1499,12 +1697,23 @@ export function setupAgentUI(host) {
   $("#chatInput").addEventListener("paste", () => queueMicrotask(autoSizeChatInput));
   $("#contextSearch").oninput = renderContextPicker;
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") hidePopovers();
+    if (e.key !== "Escape") return;
+    const trigger = expandedContextTrigger();
+    hidePopovers();
+    if (trigger) {
+      e.preventDefault();
+      trigger.focus({ preventScroll: true });
+    }
   });
+  document.addEventListener("click", (e) => {
+    if (!contextPreview.hidden && !e.target.closest(".discuss-prompt-context,[data-agent-action='prompt-context']")) {
+      closePromptContext();
+    }
+  }, true);
   document.addEventListener("click", (e) => {
     if (
       !e.target.closest(
-        ".discuss-model-wrap,.group-model-control,.discuss-context-menu,.discuss-context-button,.discuss-send-actions,.discuss-history-wrap,.chat-skill-anchor,.chat-skill-controls,.chat-skill-chips",
+        ".discuss-model-wrap,.group-model-control,.discuss-context-menu,.discuss-context-button,.discuss-send-actions,.discuss-history-wrap,.discuss-prompt-context,.chat-skill-anchor,.chat-skill-controls,.chat-skill-chips",
       )
     )
       hidePopovers();
@@ -1562,6 +1771,7 @@ export function setupAgentUI(host) {
       return;
     }
     saveActiveDraft();
+    hidePopovers();
     scopeKey = nextKey;
     const s = scopes.get(nextKey);
     chats = s.chats;
@@ -1716,18 +1926,19 @@ export function setupAgentUI(host) {
     compose(text, options = {}) {
       if (merrillCollect?.isOpen) switchTab(active);
       if (researchThreads.isOpen) leaveResearch();
+      const input = active === "group" ? $("#groupInput") : $("#chatInput");
+      const draft = options.preserveDraft && input.value.trim() ? input.value : text;
       const targetTicker = options?.ticker ? String(options.ticker).toUpperCase() : "";
       if (active === "group") {
-        group.draft = text;
+        group.draft = draft;
         if (options?.clearTicker) { group.ticker = ""; group.portfolioWide = true; }
         else if (targetTicker) { group.ticker = targetTicker; group.portfolioWide = false; }
       } else {
-        chats[active].draft = text;
+        chats[active].draft = draft;
         if (options?.clearTicker) { chats[active].ticker = ""; chats[active].portfolioWide = true; }
         else if (targetTicker) { chats[active].ticker = targetTicker; chats[active].portfolioWide = false; }
       }
-      const input = active === "group" ? $("#groupInput") : $("#chatInput");
-      input.value = text;
+      input.value = draft;
       if (input.id === "chatInput") autoSizeChatInput();
       input.focus();
       renderContexts();

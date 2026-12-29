@@ -52,7 +52,7 @@ export function rememberBriefPosition() {
   try {sessionStorage.setItem(storageKey,JSON.stringify([...positions]));} catch { /* In-memory restoration remains available. */ }
 }
 
-export function restoreBriefPosition(reader) {
+export function restoreBriefPosition(reader, { scroll = true } = {}) {
   stopRestoring();
   const saved=positions.get(reader.dataset.readingKey);
   const scroller=document.querySelector('.main-area');
@@ -64,7 +64,7 @@ export function restoreBriefPosition(reader) {
   }
   if(saved.mode) reader.dataset.reportExpansion=saved.mode;
   // Keep the section choices after edits, but don't jump into unrelated new prose.
-  if(saved.version!==reader.dataset.readingVersion) return;
+  if(!scroll || saved.version!==reader.dataset.readingVersion) return;
   const controller=new AbortController();
   let frame=0,stopped=false;
   const observer=new ResizeObserver(()=>schedule());

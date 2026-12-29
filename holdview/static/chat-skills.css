@@ -41,10 +41,8 @@
 .chat-inline-editor code { font-family:var(--font-mono); font-size:0.9em; padding:1px 4px; border-radius:4px; background:var(--surface-muted); }
 .chat-inline-editor pre { margin:4px 0 6px; padding:8px 10px; border-radius:7px; background:var(--surface-note); overflow-x:auto; font-family:var(--font-mono); font-size:12.5px; }
 .chat-inline-editor pre code { padding:0; background:transparent; }
-.chat-inline-editor:empty::before,
-.chat-inline-editor > p:first-child:last-child:has(>br.ProseMirror-trailingBreak:only-child)::before,
-.chat-inline-editor:has(>br.ProseMirror-trailingBreak:only-child)::before {
-  content:attr(data-placeholder); color:var(--text-muted); pointer-events:none;
+.chat-inline-editor:is(:empty, :has(> p:only-child > br.ProseMirror-trailingBreak:only-child), :has(> br.ProseMirror-trailingBreak:only-child))::before {
+  content:attr(data-placeholder); display:block; height:0; color:var(--text-muted); pointer-events:none;
 }
 .chat-inline-editor .chat-inline-mention {
   display:inline-flex; align-items:baseline; gap:4px; vertical-align:baseline;
@@ -67,6 +65,7 @@
   border:0; box-shadow:none; background:transparent;
 }
 #chatForm .discuss-send-row, #groupForm .discuss-send-row { padding:4px; }
+#chatForm .discuss-send-row { margin-top:0; }
 #chatForm #sendChat { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border-radius:50%; }
 #chatForm .discuss-send-split { gap:2px; border:0; background:transparent; }
 #chatForm .discuss-send-more-btn { width:18px; border:0; border-radius:5px; padding:0; background:transparent; color:var(--text-muted); }

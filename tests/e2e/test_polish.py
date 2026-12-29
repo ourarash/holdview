@@ -131,8 +131,10 @@ def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, 
     page.get_by_role('button',name='Open brief',exact=True).click()
     card=page.get_by_role('complementary',name='Brief update',exact=True)
     expect(card).to_contain_text('Updated by codex')
-    card.get_by_text('Expand diff',exact=True).click()
-    expect(card.locator('pre')).to_contain_text('Previous brief')
+    card.get_by_text('View changes',exact=True).click()
+    diff=card.get_by_role('region',name='Inline brief changes',exact=True)
+    expect(diff.locator('del').first).to_be_visible()
+    expect(diff.locator('ins').first).to_be_visible()
     page.reload()
     card.get_by_role('button',name='Undo update',exact=True).click()
     expect(card).to_have_count(0)
@@ -145,6 +147,54 @@ def test_agent_brief_update_has_diff_undo_and_accept_after_reload(browser_page, 
     card.get_by_role('button',name='Looks good',exact=True).click()
     expect(card).to_have_count(0)
     assert store.path('briefs/NVDA.md').read_bytes()==updated
+
+
+def test_brief_diff_steps_through_inline_changes_and_keeps_undo_available(browser_page, app):
+    from holdview.brief_changes import save_brief
+    from holdview.store import digest
+
+    page = browser_page
+    store = app['store']
+    context = '\n\n'.join(
+        f'Item {i}. ' + 'The research team reviewed sales, capacity, financing costs and working capital during the quarter. ' * 4
+        for i in range(1, 13)
+    )
+    original = f'# NVDA\n\nDemand stayed flat.\n\n{context}\n\nMargins rose to 32%.\n\nRecheck cash flow in August.\n'
+    updated = original.replace('flat', 'steady').replace('32%', '35%').replace('August', 'September')
+    store.write('briefs/NVDA.md', original)
+    save_brief(store, 'NVDA', 'diff-navigation', digest(original), updated, 'codex', [])
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=brief')
+    page.reload()
+
+    card = page.get_by_role('complementary', name='Brief update', exact=True)
+    card.get_by_text('View changes', exact=True).click()
+    diff = card.get_by_role('region', name='Inline brief changes', exact=True)
+    previous = card.get_by_role('button', name='Previous change', exact=True)
+    next_change = card.get_by_role('button', name='Next change', exact=True)
+    current = diff.locator('[aria-current="true"]')
+    expect(previous).to_be_disabled()
+    expect(card.get_by_text('3 changes', exact=True)).to_be_visible()
+    expect(diff.locator('del')).to_have_text(['flat', '32%', 'August'])
+    expect(diff.locator('ins')).to_have_text(['steady', '35%', 'September'])
+    next_change.press('Enter')
+    expect(card.get_by_text('1 of 3', exact=True)).to_be_visible()
+    expect(current).to_contain_text('Demand stayed')
+    next_change.click()
+    expect(card.get_by_text('2 of 3', exact=True)).to_be_visible()
+    expect(current).to_contain_text('Margins rose')
+    next_change.click()
+    expect(card.get_by_text('3 of 3', exact=True)).to_be_visible()
+    expect(current).to_contain_text('September')
+    assert diff.evaluate('(el) => el.scrollTop') > 0
+    expect(next_change).to_be_disabled()
+    previous.click()
+    expect(current).to_contain_text('Margins rose')
+    previous.click()
+    expect(current).to_contain_text('steady')
+    expect(previous).to_be_disabled()
+    expect(card.get_by_role('button', name='Undo update', exact=True)).to_be_enabled()
+    assert diff.evaluate('(el) => el.scrollWidth <= el.clientWidth')
 
 
 def test_ticker_menu_starts_fresh_brief_with_sources_history_and_undo(browser_page, app):

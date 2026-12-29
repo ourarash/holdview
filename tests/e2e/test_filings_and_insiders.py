@@ -3,7 +3,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from holdview.store import markdown_record
+from holdview.store import digest, markdown_record
 from test_following_browser import seed as seed_insiders
 
 pytestmark = pytest.mark.e2e_browser
@@ -32,9 +32,33 @@ def test_filing_rows_say_what_happened_and_open_a_clean_copy_and_summary(browser
     row.get_by_role('button', name='Read', exact=True).click()
     expect(page.locator('#modalBody')).to_contain_text('Record revenue of $96.2 billion.')
     expect(page.locator('#modalBody').get_by_role('link', name=re.compile('Open on SEC.gov'))).to_have_attribute('href', re.compile(r'^https://www\.sec\.gov/'))
+    text_bounds = page.locator('.filing-reader-article p').evaluate('''(el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect().toJSON();
+    }''')
+    middle = text_bounds['y'] + text_bounds['height'] / 2
+    page.mouse.move(text_bounds['left'], middle)
+    page.mouse.down()
+    page.mouse.move(text_bounds['right'] + 2, middle, steps=8)
+    page.mouse.up()
+    action = page.locator('#modal').get_by_role('button', name='Ask about this passage', exact=True)
+    expect(action).to_be_in_viewport()
+    action.click()
+    expect(page.locator('#modal')).to_be_hidden()
+    expect(page.locator('#chatInputEditor')).to_contain_text('How does this passage')
+    expect(page.locator('#agentContexts [data-remove-context]')).to_contain_text('Record revenue of $96.2 billion.')
+    assert not app['api']('/api/state')['jobs']
+
+    row.get_by_role('button', name='Read', exact=True).click()
     with page.expect_request(lambda r: r.method == 'POST' and f'filings/text/NVDA-{acc}.md' in (r.post_data or '')) as sent:
         page.locator('#modalBody').get_by_role('button', name='Summarize', exact=True).click()
     assert 'Summarize the attached NVDA SEC filing (Earnings results' in sent.value.post_data
+    path = f'filings/text/NVDA-{acc}.md'
+    attachments = sent.value.post_data_json['attachments']
+    assert {'path': path, 'hash': digest(store.path(path).read_bytes()),
+            'label': f'NVDA Form 8-K · {day}', 'selection': 'Record revenue of $96.2 billion.'} in attachments
+    assert {'path': path, 'hash': digest(store.path(path).read_bytes())} in attachments
     expect(page.locator('#modal')).not_to_have_attribute('open', '')
 
 

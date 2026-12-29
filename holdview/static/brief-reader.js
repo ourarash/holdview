@@ -119,9 +119,9 @@ export function refreshBriefLive(container, {html, saved, signal, capture, brief
   else if (after) slot.append(after);
 }
 
-export function bindBriefReader(root) {
+export function bindBriefReader(root, { restoreScroll = true } = {}) {
   const reader=root.matches('.brief-reader')?root:root.querySelector('.brief-reader');
-  if(reader?.dataset.readingKey) restoreBriefPosition(reader);
+  if(reader?.dataset.readingKey) restoreBriefPosition(reader, { scroll: restoreScroll });
   if(reader) bindBriefOverview(reader);
   if(!reader) return;
   bindBriefGlance(reader);

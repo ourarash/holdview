@@ -203,11 +203,76 @@ def test_article_discussion_needs_no_tracked_claim_and_continues_after_reload(br
     expect(page.locator('.chat-pinned')).to_contain_text('Saved inputs keep their dates')
 
 
+@pytest.mark.parametrize('kind', ['brief', 'review'])
+def test_ask_about_selected_research_attaches_its_exact_passage_and_source(browser_page, app, kind):
+    from urllib.parse import quote
+
+    from holdview.store import digest, markdown_record
+
+    store = app['store']
+    path = 'briefs/NVDA.md' if kind == 'brief' else 'reviews/review-NVDA-passage.md'
+    passage = 'Sustained margin deterioration is the main risk.'
+    body = '\n\n'.join([
+        '## Decision summary', 'Check the cost base at the next earnings update.',
+        '### Main risks' if kind == 'review' else '## Main risks',
+        'Watch for changes in demand. **Sustained margin deterioration** is the main risk. Cash is a separate issue.',
+    ])
+    store.write(path, markdown_record({'kind': kind, 'ticker': 'NVDA', 'created': '2026-11-27'}, body))
+
+    page = browser_page
+    route = f'#view=ticker&ticker=NVDA&tab={kind}' + (f'&review={quote(path, safe="")}' if kind == 'review' else '')
+    page.goto(app['url'] + '/' + route)
+    page.reload()
+    if kind == 'brief':
+        page.get_by_role('button', name='Open all', exact=True).click()
+        paragraph = page.locator('.brief-sections p').filter(has_text=passage).first
+    else:
+        paragraph = page.locator('.review-section p').filter(has_text=passage).first
+    expect(paragraph).to_be_visible()
+    if kind == 'review':
+        page.get_by_role('button', name='Toggle agents', exact=True).click()
+        page.locator('#chatInputEditor').fill('Help me decide what to watch next.')
+
+    submitted = []
+    page.on('request', lambda request: submitted.append(request) if request.method == 'POST' and request.url.endswith('/api/jobs') else None)
+    paragraph.evaluate('''(el) => {
+        const range = document.createRange();
+        range.setStart(el.querySelector('strong').firstChild, 0);
+        range.setEnd(el.lastChild, ' is the main risk.'.length);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+    }''')
+    action = page.get_by_role('button', name='Ask about this passage', exact=True)
+    expect(action).to_be_in_viewport()
+    if kind == 'brief':
+        page.keyboard.press('Tab')
+        expect(action).to_be_focused()
+        action.press('Enter')
+    else:
+        action.click()
+    expect(action).to_be_hidden()
+    composer = page.locator('#chatInputEditor')
+    expect(composer).to_be_focused()
+    expect(composer).to_contain_text('How does this passage' if kind == 'brief' else 'Help me decide what to watch next.')
+    attachment = page.locator('#agentContexts [data-remove-context]').filter(has_text=passage)
+    expect(attachment).to_contain_text(f'NVDA {kind}')
+    assert not submitted
+
+    with page.expect_request(lambda request: request.method == 'POST' and request.url.endswith('/api/jobs')) as sent:
+        page.get_by_role('button', name='Send', exact=True).click()
+    assert sent.value.post_data_json['attachments'] == [{
+        'path': path, 'hash': digest(store.path(path).read_bytes()), 'label': f'NVDA {kind}', 'selection': passage,
+    }]
+    assert sent.value.post_data_json['ticker'] == 'NVDA'
+    expect(page.locator('#chatLog')).to_contain_text('No trade was placed', timeout=15000)
+
+
 def test_continue_review_keeps_frozen_context_and_saves_a_new_dated_review(browser_page,app):
     import json
     from holdview.store import markdown_record,digest
     store=app['store'];path='reviews/review-NVDA-discussion.md'
-    pack={'as_of':'2026-10-01','policy_status':{'policy_known':True},'signals':[],'portfolio':{'total':'123.45'}}
+    pack={'as_of':'2026-10-01','policy_status':{'policy_known':True},'signals':[],
+          'portfolio':{'total':'123.45','snapshot':{'accounts':[{'as_of':'2026-09-28'}]}}}
     store.write('reviews/evidence-discussion.md',markdown_record({},'# Frozen fact pack\n\n```json\n'+json.dumps(pack)+'\n```'))
     original=markdown_record({'kind':'review','ticker':'NVDA','created':'2026-10-01','evidence':'reviews/evidence-discussion.md','agents':[{'role':'synthesis','agent':'codex','model':'test-quick'}]},'## Decision summary\n\nAn earlier view.')
     store.write(path,original)
@@ -221,6 +286,11 @@ def test_continue_review_keeps_frozen_context_and_saves_a_new_dated_review(brows
     expect(page.locator('#chatInput')).to_have_value(__import__('re').compile('Explain this in plain English'))
     assert not submitted, 'Choosing a prompt must leave it editable and unsent'
     draft=page.locator('#chatInput').input_value()
+    page.get_by_role('button',name='Preview prompt context',exact=True).click()
+    preview = page.get_by_role('dialog',name='Context for your next message',exact=True)
+    expect(preview).to_contain_text('2026-09-28')
+    expect(preview).not_to_contain_text('2026-10-01')
+    page.keyboard.press('Escape')
     page.locator('.chat-pinned button').click()
     expect(page.get_by_role('dialog')).to_contain_text('2026-10-01')
     expect(page.get_by_role('dialog')).to_contain_text('123.45')
@@ -237,6 +307,7 @@ def test_continue_review_keeps_frozen_context_and_saves_a_new_dated_review(brows
     expect(page.get_by_role('dialog')).to_contain_text('Humanize and tighten the draft')
     expect(page.get_by_role('dialog')).to_contain_text(draft)
     page.get_by_role('button',name='Close dialog',exact=True).click()
+    page.get_by_text('Save to research',exact=True).click()
     page.get_by_role('button',name='Save updated review',exact=True).click()
     page.wait_for_function('document.querySelector("#toast")?.textContent.includes("New review saved")')
     assert store.path(path).read_text()==original

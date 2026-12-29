@@ -121,7 +121,10 @@ def attach_context(store, attachments, *, max_characters=240_000):
                     if val
                 }
                 news_meta["untrusted_quoted_evidence"] = True
-            evidence.append({"path": path, "hash": checksum, "text": target.read_text(encoding="utf-8"),
+            selection = a.get("selection")
+            quote = selection if isinstance(selection, str) and selection.strip() else ""
+            evidence.append({"path": path, "hash": checksum, "text": quote or target.read_text(encoding="utf-8"),
+                **({"selection": True} if quote else {}),
                 **{key: source[key] for key in ('name', 'ticker', 'kind', 'source_url', 'captured', 'archive', 'reader', 'figures', 'identity_note') if key in source},
                 **news_meta,
                 **({'archive_hash': source['hash']} if source else {})})

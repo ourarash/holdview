@@ -35,6 +35,27 @@ def test_brief_undo_and_accept_protect_later_edits_and_stale_pages(store):
     assert not changes_view(store)
 
 
+def test_brief_diff_pairs_changed_words_and_excludes_saved_metadata(store):
+    from holdview.store import markdown_record
+
+    old = markdown_record({'note': 'old metadata'}, '# NVDA\n\nMargin fell to 32%.')
+    new = markdown_record({'note': 'updated metadata'}, '# NVDA\n\nMargin fell to 35%.')
+    store.write('briefs/NVDA.md', old)
+    save_brief(store, 'NVDA', 'margin-update', digest(old), new, 'codex', [])
+
+    change = change_detail(store, 'margin-update')
+    assert change['inline_diff'] == [[
+        {'context': '# NVDA'},
+        {'change': [[('same', 'Margin fell to '), ('removed', '32%'), ('added', '35%'), ('same', '.')]]},
+    ]]
+
+    metadata_update = markdown_record({'note': 'metadata only'}, '# NVDA\n\nMargin fell to 35%.')
+    save_brief(store, 'NVDA', 'meta-update', digest(new), metadata_update, 'codex', [])
+    change = change_detail(store, 'meta-update')
+    assert change['inline_diff'] == []
+    assert change['can_undo']
+
+
 def test_concurrent_brief_edit_saves_a_separate_proposal(demo):
     class EditingRunner(RecordingRunner):
         def run(self,agent,prompt,**kwargs):

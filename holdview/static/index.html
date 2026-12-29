@@ -336,7 +336,8 @@
                     class="discuss-icon-button"
                     data-agent-action="history"
                     aria-label="Conversation history"
-                    aria-haspopup="menu"
+                    aria-haspopup="dialog"
+                    aria-controls="discussHistoryMenu"
                     aria-expanded="false"
                     title="Conversation history"
                   >
@@ -347,8 +348,8 @@
                   <div
                     id="discussHistoryMenu"
                     class="discuss-history-menu"
-                    role="menu"
-                    aria-label="Conversation history"
+                    role="dialog"
+                    aria-labelledby="discussHistoryTitle"
                     hidden
                   ></div>
                 </span>
@@ -383,6 +384,14 @@
               </button>
             </div>
             <div class="discuss-composer-area">
+              <div id="discussPromptContext" class="discuss-prompt-context" role="dialog"
+                aria-labelledby="discussPromptContextTitle" hidden>
+                <strong id="discussPromptContextTitle">Context for your next message</strong>
+                <div id="discussPromptContextBody" class="discuss-prompt-context-body" aria-live="polite"></div>
+                <div class="discuss-prompt-context-footer">
+                  <button type="button" class="pill-btn" data-agent-action="open-context-inspector">Open full inspector</button>
+                </div>
+              </div>
               <div
                 id="agentContexts"
                 class="discuss-context"
@@ -410,10 +419,12 @@
               </div>
               <form id="chatForm">
                 <div class="discuss-input-wrap">
-                  <div class="chat-input-resizer" id="chatInputResizer" role="separator" aria-orientation="horizontal" aria-label="Resize chat box height" title="Drag to resize · Double-click to auto-fit"></div>
+                  <div class="chat-input-resizer" id="chatInputResizer" role="separator"
+                    tabindex="0" aria-orientation="horizontal" aria-label="Resize chat box height"
+                    aria-controls="chatInputEditor" title="Drag or use arrow keys to resize · Enter to auto-fit"></div>
                   <textarea
                     id="chatInput"
-                    rows="3"
+                    rows="1"
                     maxlength="32768"
                     aria-label="Message agent"
                     placeholder="Ask about your investments…"
@@ -496,9 +507,16 @@
                       id="discussSees"
                       class="discuss-sees"
                       data-agent-action="prompt-context"
+                      aria-label="Preview prompt context"
+                      aria-haspopup="dialog"
+                      aria-expanded="false"
+                      aria-controls="discussPromptContext"
                       title="Prompt context"
                     >
-                      Portfolio
+                      <span id="discussSeesLabel">Context</span>
+                      <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6"/><path d="M8 7.5v4M8 4.75v1"/>
+                      </svg>
                     </button>
                   </div>
                   <div class="discuss-send-actions">
@@ -587,9 +605,11 @@
                     <option value="all">Group (all participants)</option>
                   </select>
                 </div>
-                <span class="discuss-sees-slot"
-                  ><span class="discuss-sees">Portfolio</span></span
-                >
+                <span class="discuss-sees-slot">
+                  <button type="button" class="discuss-sees" data-agent-action="prompt-context"
+                    aria-label="Preview prompt context" aria-haspopup="dialog" aria-expanded="false"
+                    aria-controls="discussPromptContext">Context ⓘ</button>
+                </span>
               </div>
               <div
                 id="groupSourceContext"

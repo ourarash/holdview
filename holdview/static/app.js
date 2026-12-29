@@ -20,6 +20,8 @@ import { miniSignal, setupSignalUI } from "./signal-ui.js";
 import { setupFollowingUI } from "./following-ui.js";
 import { insiderTradesCard, applyInsiderFilter } from "./insider-trades.js";
 import { openFilingReader, summarizeFiling } from "./filing-reader.js";
+import { registerPassageReader, setupPassageActions } from "./passage-actions.js";
+import { bindSearchPassages, markSearchPassage } from "./search-passage.js";
 import { fillWhoElse } from "./who-else.js";
 import { followingHome } from "./following-view.js";
 import { setupClaimsUI } from "./claims-ui.js";
@@ -148,7 +150,7 @@ async function refreshMarket(tickers) {
     );
   else toast("Prices and portfolio values updated");
 }
-function markdown(text) {
+function markdown(text, searchPassage = null) {
   let raw = String(text || "").replace(/```holdview-(?:signal-claims|action)\n[\s\S]*?```/g, "");
   if (raw.startsWith("---\n")) raw = raw.split("---\n").slice(2).join("---\n");
   raw = raw
@@ -198,6 +200,7 @@ function markdown(text) {
       }
     }
   }
+  if (searchPassage) markSearchPassage(template.content, searchPassage);
   return template.innerHTML;
 }
 function syncTreeFoldToggle() {
@@ -433,6 +436,14 @@ async function refresh(render = true, { reloadDeferred = false, startup = false,
   if (background && state.view === 'ticker' && state.tab === 'review') {
     const reviews = (data) => (data?.reviews || []).filter((r) => r.ticker === state.ticker).map((r) => [r.path, r.created]);
     if (JSON.stringify(reviews(prev)) !== JSON.stringify(reviews(data))) loadTickerTab().catch(showError);
+  } else if (background && state.view === "ticker" && state.tab === "brief") {
+    const path = `briefs/${state.ticker}.md`;
+    const before = prev?.brief_changes?.find((change) => change.path === path);
+    const after = data.brief_changes?.find((change) => change.path === path);
+    if (before?.id !== after?.id || before?.current_hash !== after?.current_hash) {
+      rememberBriefPosition();
+      loadTickerTab().catch(showError);
+    }
   }
   refreshAccountPicker();
   findingsUI?.load().then(() => {
@@ -553,8 +564,9 @@ function updateFindingsView() {
       !document.querySelector('#caseMetadataStatus[data-state], #caseTitle:not([hidden]), #caseNotes:not([hidden]), [data-comment-edit-form]') &&
       !document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')) renderView();
 }
-function navigate(view, ticker = "", tab, reviewPath = "") {
+function navigate(view, ticker = "", tab, reviewPath = "", briefSearch = null) {
   state.navSeq = (state.navSeq || 0) + 1;
+  state.briefSearch = briefSearch;
   clearTimeout(state._tickerJobTimer);
   if (view === "ticker" && state.data) reading.prepare(ticker);
   if (view === "research")
@@ -961,8 +973,9 @@ async function workflowForm(kind, ticker = "", options = {}) {
 function importDialog() {
   importUI.open();
 }
-async function openFile(path) {
-  state.navSeq = (state.navSeq || 0) + 1;
+async function openFile(path, searchPassage = null) {
+  const sequence = (state.navSeq = (state.navSeq || 0) + 1);
+  state.briefSearch = null;
   clearTimeout(state._tickerJobTimer);
   state.file = path;
   const savedPage = state.data.web_sources?.find((source) => source.archive === path);
@@ -976,11 +989,13 @@ async function openFile(path) {
   }
   if (path.endsWith(".pdf")) return openPdf(path, 1);
   if (path.startsWith("briefs/"))
-    return navigate("ticker", path.split("/").pop().replace(".md", ""), "brief");
+    return navigate("ticker", path.split("/").pop().replace(".md", ""), "brief", "",
+      searchPassage ? { path, passage: searchPassage } : null);
   if (path.startsWith("prices/") && !path.endsWith("-source.csv"))
     return navigate("ticker", path.split("/").pop().replace(".csv", ""), "chart");
   if (path === "journal/decisions.csv" || path === "journal/events.csv") return navigate("journal");
   const data = await api("/api/file?path=" + encodeURIComponent(path));
+  if (sequence !== state.navSeq) return;
   state.view = "file";
   charts.stop();
   router.write({ view: "file", path });
@@ -988,8 +1003,15 @@ async function openFile(path) {
   const savedReview=state.data.reviews.find(r=>r.kind==="review" && r.path===path) ||
     (data.metadata?.kind === 'review' ? {...data.metadata, path} : null);
   if(savedReview){
-    $("#mainContent").innerHTML=reviewView({review:{...savedReview,body:data.content},ticker:savedReview.ticker,markdown,esc,button,sources:state.data.web_sources});
+    $("#mainContent").innerHTML=reviewView({review:{...savedReview,body:data.content},ticker:savedReview.ticker,
+      markdown: (text) => markdown(text, searchPassage),esc,button,sources:state.data.web_sources});
+    const reader = $("#mainContent .review-view");
+    registerPassageReader(reader, {
+      path, hash: data.source_hash || data.hash, ticker: savedReview.ticker,
+      label: savedReview.ticker ? `${savedReview.ticker} review` : path.split("/").pop(),
+    });
     $("#mainContent").insertAdjacentHTML("beforeend",'<details class="technical-file-details"><summary>Technical file details</summary><p>File checksum, used to detect changes to this version.</p><code>'+esc(data.hash)+'</code></details>');
+    if (searchPassage) bindSearchPassages(reader);
     return;
   }
   $("#mainContent").innerHTML =
@@ -1008,12 +1030,18 @@ async function openFile(path) {
       `</div>` +
       `${
         path.endsWith(".md")
-          ? `<div class="markdown reading-sheet">${markdown(data.content)}</div>`
+          ? `<div class="markdown reading-sheet">${markdown(data.content, searchPassage)}</div>`
           : `<pre style="overflow:auto">${esc(data.content)}</pre>`
       }` +
       `<details class="technical-file-details"><summary>Technical file details</summary><p>File checksum, used to detect changes to this version.</p>` +
       `${data.hash}` +
       `</details></div>`);
+  if (searchPassage) bindSearchPassages($("#mainContent .document-reading"));
+  if (data.metadata?.kind === "sec_filing") {
+    registerPassageReader($("#mainContent .reading-sheet"), {
+      path, hash: data.source_hash || data.hash, ticker: data.metadata.ticker, label: path.split("/").pop(),
+    });
+  }
 }
 // Opens a file in a window over the current page (the Files tab stays where it was).
 async function previewFile(path) {
@@ -1028,9 +1056,14 @@ async function previewFile(path) {
   const original = file?.capture_archive
     ? `<a class="pill-btn" href="/api/research/original?path=${encodeURIComponent(file.capture_archive)}" target="_blank" rel="noopener">Open saved page ↗</a>`
     : "";
-  modal(title, `<div class="file-preview">` +
+  const body = modal(title, `<div class="file-preview">` +
     (path.endsWith(".md") ? `<div class="markdown reading-sheet">${markdown(data.content)}</div>` : `<pre style="overflow:auto">${esc(data.content)}</pre>`) +
     `<div class="button-row">${original}${full}</div></div>`);
+  if (path.startsWith("briefs/") || ["review", "sec_filing"].includes(data.metadata?.kind)) {
+    registerPassageReader(body.querySelector(".reading-sheet"), {
+      path, hash: data.source_hash || data.hash, ticker: data.metadata?.ticker || file?.ticker, label: title,
+    });
+  }
 }
 async function editFile(path) {
   const data = await api("/api/file?path=" + encodeURIComponent(path));
@@ -1061,6 +1094,32 @@ function attach(a) {
   $("#appShell").classList.remove("dock-closed");
   renderContexts();
   toast("Evidence attached; nothing has been sent yet");
+}
+async function askAboutPassage({ root, dialog, source, text }) {
+  if ([...text].length > 8000) {
+    toast("Select up to 8,000 characters to ask about a passage");
+    return;
+  }
+  try {
+    let hash = source.hash;
+    if (!hash) {
+      // Ticker reviews can be rendered from the saved review list before the file is opened.
+      const file = await api("/api/file?path=" + encodeURIComponent(source.path));
+      const body = file.content.startsWith("---\n") ? file.content.split("---\n").slice(2).join("---\n") : file.content;
+      if (source.body?.trim() !== body.trim()) throw Error("This review changed. Reopen it to attach the current passage.");
+      hash = file.source_hash || file.hash;
+    }
+    if (!root.isConnected || (dialog && !dialog.open)) return;
+    dialog?.close();
+    $("#appShell").classList.remove("dock-closed");
+    const focus = source.ticker ? `my ${source.ticker} thesis` : "my investment thesis";
+    agentUI.compose(`How does this passage from the attached source affect ${focus}?`, {
+      ticker: source.ticker, preserveDraft: true,
+    });
+    attach({ path: source.path, hash, label: source.label, selection: text });
+  } catch (error) {
+    toast(error.message);
+  }
 }
 async function askNewsItem(button, { isMacro = false, symbol = "" } = {}) {
   const targetTicker = isMacro ? "" : (symbol || state.ticker);
@@ -1115,29 +1174,22 @@ function renderContexts() {
     const activeTicker = state.view === "ticker" ? state.ticker : (state.ticker || agentUI?.currentTicker?.() || "");
     $("#agentContexts").innerHTML =
     (state.discussionOrigin ? `<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(state.discussionOrigin.label || "Saved research")} · inspect ⓘ</button>` :
-    `<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Policy ⓘ</button><button type="button" class="ctx-chip on" data-agent-action="inspect-context">Portfolio ⓘ</button>`+
     (activeTicker?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">${esc(activeTicker)} ⓘ</button>`:"")+
     (chartActive?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Chart · ${esc(state.chartContext.interval)} ⓘ</button>${state.chartPinned ? `<button type="button" class="ctx-chip" data-action="unpin-chart" title="Unpin chart">Unpin chart ×</button>` : ""}`:"")) +
     "".concat(
       state.attachments
         .map((a, i) => ({ a, i }))
         .filter(({ a }) => !a.viaMention)
-        .map(
-          ({ a, i }) =>
-            `<button class="ctx-chip on" data-remove-context="` +
-            "".concat(i) +
-            `" title="` +
-            "".concat(
-              esc(
-                a.path + (a.page ? " · PDF page " + a.page : "") + (a.selection ? " · selected passage" : ""),
-              ),
-            ) +
-            `">` +
-            "".concat(esc(a.label || a.path.split("/").pop())) +
-            "".concat(a.page ? " p." + a.page : "") +
-            "".concat(a.selection ? " · quote" : "") +
-            ` ×</button>`,
-        )
+        .map(({ a, i }) => {
+          const quote = typeof a.selection === "string" && !a.page ? a.selection.replace(/\s+/g, " ") : "";
+          const excerpt = quote.length > 120 ? quote.slice(0, 120) + "…" : quote;
+          const title = a.path + (a.page ? " · PDF page " + a.page : "") +
+            (a.selection ? " · selected passage" : "") + (quote ? "\n\n" + a.selection : "");
+          return `<button type="button" class="ctx-chip on${quote ? " has-passage" : ""}" data-remove-context="${i}" title="${esc(title)}">
+            <span>${esc(a.label || a.path.split("/").pop())}${a.page ? " p." + esc(a.page) : ""}${a.selection ? " · quote" : ""} ×</span>
+            ${excerpt ? `<small>“${esc(excerpt)}”</small>` : ""}
+          </button>`;
+        })
         .join(""),
     );
   agentUI.refreshContext();
@@ -1735,7 +1787,7 @@ document.addEventListener("click", async (e) => {
         agentUI,
         toast,
         attachFiling: (f) => {
-          if (!state.attachments.some((x) => x.path === f.path)) state.attachments.push(f);
+          if (!state.attachments.some((x) => x.path === f.path && !x.selection && !x.page)) state.attachments.push(f);
           document.querySelector("#appShell")?.classList.remove("dock-closed");
           renderContexts();
         },
@@ -1898,7 +1950,7 @@ document.addEventListener("click", async (e) => {
     else showError(err);
   }
 });
-const DISMISSIBLE_MENUS = ".ticket-more-menu[open], .message-copy-picker[open], .comment-copy-menu[open], .ticker-more[open], details.file-remove[open], .review-batch-menu[open]";
+const DISMISSIBLE_MENUS = ".ticket-more-menu[open], .message-bubble-actions > details[open], .chat-save-menu[open], .comment-copy-menu[open], .ticker-more[open], details.file-remove[open], .review-batch-menu[open]";
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -2330,6 +2382,7 @@ const agentUI = setupAgentUI({
       renderView();
   },
 });
+setupPassageActions(askAboutPassage);
 const workflows = setupWorkflowUI({
   state,
   api,

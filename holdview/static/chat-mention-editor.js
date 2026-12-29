@@ -129,6 +129,7 @@ export function setupMentionEditor(input) {
       role: "textbox",
       "aria-label": input.getAttribute("aria-label") || "Message",
       "aria-multiline": "true",
+      "aria-placeholder": input.placeholder,
       "class": "chat-inline-editor",
       "data-placeholder": input.placeholder,
     },

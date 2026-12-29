@@ -3717,7 +3717,55 @@ dialog:has(#secContactForm) {
 .brief-change-card .card-header { margin-bottom:8px; }
 .brief-change-card p { margin:4px 0; }
 .brief-change-card summary { cursor:pointer; color:var(--text-muted); }
-.brief-diff { white-space:pre-wrap; overflow-wrap:anywhere; max-height:420px; overflow:auto; padding:14px; font:12px/1.7 var(--font-mono); }
+.brief-diff-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 8px 0 6px;
+  color: var(--text-muted);
+  font: 12px var(--font-ui);
+}
+.brief-diff-key, .brief-diff-steps { display: inline-flex; align-items: center; gap: 8px; }
+.brief-diff-steps { flex-wrap: wrap; }
+.brief-diff-steps output { min-width: 7ch; text-align: center; font-variant-numeric: tabular-nums; }
+.brief-diff-steps button:disabled { opacity: .45; cursor: default; }
+.brief-diff {
+  max-height: min(420px, 55dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-card);
+  color: var(--text-reading);
+  font: 14px/1.7 var(--font-ui);
+}
+.brief-diff-hunk + .brief-diff-hunk { margin-top: 9px; padding-top: 9px; border-top: 1px dashed var(--border-strong); }
+.brief-diff-context { padding: 5px 8px; color: var(--text-muted); }
+.brief-diff-change {
+  margin: 3px 0;
+  padding: 5px 8px;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 4px;
+}
+.brief-diff-change[aria-current="true"] {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface-card));
+}
+.brief-diff-line + .brief-diff-line { margin-top: 2px; }
+.brief-diff :is(del, ins), .brief-diff-key :is(del, ins) {
+  padding: 1px 3px;
+  border-radius: 3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.brief-diff del, .brief-diff-key del { background: var(--surface-danger); color: var(--text-danger); }
+.brief-diff ins, .brief-diff-key ins { background: var(--surface-success); color: var(--text-success); text-decoration: none; }
+.brief-diff del + ins { margin-inline-start: 3px; }
 
 .tree-top-home { margin: 0 0 2px; }
 .tree-files-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:12px 2px 14px; padding:12px 6px 0; border-top:1px solid var(--border); }

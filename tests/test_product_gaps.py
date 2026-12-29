@@ -102,6 +102,30 @@ def test_workspace_searches_note_and_original_pdf_contents(demo):
     assert hits and hits[0]['page']==2 and hits[0]['type']=='pdf'
 
 
+def test_workspace_search_snippets_use_saved_research_prose(demo):
+    path = 'briefs/NVDA.md'
+    demo.write(path, markdown_record(
+        {'kind': 'brief', 'internal': 'Hidden search metadata'},
+        '# NVDA\n\nIntro paragraph.\n\n## Liquidity improvement\n\n'
+        'Look for **liquidity** improvement in the next quarter.\n\n'
+        '## Stress case\n\n'
+        '> Confirm liquidity improvement before relying on liquidity improvement.\n\n'
+        '## Sizing check\n\n'
+        '- Confirm liquidity improvement before relying on liquidity improvement.',
+    ))
+    cache = {}
+    hits = search_workspace(demo, 'liquidity improvement', cache)
+    assert hits[0]['path'] == path
+    assert hits[0]['snippet'] == 'Look for liquidity improvement in the next quarter.'
+    passages = hits[0]['passages']
+    assert [hit['section'] for hit in passages] == ['Liquidity improvement', 'Stress case', 'Sizing check']
+    assert [hit['occurrence'] for hit in passages] == [0, 0, 1]
+    assert passages[1]['snippet'] == passages[2]['snippet']
+    assert not search_workspace(demo, 'Hidden search metadata', cache)
+    title = next(hit for hit in search_workspace(demo, 'NVDA.md', cache) if hit['path'] == path)
+    assert 'passages' not in title
+
+
 def test_chart_context_freezes_visible_prices_indicator_settings_and_comparison(demo):
     rows=demo.rows('prices/NVDA.csv')
     spec=dict(ticker='NVDA',interval='1d',source='',from_=rows[-20]['date'])

@@ -1,4 +1,5 @@
 // SEC filings, made readable: a clean in-app copy instead of the SEC page, and a one-click agent summary.
+import { registerPassageReader } from "./passage-actions.js";
 
 // "Read" and "Summarize" buttons for one filing row (needs its accession number).
 export function filingButtons({ accession, ticker, label, form }, esc) {
@@ -20,9 +21,11 @@ const loading =
 export async function openFilingReader(button, { api, modal, esc }) {
   const { accession, symbol, label, form } = button.dataset;
   const body = modal(`${symbol} · ${label || form}`, loading);
+  const placeholder = body.firstElementChild;
+  const current = () => placeholder.isConnected && body.closest("dialog")?.open;
   try {
     const res = await api(`/api/filing/reader?accession=${encodeURIComponent(accession)}`);
-    if (!body.isConnected) return;
+    if (!current()) return;
     const href = /^https:\/\/(www\.)?sec\.gov\//.test(String(res.url || "")) ? res.url : "";
     body.innerHTML =
       `<div class="news-reader-meta"><span>SEC filing · Form ${esc(form)} · filed ${esc(res.filed || "")}</span></div>` +
@@ -31,8 +34,11 @@ export async function openFilingReader(button, { api, modal, esc }) {
       (href ? `<a class="pill-btn" href="${esc(href)}" target="_blank" rel="noopener">Open on SEC.gov ↗</a>` : "") +
       `</div>` +
       `<article class="news-reader-article filing-reader-article">${res.html || "<p>This filing has no readable text.</p>"}</article>`;
+    if (res.html) registerPassageReader(body.querySelector(".filing-reader-article"), {
+      path: res.path, hash: res.hash, ticker: symbol, label: `${symbol} Form ${form} · ${res.filed}`,
+    });
   } catch (e) {
-    if (body.isConnected) body.innerHTML = `<p class="help" role="alert">${esc(e.message)}</p>`;
+    if (current()) body.innerHTML = `<p class="help" role="alert">${esc(e.message)}</p>`;
   }
 }
 

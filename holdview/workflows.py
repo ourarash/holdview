@@ -23,6 +23,8 @@ from .job_activity import activity_update, save_run
 from .research_threads import start_thread, record_event
 from .review_completion import annotate, require_complete
 
+MAX_CHAT_PASSAGE = 8000
+
 REVIEW_SYNTHESIS_TASK = """Synthesize these independent reviews for someone deciding what to do with this holding.
 Write in plain English and address the reader as 'you'. Explain necessary financial jargon.
 Avoid phrases such as 'preserve hold/wait as an explicit option', 'the owner', and 'retain exposure'.
@@ -130,7 +132,11 @@ class Jobs:
                 continue
             item = {k: a[k] for k in ("path", "page", "pages", "label", "hash", "kind") if k in a and a[k] not in (None, "")}
             if a.get("selection"):
-                item["selection"] = str(a["selection"])[:8000]
+                if item.get("hash") and item["path"].lower().endswith((".md", ".txt", ".csv")):
+                    target = self.store.path(item["path"])
+                    if not target.is_file() or digest(target.read_bytes()) != item["hash"]:
+                        raise ValueError("The attached source has changed. Reopen it to attach the current passage.")
+                item["selection"] = str(a["selection"])[:MAX_CHAT_PASSAGE]
             att_meta.append(item)
         summary = {
             'total': str(p['total']) if p.get('total') is not None else None,
@@ -786,6 +792,19 @@ class Jobs:
                         notes.append('AGENTS.md policy changed; re-read it if relevant.')
                     if data.get('case') and prior_thread.get('case_sig') != cur_case_sig:
                         notes.append(f'Case {data["case"]} was updated; re-read cases/{data["case"]}/case.md and comments/.')
+                    att_rows = [a for a in (data.get('attachments') or []) if isinstance(a, dict) and a.get('path')]
+                    if att_rows:
+                        att_lines = []
+                        for a in att_rows:
+                            desc = f"`{a['path']}`"
+                            if a.get('label'):
+                                desc += f" ({a['label']})"
+                            if a.get('page'):
+                                desc += f" [page {a['page']}]"
+                            if a.get('selection'):
+                                desc += f" — selected quote: {str(a['selection'])[:MAX_CHAT_PASSAGE]}"
+                            att_lines.append(desc)
+                        notes.append("Attached workspace files for this turn (read locally from workspace cwd): " + "; ".join(att_lines))
                     resume_text = (('\n'.join(notes) + '\n\n') if notes else '') + str(data.get('question', ''))
                     extra['resume_thread_id'] = prior_thread['thread_id']
                     extra['resume_prompt'] = resume_text

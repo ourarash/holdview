@@ -108,21 +108,46 @@
 .case-chat-banner {display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-note);}
 .case-chat-banner strong {font-size: 13px;}
 .case-chat-banner span {font-size: 12px; color: var(--text-soft);}
-.message-copy-row {margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;}
-.message-copy-picker {margin-top: 10px; font-size: 13px; color: var(--text-soft);}
-.message-copy-picker summary {cursor: pointer;}
-.message-bubble-actions {margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-start;}
-.message-bubble-actions .message-copy-row,
-.message-bubble-actions .message-copy-picker {margin-top: 0;}
-.keep-finding-picker {font-size: 13px; color: var(--text-soft);}
-.keep-finding-picker summary {cursor: pointer;}
-.keep-finding-form {margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-note); display: grid; gap: 8px; max-width: 480px;}
-.keep-finding-form label {display: grid; gap: 4px; font-size: 12px; color: var(--text-soft);}
-.keep-finding-form input[type="text"],
-.keep-finding-form select,
-.keep-finding-form textarea {width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; color: var(--text-main); background: var(--surface-card); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;}
+.message-bubble-actions {display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: start; margin-top: 8px;}
+.message-bubble-actions > details {margin: 0; min-width: 0;}
+.message-bubble-actions > details[open] {flex-basis: 100%;}
+.chat-reply-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-soft);
+  font: 500 12px/1.4 var(--font-ui);
+  cursor: pointer;
+}
+summary.chat-reply-action {box-sizing: border-box; list-style: none;}
+summary.chat-reply-action::-webkit-details-marker {display: none;}
+summary.chat-reply-action::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin: -3px 2px 0 0;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+details[open] > summary.chat-reply-action::after {transform: rotate(225deg); margin-top: 3px;}
+.chat-reply-action:is(:hover, :focus-visible), details[open] > .chat-reply-action {
+  background: var(--button-hover);
+  border-color: var(--border);
+  color: var(--text-main);
+}
+.chat-reply-form {margin-top: 5px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-card); display: grid; gap: 8px; max-width: 480px;}
+.chat-reply-form label {display: grid; gap: 4px; font-size: 12px; color: var(--text-soft);}
+.chat-reply-form :is(input[type="text"], select, textarea) {width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 13px; color: var(--text-main); background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;}
+.message-copy-form > button {justify-self: start;}
 .keep-finding-form textarea {min-height: 76px; resize: vertical;}
 .keep-finding-status {font-size: 12px; color: var(--text-soft);}
+.keep-finding-status:empty {position: absolute;}
 .finding-source-meta {display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--text-soft); margin-top: 4px;}
 
 @media (max-width: 1120px) {

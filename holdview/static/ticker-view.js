@@ -3,13 +3,16 @@ import { listCardSkeleton } from "./skeletons.js";
 import { priceExpectationsCard } from "./price-expectations.js";
 import { holdingFiles } from "./holding-files.js";
 import { freshnessNotice } from "./file-freshness.js";
-import { briefChangeCard } from "./brief-change-ui.js";
+import { bindBriefChange, briefChangeCard } from "./brief-change-ui.js";
 import { reviewView } from "./review-ui.js";
 import { evidencePanel } from "./evidence-ui.js";
 import { briefReader, bindBriefReader, refreshBriefLive } from "./brief-reader.js";
+import { rememberBriefPosition } from "./brief-position.js";
 import { latestCaptureFigures } from "./brief-stances.js";
 import { whoElseSlot } from "./who-else.js";
 import { optionCards, bindOptionCards } from "./option-cards.js";
+import { registerPassageReader } from "./passage-actions.js";
+import { bindSearchPassages } from "./search-passage.js";
 import {
   renderBriefMarketSummary,
   renderKeyNumbersCard,
@@ -117,6 +120,11 @@ export function setupTickerView({
           button,
           money,
         });
+      if (review?.body) {
+        registerPassageReader(target.querySelector(".review-view"), {
+          path: review.path, ticker: review.ticker, label: `${review.ticker} review`, body: review.body,
+        });
+      }
       if (review?.options?.length) {
         bindOptionCards(target, {
           options: review.options,
@@ -129,7 +137,9 @@ export function setupTickerView({
       if (past.length)
         target.innerHTML += `<div class="card"><h2>Past decisions and what happened</h2>${past.map(journalCard).join("")}</div>`;
     } else if (state.tab === "brief") {
-      const f = state.data.files.find((f) => f.path === `briefs/${state.ticker}.md`);
+      const path = `briefs/${state.ticker}.md`;
+      const search = state.briefSearch?.path === path ? state.briefSearch : null;
+      const f = state.data.files.find((f) => f.path === path) || (search && { path });
       const latestReview = state.data.reviews.find((r) => r.kind === "review" && r.ticker === state.ticker);
       const docCoverage = evidencePanel({ data: state.data, esc, button, money, ticker: state.ticker });
       const pastDecisions = state.data.journal.filter((j) => j.ticker === state.ticker);
@@ -156,6 +166,9 @@ export function setupTickerView({
         // The file itself can be newer than the saved catalog shown at startup.
         const staleUnknownDate = f.freshness_label === 'Date unknown' && Number.isFinite(Date.parse(savedAt));
         const cleanMarkdown = String(data.content || "").replace(/```holdview-signal-claims[\s\S]*?(?:```|$)/g, "").trim();
+        const previousMatch = search?.revealed && target.querySelector(".search-passage-highlight");
+        const restoreFocus = previousMatch && document.activeElement === previousMatch;
+        if (previousMatch) rememberBriefPosition();
         target.innerHTML =
           `<div class="card">` +
           `${runningBanner(activeJob, `Updating ${state.ticker} brief…`)}` +
@@ -169,7 +182,7 @@ export function setupTickerView({
           (data.metadata?.job_id ? button("View agent threads", "show-job", `data-id="${esc(data.metadata.job_id)}"`) : "") +
           `</div>` +
           briefReader({
-            html: markdown(cleanMarkdown),
+            html: markdown(cleanMarkdown, search?.passage),
             ticker: state.ticker,
             saved: savedAt,
             evidence: data.metadata?.evidence,
@@ -186,7 +199,23 @@ export function setupTickerView({
           }) +
           `${unifiedExtras}` +
           `</div>`;
-        bindBriefReader(target);
+        const reader = target.querySelector(".brief-reader");
+        const jump = Boolean(search && !search.revealed && reader.querySelector("[data-search-initial]"));
+        bindBriefReader(reader, { restoreScroll: !jump });
+        bindBriefChange(target);
+        registerPassageReader(reader, {
+          path: f.path, hash: data.source_hash || data.hash, ticker: state.ticker, label: `${state.ticker} brief`,
+        });
+        if (search) bindSearchPassages(reader, {
+          jump,
+          focus: jump || restoreFocus,
+          activeMatch: search.version === data.hash ? search.activeMatch : undefined,
+          onMatch: (position) => {
+            search.revealed = true;
+            search.activeMatch = position;
+            search.version = data.hash;
+          },
+        });
         if (!state.data.signals?.[state.ticker] && document.body.dataset.signalsLoading === "1") {
           // Signals arrive after the page; fill in the price-signal row then, without redrawing the brief.
           const ticker = state.ticker, html = markdown(cleanMarkdown);

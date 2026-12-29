@@ -107,37 +107,96 @@ def changes_view(store):
     return out
 
 
-def change_detail(store,ident):
-    row=next((r for r in changes_view(store) if r['id']==ident),None)
+def _pending_versions(store, ident):
+    row = next((r for r in changes_view(store) if r['id'] == ident), None)
     if not row:
         raise ValueError('this needs a pending brief update')
-    history=store.path(row['history']).read_text()
-    if MARKER not in history:
+    _, marker, old = store.path(row['history']).read_bytes().partition(MARKER.encode())
+    if not marker:
         raise ValueError('this needs the preserved original brief')
-    old=history.split(MARKER,1)[1]
-    if digest(old)!=row['previous_hash']:
+    if digest(old) != row['previous_hash']:
         raise ValueError('this needs the unchanged brief history')
-    current=store.path(row['path']).read_text()
-    def body(text):
-        return text.split('---\n',2)[2].lstrip() if text.startswith('---\n') and len(text.split('---\n',2))==3 else text
-    diff='\n'.join(difflib.unified_diff(body(old).splitlines(),body(current).splitlines(),fromfile='Previous brief',tofile='Current brief',lineterm=''))
-    return {**row,'diff':diff or 'No prose changes; only saved metadata changed.'}
+    current = store.path(row['path']).read_bytes()
+    checksum = digest(current)
+    return {**row, 'current_hash': checksum, 'can_undo': checksum == row['result_hash']}, old, current
+
+
+def _body_lines(content):
+    text = content.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+    if text.startswith('---\n'):
+        parts = text.split('---\n', 2)
+        if len(parts) == 3:
+            text = parts[2].lstrip()
+    return text.splitlines()
+
+
+_WORD = re.compile(r'[$£€]?[+\-−]?\d+(?:[.,]\d+)*%?|\w+|[^\w\s]|\s+')
+
+
+def _changed_rows(before, after):
+    if len(before) != len(after):
+        rows = []
+        if before:
+            rows.append([('removed', '\n'.join(before))])
+        if after:
+            rows.append([('added', '\n'.join(after))])
+        return rows
+
+    rows = []
+    for old, new in zip(before, after):
+        a, b = _WORD.findall(old), _WORD.findall(new)
+        parts = []
+        for tag, i, j, k, l in difflib.SequenceMatcher(None, a, b).get_opcodes():
+            if tag == 'equal':
+                parts.append(('same', ''.join(b[k:l])))
+            else:
+                if i < j:
+                    parts.append(('removed', ''.join(a[i:j])))
+                if k < l:
+                    parts.append(('added', ''.join(b[k:l])))
+        if any(kind == 'same' and re.search(r'\w', text) for kind, text in parts):
+            rows.append(parts)
+        else:
+            rows.extend([[('removed', old)], [('added', new)]])
+    return rows
+
+
+def _inline_diff(old, current):
+    hunks = []
+    for group in difflib.SequenceMatcher(None, old, current).get_grouped_opcodes(2):
+        rows = []
+        for tag, i, j, k, l in group:
+            if tag == 'equal':
+                context = '\n'.join(current[k:l]).strip('\n')
+                if context:
+                    rows.append({'context': context})
+            else:
+                rows.append({'change': _changed_rows(old[i:j], current[k:l])})
+        hunks.append(rows)
+    return hunks
+
+
+def change_detail(store, ident):
+    with store.lock:
+        row, old, current = _pending_versions(store, ident)
+    before, after = _body_lines(old), _body_lines(current)
+    diff = '\n'.join(difflib.unified_diff(before, after, fromfile='Previous brief', tofile='Current brief', lineterm=''))
+    return {**row, 'diff': diff or 'No prose changes; only saved metadata changed.',
+            'inline_diff': _inline_diff(before, after)}
 
 
 def resolve_change(store,data):
     with store.lock:
-        detail=change_detail(store,data.get('id'))
-        current=store.path(detail['path']).read_text()
-        if data.get('hash')!=digest(current):
+        detail, original, current = _pending_versions(store, data.get('id'))
+        if data.get('hash') != detail['current_hash']:
             raise ValueError('this needs the current brief reopened; it changed after you viewed the update')
         rows=_load(store);row=rows[detail['id']]
         action=data.get('action')
         if action=='undo':
             if not detail['can_undo']:
                 raise ValueError('this needs a manual comparison; later edits prevent automatic Undo')
-            original=store.path(detail['history']).read_text().split(MARKER,1)[1]
-            row['undo_history']=_history(store,row['ticker'],'undo-'+uid(),current)
-            store.write(row['path'],original)
+            row['undo_history'] = _history(store, row['ticker'], 'undo-' + uid(), current.decode('utf-8'))
+            store.write(row['path'], original.decode('utf-8'))
             row['status']='undone'
         elif action=='accept':
             row['status']='accepted'

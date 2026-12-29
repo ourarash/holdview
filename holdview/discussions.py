@@ -52,7 +52,8 @@ def brief_from_answer(store, data):
     return dict(path=path,record=record,ticker=ticker,body=body,payload=payload,expected=expected)
 
 
-def discussion_context(store, data):
+def original_context(store, data):
+    """Read the immutable inputs a research conversation started with."""
     origin = data.get('discussion_origin') or {}
     previous = data.get('discussion_previous')
     if previous:
@@ -97,12 +98,17 @@ def discussion_context(store, data):
         payload['discussion_document'] = {'path': path, 'hash': checksum, 'created': record.get('created'), 'body': body}
         provenance = {'continued_from': path, 'continued_hash': checksum, 'original_evidence': record.get('evidence'),
                       'brief_hash':checksum if path.startswith('briefs/') else record.get('brief_hash')}
+    return payload, provenance
+
+
+def discussion_context(store, data):
+    payload, provenance = original_context(store, data)
     # New attachments are explicitly separate from the original facts.
     from .claims.research import fit_reports
     additions = fit_reports(attach_context(store, data.get('attachments') or [], max_characters=None),
                             data.get('question', ''), limit=120_000)
     payload['added_for_discussion'] = additions
-    provenance.update(discussion_origin=origin,
+    provenance.update(discussion_origin=data.get('discussion_origin') or {},
                       attachments=[{k:v for k,v in r.items() if k!='text'} for r in additions])
     return json.dumps(payload, default=str), provenance
 

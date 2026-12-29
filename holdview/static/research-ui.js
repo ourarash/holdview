@@ -54,7 +54,16 @@ export function setupResearchTools({
           (mode === "workspace" ? "/api/search?q=" : "/api/symbols?q=") + encodeURIComponent(query),
         );
         if (seq !== sequence || !target.isConnected) return;
-        for (const item of result.results) {
+        const rows = result.results.flatMap((item) =>
+          item.passages?.map((passage, index, passages) => ({
+            ...item,
+            snippet: passage.snippet,
+            section: passage.section,
+            passage: { ...passage, query, index, total: passages.length },
+            label: passages.length > 1 ? `Match ${index + 1} of ${passages.length}` : item.type,
+          })) ?? [item],
+        );
+        for (const item of rows) {
           const button = document.createElement("button");
           button.className = "triage-row search-hit";
           button.innerHTML =
@@ -62,17 +71,18 @@ export function setupResearchTools({
               ? `<div><strong>` +
                 `${esc(item.name)}` +
                 `${item.page ? " · p." + item.page : ""}` +
+                `${item.section ? " · " + esc(item.section) : ""}` +
                 `</strong><small>` +
                 `${esc(item.snippet)}` +
                 `</small></div><span class="tree-tag">` +
-                `${esc(item.type)}` +
+                `${esc(item.label || item.type)}` +
                 `</span>`
               : `<div><strong>${esc(item.ticker)} · ${esc(item.name)}</strong><small>${esc(item.exchange)}</small></div>`;
           button.onclick = () => {
             $("#modal").close();
             if (mode !== "workspace") openTickerChart(item.ticker);
             else if (item.type === "pdf") openPdf(item.path, item.page || 1);
-            else openFile(item.path);
+            else openFile(item.path, item.passage);
           };
           target.append(button);
         }
@@ -111,7 +121,14 @@ export function setupResearchTools({
       // The search may have closed while results were loading (Enter opened a stock); nothing left to move through.
       const list=$("#searchResults");if(!list)return;
       const choices=[...list.querySelectorAll("button")];
-      if(["ArrowDown","ArrowUp"].includes(e.key) && choices.length){e.preventDefault();selected=(selected+(e.key==="ArrowDown"?1:-1)+choices.length)%choices.length;choices.forEach((b,i)=>b.classList.toggle("search-selected",i===selected));choices[selected].scrollIntoView({block:"nearest"});return;}
+      if (["ArrowDown", "ArrowUp"].includes(e.key) && choices.length) {
+        const forward = e.key === "ArrowDown";
+        selected = selected < 0 ? (forward ? 0 : choices.length - 1)
+          : (selected + (forward ? 1 : -1) + choices.length) % choices.length;
+        choices.forEach((button, index) => button.classList.toggle("search-selected", index === selected));
+        choices[selected].scrollIntoView({ block: "nearest" });
+        return;
+      }
       if(e.key==="Enter" && selected>=0 && choices[selected]){e.preventDefault();choices[selected].click();return;}
       if(e.key==="Enter") {const exact=choices.find(b=>b.dataset.command?.toLowerCase()===e.target.value.trim().toLowerCase());if(exact){e.preventDefault();exact.click();return;}}
       if (

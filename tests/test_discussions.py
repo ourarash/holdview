@@ -6,6 +6,55 @@ from holdview.discussions import discussion_context, save_answer
 from holdview.store import digest, markdown_record, read_record
 
 
+def test_context_preview_reads_position_dates_and_only_source_metadata(store):
+    from holdview.chat_context import preview_context
+
+    store.put_rows('snapshots/index.csv', [{'id': 'latest', 'created': '2026-12-01T12:00:00Z'}])
+    store.put_rows('snapshots/latest-accounts.csv', [{'as_of': '2026-11-26'}, {'as_of': '2026-11-30'}])
+    attachments = [{'path': 'research/draft.pdf', 'label': 'Draft source', 'page': 2, 'selection': 'Selected text'}]
+    live = preview_context(store, {'attachments': attachments})
+    assert live == {
+        'positions_dates': ['2026-11-26', '2026-11-30'],
+        'original_sources': [],
+        'attached_sources': [{'name': 'Draft source', 'page': 2, 'selection': True}],
+    }
+
+    pack = {
+        'as_of': '2026-10-15',
+        'portfolio_summary': {'accounts': [{'as_of': '2026-10-11'}]},
+        'attachments': [{'path': 'research/original.pdf', 'name': 'Original source', 'text': 'Full contents'}],
+    }
+    evidence = 'reviews/evidence-preview.md'
+    path = 'reviews/review-TEST-preview.md'
+    store.write(evidence, markdown_record({}, '```json\n' + json.dumps(pack) + '\n```'))
+    store.write(path, markdown_record({'kind': 'review', 'evidence': evidence}, 'Original review'))
+    frozen = preview_context(store, {
+        'discussion_origin': {'path': path, 'hash': digest(store.path(path).read_bytes())},
+        'attachments': attachments,
+    })
+    assert frozen['positions_dates'] == ['2026-10-11']
+    assert frozen['original_sources'] == [{'name': 'Original source', 'page': None, 'selection': False}]
+    assert frozen['attached_sources'] == live['attached_sources']
+    assert not store.path('portfolio/tax-facts.md').exists()
+
+
+def test_attached_markdown_passage_supplies_only_the_selected_text(store):
+    from holdview.chat_context import describe
+    from holdview.research import attach_context
+
+    path = 'briefs/TEST.md'
+    store.write(path, 'Context before the passage.\n\n**Margins** fell 2%.\n\nContext after the passage.')
+    attachment = {
+        'path': path, 'hash': digest(store.path(path).read_bytes()), 'selection': 'Margins fell 2%.',
+    }
+    sources = attach_context(store, [attachment])
+    assert sources == [{'path': path, 'hash': attachment['hash'], 'text': 'Margins fell 2%.', 'selection': True}]
+    assert describe(store, {'attachments': sources})['sources'][0]['quote'] == 'Margins fell 2%.'
+    store.write(path, 'A later version.')
+    with pytest.raises(ValueError, match='source has changed'):
+        attach_context(store, [attachment])
+
+
 def test_starting_from_a_saved_followup_keeps_its_added_sources(store):
     original={'path':'research/original.pdf','hash':'original','text':'Original frozen source'}
     added={'path':'notes/added.md','hash':'added','text':'Source added before saving this review'}

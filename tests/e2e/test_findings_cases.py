@@ -92,6 +92,17 @@ def test_case_chat_is_nonmodal_at_phone_width(browser_page, app):
     main = page.locator('.main-area').bounding_box()
     chat = page.locator('#discussPanel').bounding_box()
     assert main['y']+main['height'] <= chat['y']+1
+    trigger = page.get_by_role('button', name='Preview prompt context', exact=True)
+    trigger.click()
+    preview = page.get_by_role('dialog', name='Context for your next message', exact=True)
+    expect(preview).to_contain_text(case['title'])
+    expect(preview).to_contain_text(app['store'].snapshot()['accounts'][0]['as_of'])
+    expect(preview.get_by_role('button', name='Open full inspector')).to_be_in_viewport()
+    page.get_by_role('tab', name='Group', exact=True).click()
+    expect(preview).to_be_hidden()
+    trigger.click()
+    expect(preview).to_contain_text(case['title'])
+    expect(preview.get_by_role('button', name='Open full inspector')).to_be_in_viewport()
 
 
 def test_findings_default_to_attention_and_clear_checks_have_no_priority_badge(browser_page, app):
@@ -319,8 +330,20 @@ def test_global_reply_can_be_kept_in_a_new_case(browser_page, app):
     page.locator('#chatInput').fill('Explain the basic portfolio issues in plain English.')
     page.locator('#sendChat').click()
     reply = page.locator('#chatLog .chat-message-card:not(.user)').last
-    expect(reply.get_by_text('Copy as comment', exact=True).first).to_be_visible(timeout=20000)
-    reply.locator('.message-copy-picker > summary').click()
+    copy = reply.locator('.message-copy-picker > summary')
+    keep = reply.locator('.keep-finding-picker > summary')
+    expect(copy).to_be_visible(timeout=20000)
+    assert abs(copy.bounding_box()['y'] - keep.bounding_box()['y']) < 1
+    expect(page.locator('#chatLog .chat-save-actions')).to_have_count(0)
+    paragraph = reply.locator('.markdown p').first
+    paragraph.evaluate('(el) => getSelection().selectAllChildren(el)')
+    keep.click()
+    expect(reply.get_by_role('textbox', name='Selected passage')).to_have_value(paragraph.inner_text())
+    keep.press('Escape')
+    expect(reply.locator('[data-keep-form]')).to_be_hidden()
+    expect(keep).to_be_focused()
+    expect(page.locator('#discussPanel')).to_be_visible()
+    copy.click()
     reply.get_by_role('button', name='Copy as comment', exact=True).click()
     expect(page.locator('.case-ticket')).to_be_visible()
     expect(page.locator('#discussPanel #chatInput')).to_be_visible()

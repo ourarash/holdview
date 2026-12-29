@@ -13,6 +13,40 @@ def frozen_pack(store, path):
         raise ValueError('this needs the structured facts saved with this review; this older file contains only text') from None
 
 
+def preview_context(store, data):
+    """Show dates and source labels without rebuilding facts or opening attached files."""
+    originals = []
+    if data.get('discussion_origin'):
+        from .discussions import original_context
+        payload, _ = original_context(store, data)
+        snapshot = (payload.get('portfolio') or {}).get('snapshot') or {}
+        summary = payload.get('portfolio_summary') or {}
+        accounts = snapshot.get('accounts', []) if isinstance(snapshot, dict) and 'accounts' in snapshot else summary.get('accounts', [])
+        originals = payload.get('attachments') or []
+        if payload.get('capture'):
+            originals = [*originals, {'name': 'Saved original post'}]
+    else:
+        snapshots = store.rows('snapshots/index.csv')
+        accounts = store.rows(f"snapshots/{snapshots[-1]['id']}-accounts.csv") if snapshots else []
+
+    reports = {r['path']: r['name'] for r in store.rows('research/index.csv')}
+
+    def sources(rows):
+        items = []
+        for row in rows:
+            path = row.get('path') or ''
+            name = row.get('label') or row.get('name') or reports.get(path) or path.rsplit('/', 1)[-1]
+            if name:
+                items.append({'name': name, 'page': row.get('page'), 'selection': bool(row.get('selection'))})
+        return items
+
+    return {
+        'positions_dates': sorted({row['as_of'] for row in (accounts or []) if row.get('as_of')}),
+        'original_sources': sources(originals),
+        'attached_sources': sources(data.get('attachments') or []),
+    }
+
+
 def record_turn(store, job, data, prompt, role, agent, model, effort, instructions):
     """Called immediately before the runner, including for turns that later fail."""
     path = f"chats/context-{job['id']}-{re.sub('[^a-z0-9-]', '-', role.lower())}.json"
@@ -54,16 +88,18 @@ def describe(store, payload, origin=None, **turn):
             known = reports.get(path, {})
             exists = target.is_file()
             matches = exists and (not row.get('hash') or digest(target.read_bytes()) == row['hash'])
+            selection = row.get('selection')
+            quote = selection if isinstance(selection, str) else row.get('text') if selection else None
             sources.append({k: row.get(k) or known.get(k) for k in ('hash', 'page', 'report_date', 'captured', 'source_url')} | {
                 'path': path, 'name': row.get('name') or known.get('name') or target.name,
-                'scope': scope, 'selection': bool(row.get('selection')), 'available': matches,
+                'scope': scope, 'selection': bool(selection), 'quote': quote, 'available': matches,
                 'status': 'Available' if matches else 'Original file changed' if exists else 'File missing'})
     if payload.get('capture'):
         capture = payload['capture']
         sources.append({'scope': 'original', 'name': 'Saved original post', 'path': '',
             'source_url': capture.get('url'), 'captured': capture.get('created'),
             'text': capture.get('text'), 'available': True, 'status': 'Saved capture'})
-    portfolio = payload.get('portfolio') or {}
+    portfolio = payload.get('portfolio') or payload.get('portfolio_summary') or {}
     snapshot = portfolio.get('snapshot') or {}
     return {'origin': origin, 'as_of': payload.get('as_of'), 'sources': sources,
         'portfolio': {'total': portfolio.get('total'), 'as_of': snapshot.get('created') if isinstance(snapshot, dict) else None,

@@ -40,6 +40,37 @@ pre.diagram-pending{font-size:0;min-height:45px}pre.diagram-pending:before{conte
 .brief-reader .claim-pill,.job-workspace .claim-pill { font:500 10px/1.5 var(--font-reading); border-radius:5px; padding:2px 6px; box-shadow:none; background:transparent; color:var(--text-muted); white-space:normal; }
 .brief-reader .claim-pill svg,.job-workspace .claim-pill svg { width:12px; height:12px; }
 .brief-reader p>.claim-pill:first-child { display:table; margin-bottom:7px; }
+.search-match-controls {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 12px auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-card);
+}
+.search-match-controls output {
+  min-width: 10ch;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.search-match-controls button:disabled { cursor: default; }
+.search-passage-highlight {
+  background: color-mix(in srgb, var(--primary), transparent 85%);
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+  border-radius: 3px;
+}
 .brief-context-note { margin:22px 0; color:var(--text-muted); font-size:12px; }
 .brief-section-heading { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:12px; margin-top:30px; }
 .brief-section-heading h3 { font-size:16px; margin:0; }
@@ -162,3 +193,8 @@ button.brief-stance-chip{cursor:pointer}button.brief-stance-chip:hover{border-co
 .brief-stance-reason{font:13px/1.5 var(--font-reading);color:var(--text-main);min-width:0}
 @media(max-width:560px){.brief-stance-board{grid-template-columns:max-content minmax(0,1fr)}.brief-stance-reason{grid-column:1/-1;padding-top:0;border-top:0}}
 .brief-eyebrow-date{margin-left:10px;padding-left:10px;border-left:1px solid var(--border);letter-spacing:.4px;text-transform:none;font-weight:500;color:var(--text)}
+.passage-action {
+  position: fixed;
+  z-index: 100;
+  box-shadow: var(--shadow-card);
+}

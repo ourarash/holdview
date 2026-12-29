@@ -15,11 +15,15 @@ export function patchLog(log,html) {
   incoming.forEach((next,index)=>{
     const current=old[index];
     if(!current){log.append(next);return;}
+    const open = [...current.querySelectorAll('details[open]')].map(d => d.querySelector('summary')?.textContent);
+    if (open.length) {
+      for (const details of next.querySelectorAll('details')) {
+        if (open.includes(details.querySelector('summary')?.textContent)) details.open = true;
+      }
+    }
     if(current.outerHTML===next.outerHTML)return;
     const selection=getSelection();
     if(selection && !selection.isCollapsed && current.contains(selection.anchorNode)){log._deferred=true;return;}
-    const open=[...current.querySelectorAll('details[open]')].map(d=>d.querySelector('summary')?.textContent);
-    for(const d of next.querySelectorAll('details'))if(open.includes(d.querySelector('summary')?.textContent))d.open=true;
     current.replaceWith(next);
   });
   old.slice(incoming.length).forEach(el=>el.remove());

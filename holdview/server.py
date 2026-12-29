@@ -560,9 +560,11 @@ class App:
             from . import pdf_clips
             return getattr(pdf_clips, route.rsplit('/', 1)[1])(s, data)
         if route == '/api/discussion/context':
-            from .chat_context import describe, saved_turn
+            from .chat_context import describe, preview_context, saved_turn
             if data.get('context_path'):
                 return saved_turn(s, data['context_path'])
+            if data.get('preview'):
+                return preview_context(s, data)
             origin = data.get('discussion_origin')
             if origin:
                 from .discussions import discussion_context
@@ -1033,9 +1035,10 @@ def make_server(app, port=0, *, remote_only=False):
                         if q.get('expected_hash') and digest(content) != q['expected_hash'][0]:
                             raise ValueError('The original PDF version changed. Reopen it from your library.')
                         return self.send(content, content_type="application/pdf")
-                    text = target.read_text(encoding="utf-8")
+                    source = target.read_bytes()
+                    text = source.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
                     metadata = {}
-                    if relative.startswith('reviews/') and target.suffix == '.md':
+                    if relative.startswith(('reviews/', 'filings/text/')) and target.suffix == '.md':
                         metadata = read_record(target)[0]
                     if relative.startswith('briefs/') and target.suffix == '.md':
                         saved, brief_body = read_record(target)
@@ -1051,7 +1054,8 @@ def make_server(app, port=0, *, remote_only=False):
                                 row = None
                             if row:
                                 metadata['brief_price'] = {'price': row['price'], 'as_of': row.get('as_of', '')}
-                    return self.send({"path": relative, "content": text, "hash": digest(text), 'metadata': metadata, **file_capabilities(relative)})
+                    return self.send({"path": relative, "content": text, "hash": digest(text), "source_hash": digest(source),
+                                      'metadata': metadata, **file_capabilities(relative)})
                 if path.path == '/api/research/document':
                     target = app.store.path(q['path'][0])
                     document = next((row for row in app.store.rows('research/index.csv')

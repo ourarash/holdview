@@ -92,6 +92,92 @@ def test_workspace_controls_fit_and_agents_remain_reachable(browser_page, width,
     expect(launcher).to_be_focused()
 
 
+def test_chat_composer_shows_its_prompt_grows_and_resizes_from_the_keyboard(browser_page):
+    page = browser_page
+    page.get_by_role('button', name='Toggle agents', exact=True).click()
+    editor = page.get_by_role('textbox', name='Message agent', exact=True)
+    handle = page.get_by_role('separator', name='Resize chat box height')
+    expect(editor).to_have_attribute('aria-placeholder', 'Ask about your investments…')
+    assert editor.evaluate('(el) => getComputedStyle(el, "::before").content') == '"Ask about your investments…"'
+    expect(handle).to_have_attribute('aria-valuenow', '42')
+
+    editor.fill('Which risks should I focus on?\nCheck concentration.\nExplain the cash position.')
+    assert editor.evaluate('(el) => getComputedStyle(el, "::before").content') == 'none'
+    draft_height = editor.evaluate('(el) => el.offsetHeight')
+    assert draft_height > 42
+
+    handle.press('ArrowUp')
+    expect(handle).to_have_attribute('aria-valuenow', str(draft_height + 12))
+    handle.press('Enter')
+    expect(handle).to_have_attribute('aria-valuenow', str(draft_height))
+    editor.fill('')
+    expect(handle).to_have_attribute('aria-valuenow', '42')
+
+
+@pytest.mark.parametrize('width', [320, 1440])
+def test_conversation_history_searches_tickers_and_messages_and_opens_with_keys(browser_page, app, width):
+    from holdview.store import markdown_record
+
+    page = browser_page
+    seeds = [
+        ('margin', 'NVDA', 'Margin outlook', 'Later estimates include higher costs.', 'codex'),
+        ('revenue', 'NVDA', 'Revenue outlook', 'Earlier estimates assume lower growth.', 'codex'),
+        ('cloud', 'MSFT', 'Cloud estimates', 'Azure revenue is growing.', 'codex'),
+        ('other', 'NVDA', 'A Claude conversation', 'Other estimates.', 'claude'),
+        ('legacy', '', 'Portfolio notes', 'A chat without a ticker.', 'codex'),
+    ]
+    for index, (key, ticker, title, answer, agent) in enumerate(seeds):
+        app['store'].write(f'chats/{key}.md', markdown_record({
+            'kind': 'chat', 'agent': agent, 'title': title, 'ticker': ticker,
+            'question': title, 'conversation_id': key, 'created': f'2026-06-{20 - index}T12:00:00Z',
+        }, answer))
+
+    page.set_viewport_size({'width': width, 'height': 740})
+    launcher = page.get_by_role('button', name='Toggle agents', exact=True)
+    launcher.click()
+    trigger = page.get_by_role('button', name='Conversation history', exact=True)
+    trigger.click()
+    history = page.get_by_role('dialog', name='Conversation history', exact=True)
+    search = history.get_by_role('searchbox', name='Search conversations')
+    rows = history.locator('[data-history-index]')
+    expect(search).to_be_focused()
+    expect(rows).to_have_count(4)
+    expect(rows.filter(has_text='Portfolio notes').locator('.ticker-pill')).to_have_count(0)
+    box = history.bounding_box()
+    assert 0 <= box['x'] and box['x'] + box['width'] <= width
+
+    search.fill('nVdA estimates')
+    expect(rows).to_have_count(2)
+    expect(history.locator('.ticker-pill')).to_have_text(['NVDA', 'NVDA'])
+    search.press('ArrowDown')
+    expect(history.locator('.is-highlighted')).to_contain_text('Revenue outlook')
+    search.press('ArrowUp')
+    expect(history.locator('.is-highlighted')).to_contain_text('Margin outlook')
+    expect(search).to_be_focused()
+    search.press('Escape')
+    expect(history).to_be_hidden()
+    expect(trigger).to_be_focused()
+    expect(launcher).to_have_attribute('aria-expanded', 'true')
+
+    trigger.click()
+    expect(search).to_have_value('')
+    search.fill('not-a-saved-conversation')
+    expect(history).to_contain_text('No matching conversations.')
+    search.fill('MSFT')
+    expect(rows).to_have_count(1)
+    history.get_by_role('button', name='Delete Cloud estimates').click()
+    history.get_by_role('button', name='Delete', exact=True).click()
+    expect(history).to_contain_text('No matching conversations.')
+    assert app['store'].path('archive/chats/cloud.md').is_file()
+
+    search.fill('NVDA estimates')
+    search.press('ArrowDown')
+    search.press('Enter')
+    expect(history).to_be_hidden()
+    expect(page.locator('#chatLog')).to_contain_text('Earlier estimates assume lower growth.')
+    expect(page.get_by_role('textbox', name='Message agent', exact=True)).to_be_focused()
+
+
 def test_escape_dismisses_the_model_picker_before_agents(browser_page):
     page = browser_page
     launcher = page.get_by_role('button', name='Toggle agents', exact=True)
@@ -103,6 +189,34 @@ def test_escape_dismisses_the_model_picker_before_agents(browser_page):
     expect(launcher).to_have_attribute('aria-expanded', 'true')
     page.keyboard.press('Escape')
     expect(launcher).to_have_attribute('aria-expanded', 'false')
+
+
+def test_context_preview_shows_ticker_position_date_and_opens_the_inspector(browser_page, app):
+    page = browser_page
+    page.goto(app['url'] + '/#view=ticker&ticker=NVDA&tab=brief')
+    launcher = page.get_by_role('button', name='Toggle agents', exact=True)
+    launcher.click()
+    trigger = page.get_by_role('button', name='Preview prompt context', exact=True)
+    trigger.click()
+    preview = page.get_by_role('dialog', name='Context for your next message', exact=True)
+    expect(preview).to_contain_text('NVDA')
+    expect(preview).to_contain_text('Positions as of')
+    expect(preview).to_contain_text(app['store'].snapshot()['accounts'][0]['as_of'])
+    expect(preview).to_contain_text('No sources attached.')
+    expect(page.locator('#modal')).to_be_hidden()
+    page.keyboard.press('Escape')
+    expect(preview).to_be_hidden()
+    expect(trigger).to_be_focused()
+    expect(launcher).to_have_attribute('aria-expanded', 'true')
+
+    trigger.click()
+    page.locator('#chatInputEditor').click()
+    expect(preview).to_be_hidden()
+    trigger.click()
+    preview.get_by_role('button', name='Open full inspector', exact=True).click()
+    expect(preview).to_be_hidden()
+    inspector = page.get_by_role('dialog', name='Conversation context', exact=True)
+    expect(inspector).to_contain_text('Saved portfolio and investing preferences')
 
 
 def test_phone_tools_support_theme_privacy_and_claim_navigation(browser_page, tmp_path):
