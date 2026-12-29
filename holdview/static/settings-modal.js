@@ -1,4 +1,4 @@
-import { restartRowHtml, wireRestartRow } from "./restart-ui.js";
+import { keepRestartPillOnTop, restartRowHtml, wireRestartRow } from "./restart-ui.js";
 
 const WIDTH_KEY = "holdview-settings-width";
 const HEIGHT_KEY = "holdview-settings-height";
@@ -533,6 +533,7 @@ export function setupSettingsModal({ state, api, esc, refresh, toast, onThemeCha
     renderBody();
     updateSaveButton("Save changes");
     if (!el.open) el.showModal();
+    keepRestartPillOnTop();
     $("#settingsTab-" + activeTab, el)?.focus({ preventScroll: true });
   }
 

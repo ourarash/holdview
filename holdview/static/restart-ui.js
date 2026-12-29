@@ -1,4 +1,4 @@
-// Inline Restart Holdview flow matching Proseview's Settings > Restart control.
+// Inline Restart Holdview flow matching Proseview's animated Settings > Restart control.
 export const RESTART_DONE_KEY = "holdview-restarted-at";
 
 const RESTART_TIP =
@@ -9,6 +9,9 @@ const RESTART_TIP =
 const RESTART_ARIA =
   "Restarts the server so code changes take effect, then reloads this page. " +
   "Same workspace, options and port. Waits until no agent is working and nothing is left unsaved.";
+
+// Tracks an in-flight restart so reopening Settings or toggling the menu keeps UI in sync.
+let activeRestart = null;
 
 export function pageSessionToken() {
   return document.querySelector('meta[name="holdview-session"]')?.content || "";
@@ -41,6 +44,138 @@ export function restartRowHtml({ idPrefix = "restartHoldview", compact = false }
   );
 }
 
+function restartSpinnerSvg() {
+  return (
+    '<svg class="hv-restart-spinner" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+    '<circle class="hv-restart-track" cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.75"></circle>' +
+    '<circle class="hv-restart-arc" cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.75"></circle>' +
+    "</svg>"
+  );
+}
+
+function restartCheckSvg() {
+  return (
+    '<svg class="hv-restart-check" viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
+    '<path class="hv-restart-check-path" d="M3.5 8.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path>' +
+    "</svg>"
+  );
+}
+
+function setRestartButtonVisual(btn, state) {
+  if (!btn) return;
+  if (state === "restarting") {
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.classList.add("hv-restarting");
+    btn.classList.remove("is-ready");
+    btn.innerHTML = restartSpinnerSvg() + "<span>Restarting</span>";
+    return;
+  }
+  if (state === "ready") {
+    btn.disabled = true;
+    btn.removeAttribute("aria-busy");
+    btn.classList.add("hv-restarting", "is-ready");
+    btn.innerHTML = restartCheckSvg() + "<span>Back online</span>";
+    return;
+  }
+  btn.disabled = false;
+  btn.removeAttribute("aria-busy");
+  btn.classList.remove("hv-restarting", "is-ready");
+  btn.textContent = "Restart";
+}
+
+function swapText(el, text) {
+  if (!el || el.textContent === text) return;
+  el.textContent = text;
+  el.classList.remove("hv-restart-msg-swap");
+  void el.offsetWidth;
+  el.classList.add("hv-restart-msg-swap");
+}
+
+function syncAllRows() {
+  document.querySelectorAll(".restart-row").forEach((row) => {
+    const btn = row.querySelector("[data-restart-btn]");
+    const msg = row.querySelector("[data-restart-msg]");
+    if (!activeRestart) {
+      setRestartButtonVisual(btn, "idle");
+      return;
+    }
+    setRestartButtonVisual(btn, activeRestart.buttonState);
+    if (msg) {
+      if (activeRestart.animate) swapText(msg, activeRestart.rowMsg);
+      else {
+        msg.classList.remove("hv-restart-msg-swap");
+        msg.textContent = activeRestart.rowMsg;
+      }
+    }
+  });
+}
+
+function showRestartPill(state, title, phase) {
+  let pill = document.getElementById("hvRestartPill");
+  if (!pill) {
+    pill = document.createElement("div");
+    pill.id = "hvRestartPill";
+    pill.className = "hv-restart-pill";
+    pill.setAttribute("role", "status");
+    pill.setAttribute("aria-live", "polite");
+    if (typeof pill.showPopover === "function") {
+      pill.setAttribute("popover", "manual");
+    }
+    pill.innerHTML =
+      '<span class="hv-restart-pill-icon" aria-hidden="true"></span>' +
+      '<span class="hv-restart-pill-copy">' +
+      '<span class="hv-restart-pill-title"></span>' +
+      '<span class="hv-restart-pill-phase"></span>' +
+      "</span>";
+    document.body.append(pill);
+  }
+  const isReady = state === "ready";
+  const wasReady = pill.dataset.state === "ready";
+  pill.dataset.state = state;
+  pill.classList.toggle("is-ready", isReady);
+  const icon = pill.querySelector(".hv-restart-pill-icon");
+  if (icon && (icon.childElementCount === 0 || isReady !== wasReady)) {
+    icon.innerHTML = isReady ? restartCheckSvg() : restartSpinnerSvg();
+  }
+  const titleEl = pill.querySelector(".hv-restart-pill-title");
+  if (titleEl && titleEl.textContent !== title) titleEl.textContent = title;
+  const phaseEl = pill.querySelector(".hv-restart-pill-phase");
+  swapText(phaseEl, phase || "");
+  if (typeof pill.showPopover === "function") {
+    try {
+      if (!pill.matches(":popover-open")) pill.showPopover();
+    } catch {
+      pill.classList.add("is-open");
+    }
+  } else {
+    pill.classList.add("is-open");
+  }
+}
+
+export function keepRestartPillOnTop() {
+  const pill = document.getElementById("hvRestartPill");
+  if (!pill || typeof pill.showPopover !== "function") return;
+  try {
+    if (pill.matches(":popover-open")) {
+      pill.hidePopover();
+      pill.showPopover();
+    }
+  } catch {}
+}
+
+function hideRestartPill() {
+  const pill = document.getElementById("hvRestartPill");
+  if (!pill) return;
+  if (typeof pill.hidePopover === "function") {
+    try {
+      if (pill.matches(":popover-open")) pill.hidePopover();
+    } catch {}
+  }
+  pill.classList.remove("is-open", "is-ready");
+  pill.remove();
+}
+
 function confirmRestart(btn, msg) {
   return new Promise((resolve) => {
     if (!btn) {
@@ -60,7 +195,10 @@ function confirmRestart(btn, msg) {
     btn.before(confirm);
     btn.textContent = "Confirm restart";
     btn.classList.add("is-confirming");
-    if (msg) msg.textContent = "The page reloads when the server is back.";
+    if (msg) {
+      msg.classList.remove("hv-restart-msg-swap");
+      msg.textContent = "The page reloads when the server is back.";
+    }
     let settled = false;
     const close = (ok, refocus) => {
       if (settled) return;
@@ -111,12 +249,24 @@ export function wireRestartRow(container, { isPhone = () => false } = {}) {
   const msg = container.querySelector("[data-restart-msg]");
   if (!btn) return;
   container.dataset.restartWired = "1";
-  const say = (text) => {
-    if (msg) msg.textContent = text;
+
+  // Reflect an active restart immediately if this row mounts mid-restart (e.g., Settings reopened).
+  if (activeRestart) {
+    setRestartButtonVisual(btn, activeRestart.buttonState);
+    if (msg) msg.textContent = activeRestart.rowMsg;
+  }
+
+  const say = (text, animate = false) => {
+    if (!msg) return;
+    if (animate) swapText(msg, text);
+    else {
+      msg.classList.remove("hv-restart-msg-swap");
+      msg.textContent = text;
+    }
   };
-  let busy = false;
+
   btn.addEventListener("click", async () => {
-    if (busy || btn.classList.contains("is-confirming")) return;
+    if (activeRestart || btn.classList.contains("is-confirming")) return;
     const probe = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(probe);
     if (probe.defaultPrevented) {
@@ -124,9 +274,10 @@ export function wireRestartRow(container, { isPhone = () => false } = {}) {
       return;
     }
     if (!(await confirmRestart(btn, msg))) return;
-    busy = true;
-    btn.disabled = true;
-    say("Restarting…");
+
+    activeRestart = { buttonState: "restarting", rowMsg: "Restarting…", animate: false };
+    syncAllRows();
+
     const token = pageSessionToken();
     let data;
     try {
@@ -143,28 +294,55 @@ export function wireRestartRow(container, { isPhone = () => false } = {}) {
       data = { ok: false, error: "Could not reach Holdview." };
     }
     if (!data || !data.ok) {
-      busy = false;
-      btn.disabled = false;
+      activeRestart = null;
+      syncAllRows();
+      hideRestartPill();
       say((data && data.error) || "Could not restart.");
       return;
     }
+
     const started = Date.now();
     const sessionUrl = "/api/session?token=" + encodeURIComponent(token);
+    let phase = "";
+    const setPhase = (nextPhase, rowMsg, pillTitle, pillPhase, buttonState = "restarting") => {
+      if (phase === nextPhase) return;
+      phase = nextPhase;
+      activeRestart = { buttonState, rowMsg, animate: true };
+      syncAllRows();
+      showRestartPill(nextPhase === "ready" ? "ready" : "restarting", pillTitle, pillPhase);
+    };
+
+    setPhase("stopping", "Stopping server…", "Restarting Holdview", "Stopping server…");
+    const reducedMotion = Boolean(
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    );
+
     const poll = async () => {
+      let disconnected = false;
       try {
         const response = await fetch(sessionUrl, { cache: "no-store" });
         const state = response.ok ? await response.json() : null;
         if (state && state.ok && state.current === false) {
+          setPhase("ready", "Back online — reloading…", "Back online", "Reloading…", "ready");
           try {
             sessionStorage.setItem(RESTART_DONE_KEY, String(Date.now()));
           } catch {}
-          location.reload();
+          setTimeout(() => {
+            document.documentElement.classList.add("hv-reloading");
+            setTimeout(() => location.reload(), reducedMotion ? 0 : 120);
+          }, reducedMotion ? 160 : 380);
           return;
         }
-      } catch {}
+      } catch {
+        disconnected = true;
+      }
+      if ((disconnected || Date.now() - started >= 1200) && phase === "stopping") {
+        setPhase("starting", "Starting server…", "Restarting Holdview", "Starting server…");
+      }
       if (Date.now() - started > 60000) {
-        busy = false;
-        btn.disabled = false;
+        activeRestart = null;
+        syncAllRows();
+        hideRestartPill();
         say(
           isPhone()
             ? "Holdview did not come back. Start it again on your Mac."
@@ -172,9 +350,9 @@ export function wireRestartRow(container, { isPhone = () => false } = {}) {
         );
         return;
       }
-      setTimeout(poll, 500);
+      setTimeout(poll, 350);
     };
-    setTimeout(poll, 500);
+    setTimeout(poll, 300);
   });
 }
 
