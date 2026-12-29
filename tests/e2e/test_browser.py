@@ -456,6 +456,7 @@ def test_review_progress_can_be_opened_reloaded_and_reopened_from_home(browser_p
 def test_phone_navigation_and_privacy(browser_page,app):
     page=browser_page
     page.set_viewport_size({'width':390,'height':844})
+    page.get_by_role('button',name='Toggle files',exact=True).click()
     page.get_by_role('button',name='Portfolio',exact=True).click()
     expect(page.get_by_role('heading',name='Portfolio',exact=True)).to_be_visible()
     page.locator('.workspace-options > summary').click()
@@ -530,17 +531,18 @@ def test_proseview_model_picker_keyboard_send_and_history(browser_page,app):
     page.get_by_role('tab',name='Codex',exact=True).click()
     expect(page.locator('#discussModelName')).to_have_text('Test reasoner')
     expect(page.locator('#discussModelEffort')).to_have_text('low')
-    page.locator('#chatInput').fill('Check my investment thesis')
-    page.locator('#chatInput').press('Shift+Enter')
-    page.locator('#chatInput').press('End')
-    page.locator('#chatInput').press('x')
-    expect(page.locator('#chatInput')).to_have_value('Check my investment thesis\nx')
+    composer = page.locator('#chatInputEditor')
+    composer.fill('Check my investment thesis')
+    composer.press('Shift+Enter')
+    composer.press('x')
+    expect(composer).to_have_text('Check my investment thesisx')
+    expect(composer.locator('br')).to_have_count(1)
     with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/jobs')) as submitted:
         page.locator('#chatInput').press('Enter')
     assert submitted.value.post_data_json['model']=='test-reasoner'
     assert submitted.value.post_data_json['effort']=='low'
     expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
-    expect(page.locator('#sendChat')).to_be_enabled()
+    expect(page.locator('#chatLog')).to_have_attribute('aria-busy', 'false')
     page.reload()
     expect(page.locator('#chatLog')).to_contain_text('Check my investment thesis')
     expect(page.locator('#discussModelEffort')).to_have_text('low')
@@ -559,7 +561,7 @@ def test_send_to_group_profiles_targeted_followup_and_reopen(browser_page,app):
     page.locator('#chatInput').fill('Review concentration using the supplied policy')
     page.locator('#chatInput').press('Enter')
     expect(page.locator('#chatLog')).to_contain_text('No trade was placed',timeout=15000)
-    expect(page.locator('#sendChat')).to_be_enabled()
+    expect(page.locator('#chatLog')).to_have_attribute('aria-busy', 'false')
     page.get_by_role('button',name='More send options',exact=True).click()
     page.get_by_role('menuitem',name=re.compile('Send to Group')).click()
     expect(page.get_by_role('tab',name='Group',exact=True)).to_have_attribute('aria-selected','true')
@@ -585,12 +587,12 @@ def test_send_to_group_profiles_targeted_followup_and_reopen(browser_page,app):
     assert payload['participants'][1]['effort']=='low'
     assert len(payload['attachments'])==1
     expect(page.locator('#groupBody .markdown').filter(has_text='No trade was placed')).to_have_count(4,timeout=15000)
-    expect(page.locator('#groupSendBtn')).to_be_enabled()
+    expect(page.locator('#groupBody')).to_have_attribute('aria-busy', 'false')
     page.get_by_label('Group message recipient',exact=True).select_option('2')
     page.locator('#groupInput').fill('What evidence would change your answer?')
     page.locator('#groupInput').press('Enter')
     expect(page.locator('#groupBody .markdown').filter(has_text='No trade was placed')).to_have_count(5,timeout=15000)
-    expect(page.locator('#groupSendBtn')).to_be_enabled()
+    expect(page.locator('#groupBody')).to_have_attribute('aria-busy', 'false')
     saved=app['api']('/api/conversations?kind=group')['conversations']
     assert len(saved)==1
     assert len(saved[0]['messages'])==8
@@ -866,6 +868,7 @@ def test_chart_auto_refresh_stops_on_navigation_and_mobile_settings_fit(browser_
     page.get_by_role('textbox',name='Search',exact=True).fill('NVDA')
     page.get_by_role('textbox',name='Search',exact=True).press('Enter')
     expect(page.locator('#chartMount canvas').first).to_be_visible()
+    page.wait_for_function('document.querySelector("#chartMount")?.dataset.calculationsReady === "true"')
     if page.locator('.chart-settings').count() and page.locator('.chart-settings > summary').is_visible() and page.locator('.chart-settings').get_attribute('open') is None: page.locator('.chart-settings > summary').click()
     page.get_by_label('Auto refresh chart',exact=True).check()
     with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/prices/refresh')) as refreshed:
@@ -882,6 +885,7 @@ def test_chart_auto_refresh_stops_on_navigation_and_mobile_settings_fit(browser_
     page.get_by_label('sma50 period',exact=True).fill('20')
     page.get_by_role('button',name='Apply indicators',exact=True).click()
     expect(page.locator('#technicalFacts')).to_contain_text('SMA 20')
+    page.get_by_role('button',name='Toggle files',exact=True).click()
     page.get_by_role('button',name='Portfolio',exact=True).click()
     count=len(requests);page.clock.fast_forward(300001)
     assert len(requests)==count
@@ -933,7 +937,7 @@ def test_file_menus_rename_pdf_title_and_rich_editor_preserves_markdown(browser_
     page.get_by_role('button',name='New note',exact=True).click()
     page.get_by_role('textbox',name='Note filename',exact=True).fill('thesis.md')
     page.get_by_role('button',name='Create note',exact=True).click()
-    expect(page.locator('.ProseMirror')).to_be_visible()
+    expect(page.locator('#modal .ProseMirror')).to_be_visible()
     save_box=page.get_by_role('button',name='Save changes',exact=True).bounding_box()
     dialog_box=page.get_by_role('dialog').bounding_box()
     assert save_box['y']+save_box['height'] <= dialog_box['y']+dialog_box['height']
@@ -941,7 +945,7 @@ def test_file_menus_rename_pdf_title_and_rich_editor_preserves_markdown(browser_
     source=page.get_by_role('textbox',name='File content',exact=True)
     source.fill('# Thesis\n\n_Keep this formatting_\n\nLast paragraph.\n')
     page.get_by_role('tab',name='Rich text',exact=True).click()
-    paragraph=page.locator('.ProseMirror p').last
+    paragraph=page.locator('#modal .ProseMirror p').last
     paragraph.click();page.keyboard.press('End');page.keyboard.type(' Extra evidence.')
     page.get_by_role('button',name='Save changes',exact=True).click()
     expect(page.get_by_role('dialog')).not_to_be_visible()
@@ -1534,11 +1538,15 @@ def test_inbox_pdf_confirmation_can_fulfill_a_specific_request(browser_page,app,
     from holdview.demo import sample_pdf
     from holdview.evidence_requests import ingest_requests
     from test_evidence_requests import emit,suggestion
+    # Direct fixture writes must follow startup jobs that reconcile the request file.
+    browser_page.wait_for_load_state("networkidle")
     folder=tmp_path/'reports';folder.mkdir()
     pdf=folder/'NVDA-CFRA.pdf';pdf.write_bytes(sample_pdf())
     app['api']('/api/inbox/settings',{'folder':str(folder)})
     _,rows,_=ingest_requests(app['store'],emit([suggestion(source='merrill_research',need='CFRA research for NVDA',match={'provider':'CFRA'})]))
     page=browser_page;page.reload()
+    page.locator("#appShell:not([inert])").wait_for(state="attached")
+    expect(page.locator("#workspaceCacheStatus")).to_be_hidden()
     page.get_by_role('region',name='Downloads inbox').get_by_role('button',name='Review & import',exact=True).click()
     # The file name places it under NVDA (the stock the request is for); its details can still be edited.
     expect(page.locator('.inbox-group').filter(has_text='NVDA')).to_contain_text('stock matched from the file name')

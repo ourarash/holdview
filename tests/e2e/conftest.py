@@ -18,6 +18,7 @@ from holdview.store import Store
 FAKE_CODEX = r'''#!/usr/bin/env python3
 import json,sys,uuid
 thread='test-'+uuid.uuid4().hex
+instructions=''
 for line in sys.stdin:
     m=json.loads(line)
     if 'id' not in m:continue
@@ -25,14 +26,29 @@ for line in sys.stdin:
     result={}
     if method=='initialize':result={'userAgent':'Holdview test agent'}
     elif method=='account/read':result={'account':{'type':'chatgpt'},'requiresOpenaiAuth':False}
+    elif method=='skills/list':
+        import os
+        root=os.environ['CODEX_HOME']+'/skills/'
+        result={'data':[{'cwd':m.get('params',{}).get('cwds',[''])[0],'errors':[],'skills':[
+          {'name':'explain','path':root+'explain/SKILL.md','description':'Explain the evidence clearly','enabled':True,'scope':'user'},
+          {'name':'summarize','path':root+'summarize/SKILL.md','description':'Summarize the supplied research','enabled':True,'scope':'user'},
+          {'name':'disabled-skill','path':root+'disabled/SKILL.md','description':'Disabled skill','enabled':False,'scope':'user'}]}]}
     elif method=='model/list':result={'data':[{'id':'test-reasoner','displayName':'Test reasoner','description':'Reasoning model from the test CLI','defaultReasoningEffort':'high','supportedReasoningEfforts':[{'reasoningEffort':'low','description':'Quick'},{'reasoningEffort':'high','description':'Thorough'}]},{'id':'test-quick','displayName':'Test quick','supportedReasoningEfforts':[{'reasoningEffort':'low','description':'Quick'}]}],'default':{'model':'test-reasoner','effort':'high','source':'Test CLI settings'}}
-    elif method=='thread/start':result={'thread':{'id':thread},'model':m.get('params',{}).get('model') or 'test-reasoner'}
+    elif method=='thread/start':
+        instructions=m.get('params',{}).get('developerInstructions','')
+        result={'thread':{'id':thread},'model':m.get('params',{}).get('model') or 'test-reasoner'}
     elif method=='turn/start':result={'turn':{'id':'turn-1','status':'inProgress'}}
     print(json.dumps({'id':rid,'result':result}),flush=True)
     if method=='turn/start':
         prompt='\n'.join(item.get('text','') for item in m.get('params',{}).get('input',[]))
         failed='FAIL_REQUEST' in prompt
         text='## Decision summary\n\n[Inference] Review concentration against your policy. No trade was placed.\n\n### Missing evidence\n\nCurrent independent research is not supplied in this test.'
+        selected=[item['name'] for item in m.get('params',{}).get('input',[]) if item.get('type')=='skill']
+        if '# Explicitly selected skills for this turn' in instructions:
+            start=instructions.index('\n[',instructions.index('# Explicitly selected skills for this turn'))
+            documents,_=json.JSONDecoder().raw_decode(instructions[start:].lstrip())
+            selected += [item['name'] for item in documents]
+        if selected:text+='\n\nSelected skills: '+', '.join(selected)
         if 'holdview-events JSON' in prompt:
             from datetime import date,timedelta
             day=(date.today()-timedelta(days=60)).isoformat()
@@ -90,6 +106,11 @@ def app(tmp_path, request):
     bindir=tmp_path/'bin';bindir.mkdir()
     agent=bindir/'codex';agent.write_text(FAKE_CODEX);agent.chmod(0o755)
     codex_home=tmp_path/'codex-home';codex_home.mkdir()
+    for skill_name in ('explain', 'summarize'):
+        skill_dir=codex_home/'skills'/skill_name;skill_dir.mkdir(parents=True)
+        (skill_dir/'SKILL.md').write_text('---\nname: '+skill_name+'\ndescription: Synthetic test skill\n---\nUse concise paragraphs.')
+        shared=workspace/'.agents/skills';shared.mkdir(parents=True,exist_ok=True)
+        (shared/skill_name).symlink_to(skill_dir,target_is_directory=True)
     (codex_home/'models_cache.json').write_text(json.dumps({'models':[
         {'slug':'test-reasoner','tool_mode':'code_mode_only'},{'slug':'test-quick','tool_mode':'code_mode_only'}]}))
     port_file=tmp_path/'port'

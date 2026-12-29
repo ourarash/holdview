@@ -1,5 +1,6 @@
 import { sizeText, factsTable } from "./ui-format.js";
 import { fileTree } from "./file-tree.js";
+import { listCardSkeleton } from "./skeletons.js";
 
 // Proseview's row actions/context-menu pattern, adapted to Holdview documents.
 export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile, editFile, attach }) {
@@ -234,7 +235,7 @@ export function setupFilesUI({ state, api, esc, modal, toast, refresh, openFile,
     const loading = state.data.deferred?.includes("files");
     $("#fileTree").setAttribute("aria-busy", String(Boolean(loading)));
     $("#fileTree").innerHTML = (state.data.file_scan_error ? '<p class="help" role="status">Files could not be updated. Refresh to retry.</p>' : "") +
-      (loading && !state.data.files.length ? '<p class="help" role="status">Loading files…</p>' : fileTree({ files: state.data.files, state, esc }));
+      (loading && !state.data.files.length ? listCardSkeleton({ statusText: "Loading files…", rows: 5 }) : fileTree({ files: state.data.files, state, esc }));
     $("#workspaceLabel").textContent = state.data.workspace.split("/").pop();
     $("#workspaceLabel").title = state.data.workspace;
     if (!$("#showDataFiles")) {

@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from holdview.cases import create_case, get_case, list_cases, save_case, add_comment
-from holdview.findings import view, action
+from holdview.cases import create_case, get_case, list_cases, save_case, add_comment, delete_comment
+from holdview.findings import view, action, add_finding
 from holdview.portfolio import portfolio, pretrade
 from holdview.portfolio_audit import audit, facts
 from holdview.balances import tax_bucket
@@ -255,6 +255,25 @@ def test_case_save_refuses_stale_edits_and_paths(demo):
         save_case(demo, {'id': case['id'], 'hash': case['hash'], 'body': 'Old tab'})
     with pytest.raises(ValueError):
         get_case(demo, '../notes')
+
+
+def test_legacy_case_reference_supports_saving_and_editing_comments(demo):
+    from holdview.cases import edit_comment
+    from holdview.store import markdown_record, read_record
+    created = create_case(demo, {'title': 'Legacy case'})
+    old_path = demo.path(created['path'])
+    meta, body = read_record(old_path)
+    legacy_id = 'legacy-case-folder'
+    meta['id'] = legacy_id
+    old_path.parent.rename(demo.path('cases/'+legacy_id))
+    demo.write('cases/'+legacy_id+'/case.md', markdown_record(meta, body))
+    reference = created['number'].lower()
+    current = get_case(demo, reference)
+    saved = save_case(demo, {'id': reference, 'hash': current['hash'], 'priority': 'P2'})
+    assert saved['id'] == legacy_id and saved['priority'] == 'P2'
+    commented = add_comment(demo, {'id': reference, 'text': 'Original note'})
+    edited = edit_comment(demo, {'id': reference, 'path': commented['comments'][0]['path'], 'text': 'Edited note'})
+    assert edited['comments'][0]['body'].strip() == 'Edited note'
 
 
 @pytest.mark.parametrize('name,kind,expected', [('Roth 401(k)', 'IRA', 'tax_free'), ('HSA', 'IRA', 'tax_free'), ('Traditional IRA', 'IRA', 'tax_deferred'), ('Individual', 'taxable', 'taxable')])
@@ -512,3 +531,205 @@ def test_saving_or_reopening_a_case_acknowledges_a_flagged_change(demo, monkeypa
     save_case(demo, {'id': case['id'], 'hash': case['hash'], 'status': 'open'})
     assert not item(demo)['visible']
     assert any(h['note'].startswith('Reopened case') for h in demo.rows('findings/history.csv'))
+
+
+def test_last_checked_advances_without_rewriting_saved_review_state(demo, monkeypatch):
+    day = demo.today().isoformat()
+    p = portfolio(demo, raw=True)
+    monkeypatch.setattr('holdview.findings.now', lambda: day+'T16:05:00+00:00')
+    first = view(demo, p)
+    queue = demo.path('findings/queue.csv').read_bytes()
+    history = demo.path('findings/history.csv').read_bytes()
+    monkeypatch.setattr('holdview.findings.now', lambda: day+'T16:06:00+00:00')
+    second = view(demo, p)
+    assert all(i['last_checked'] == day+'T16:06:00+00:00' for i in second['findings'])
+    assert {i['id']: i['last_seen'] for i in first['findings']} == {i['id']: i['last_seen'] for i in second['findings']}
+    assert demo.path('findings/queue.csv').read_bytes() == queue
+    assert demo.path('findings/history.csv').read_bytes() == history
+
+
+def test_finding_data_dates_identify_the_sources_used_by_each_check(demo, monkeypatch):
+    p = portfolio(demo, raw=True)
+    account_dates = {}
+    lot_dates = {}
+    for n, account in enumerate(p['snapshot']['accounts']):
+        key = account['broker'], account['account']
+        account['as_of'] = account_dates[key] = ['2026-11-27', '2026-12-18'][n % 2]
+        account['lots_as_of'] = lot_dates[key] = ['2026-11-26', '2026-12-17'][n % 2]
+    for holding in p['holdings']:
+        for account in holding['accounts']:
+            account['price_as_of'] = account_dates[account['broker'], account['account']]
+    owner = next(h for h in p['holdings'] if h['ticker'] == 'NVDA')['accounts'][0]
+    key = owner['broker'], owner['account']
+    filed_on = (demo.today()-timedelta(days=1)).isoformat()
+    monkeypatch.setattr('holdview.findings.portfolio_events', lambda *args, **kwargs: [
+        dict(ticker='NVDA', kind='filing', date=filed_on, title='Serious filing', accession='dated-source', serious=True),
+        dict(ticker='NVDA', kind='tax_lot', date=demo.today().isoformat(), title='Lot timing', broker=key[0], account=key[1],
+             lot_id='dated-lot', long_term_on=(demo.today()+timedelta(days=5)).isoformat()),
+    ])
+    items = view(demo, p)['findings']
+    concentration = next(i for i in items if i['id'] == 'concentration:NVDA')
+    assert concentration['data_dates']['Holdings'] == sorted(set(account_dates.values()))
+    assert concentration['data_dates']['Prices'] == sorted(set(account_dates.values()))
+    account_finding = next(i for i in items if i['kind'] == 'data' and i['accounts'] == [dict(broker=key[0], account=key[1])])
+    assert account_finding['data_dates']['Holdings'] == [account_dates[key]]
+    assert account_finding['data_dates']['Prices'] == [account_dates[key]]
+    filing = next(i for i in items if i['kind'] == 'filing')
+    assert filing['data_dates'] == {'Filed': [filed_on]}
+    lot_wait = next(i for i in items if i['kind'] == 'ltcg_wait')
+    assert lot_wait['data_dates'] == {'Holdings': [account_dates[key]], 'Tax lots': [lot_dates[key]]}
+
+
+def test_missing_prices_do_not_appear_fresh_just_because_a_quote_date_exists(demo):
+    p = portfolio(demo, raw=True)
+    for holding in p['holdings']:
+        for account in holding['accounts']:
+            account.update(price=None, value=None, price_as_of=demo.today().isoformat())
+    p['values_complete'] = False
+    concentration = next(i for i in view(demo, p)['findings'] if i['id'] == 'concentration:NVDA')
+    assert concentration['state'] == 'unavailable'
+    assert concentration['data_dates']['Prices'] == ['']
+
+
+def test_concentration_prices_isolate_target_ticker_from_older_other_holdings(demo):
+    p = portfolio(demo, raw=True)
+    today_iso = demo.today().isoformat()
+    old_iso = '2026-11-27'
+    for holding in p['holdings']:
+        date_for_ticker = today_iso if holding['ticker'] == 'NVDA' else old_iso
+        for account in holding['accounts']:
+            account['price_as_of'] = date_for_ticker
+    concentration = next(i for i in view(demo, p)['findings'] if i['id'] == 'concentration:NVDA')
+    assert concentration['data_dates']['Prices'] == [today_iso]
+    assert concentration['data_dates']['Other portfolio prices'] == [old_iso, today_iso]
+
+
+def test_agent_suggestion_add_resolve_and_case_with_chat_provenance(demo):
+    from holdview.store import markdown_record
+    chat_path = 'chats/chat-review-1.md'
+    demo.write(chat_path, markdown_record({
+        'kind': 'chat',
+        'conversation_id': 'conv-review-1',
+        'agent': 'claude',
+        'model': 'claude-sonnet',
+        'created': '2026-12-20T09:00:00+00:00',
+        'question': 'Review my portfolio',
+        'history': [],
+    }, 'Consider reviewing fund overlap between account holdings.'), immutable=True)
+
+    added = add_finding(demo, {
+        'title': 'Check fund overlap',
+        'priority': 'P1',
+        'quote': 'Consider reviewing fund overlap between account holdings.',
+        'source': chat_path,
+        'message': 1,
+    })
+    item = added['finding']
+    assert item['id'].startswith('manual:')
+    assert item['class'] == 'manual'
+    assert item['kind'] == 'agent_suggestion'
+    assert item['source']['source'] == chat_path
+    assert item['source']['agent'] == 'claude'
+    assert item['source']['model'] == 'claude-sonnet'
+    assert item['source']['review_date'] == '2026-12-20'
+    assert (demo.root / item['path']).is_file()
+
+    # Only manual findings use Resolved; events use Reviewed.
+    with pytest.raises(ValueError, match='Only agent suggestions use Resolved'):
+        action(demo, {'id': 'concentration:NVDA', 'action': 'resolve'})
+    with pytest.raises(ValueError, match='Only events use Reviewed'):
+        action(demo, {'id': item['id'], 'action': 'review'})
+
+    resolved = action(demo, {'id': item['id'], 'action': 'resolve'})
+    resolved_item = next(i for i in resolved['findings'] if i['id'] == item['id'])
+    assert resolved_item['decision'] == 'resolved'
+    assert not resolved_item['visible']
+
+    # Work through in a case creates both finding and case with source link.
+    with_case = add_finding(demo, {
+        'title': 'Evaluate cash drag',
+        'priority': 'P2',
+        'quote': 'Idle cash may be above your stated target.',
+        'source': chat_path,
+        'message': 1,
+        'create_case': True,
+    })
+    case = with_case['case']
+    assert with_case['finding']['id'] in case['findings']
+    assert chat_path in case['body']
+    assert case['comments'][0]['source'] == chat_path
+
+
+def test_global_fact_pack_trims_oversized_raw_history(demo):
+    from holdview.workflows import Jobs
+    # Write enough transaction rows to blow past the 350k character limit.
+    big_rows = [
+        {'broker': 'Schwab', 'account': 'Personal taxable', 'date': '2026-12-01', 'ticker': 'NVDA',
+         'action': 'BUY', 'shares': '1', 'price': '100', 'amount': '-100',
+         'realized_gain': '', 'cash_sweep': 'no'}
+        for _ in range(6000)
+    ]
+    demo.put_rows('transactions.csv', big_rows, list(big_rows[0].keys()))
+    wf = Jobs(demo)
+    text, _ = wf.context(ticker='', attachments=[])
+    assert len(text) <= 350_000
+    payload = json.loads(text)
+    assert 'transactions' in payload.get('trimmed_for_size', {})
+    assert len(payload['transactions']['rows']) == 200
+
+
+def test_new_cases_and_comments_use_clean_numbered_paths(demo):
+    created = create_case(demo, {'title': 'Clean paths check', 'description': 'Simple description.'})
+    number = created['number']
+    assert created['id'] == number
+    assert created['path'] == f'cases/{number}/case.md'
+    assert '## Plan or conclusion' not in created['body']
+    c1 = add_comment(demo, {'id': number, 'text': 'First comment'})
+    c2 = add_comment(demo, {'id': number, 'text': 'Second comment'})
+    assert c1['comments'][0]['path'] == f'cases/{number}/comments/1.md'
+    assert c1['comments'][0]['number'] == 1
+    assert c2['comments'][1]['path'] == f'cases/{number}/comments/2.md'
+    assert c2['comments'][1]['number'] == 2
+    deleted = delete_comment(demo, {'id': number, 'path': c1['comments'][0]['path']})
+    assert [c['number'] for c in deleted['comments']] == [2]
+    deleted = delete_comment(demo, {'id': number, 'path': c2['comments'][1]['path']})
+    assert deleted['comments'] == []
+    added = add_comment(demo, {'id': number, 'text': 'Third comment'})
+    assert added['comments'][0]['number'] == 3
+    assert added['comments'][0]['path'] == f'cases/{number}/comments/3.md'
+
+
+def test_delete_conversation_archives_global_and_case_threads(demo):
+    from holdview.server import App
+    from holdview.store import markdown_record
+    app = App(demo)
+    demo.write('chats/chat-arch-1.md', markdown_record({
+        'kind': 'chat',
+        'conversation_id': 'conv-arch-1',
+        'agent': 'codex',
+        'created': '2026-12-21T01:00:00+00:00',
+        'question': 'Global Q',
+        'history': [],
+    }, 'Global A'), immutable=True)
+    assert any(c['id'] == 'conv-arch-1' for c in app.conversations('chat'))
+    res = app.delete_conversation('chat', 'conv-arch-1')
+    assert res['archived'] == 1
+    assert res['folder'] == 'archive/chats'
+    assert not any(c['id'] == 'conv-arch-1' for c in app.conversations('chat'))
+    assert (demo.root / 'archive/chats/chat-arch-1.md').is_file()
+
+    case = create_case(demo, {'title': 'Archive thread test'})
+    demo.write(f"cases/{case['id']}/threads/chat-case-1.md", markdown_record({
+        'kind': 'chat',
+        'conversation_id': 'conv-case-1',
+        'agent': 'claude',
+        'created': '2026-12-21T02:00:00+00:00',
+        'question': 'Case Q',
+        'history': [],
+    }, 'Case A'), immutable=True)
+    assert any(c['id'] == 'conv-case-1' for c in app.conversations('chat', case['id']))
+    res2 = app.delete_conversation('chat', 'conv-case-1', case['id'])
+    assert res2['archived'] == 1
+    assert res2['folder'] == f"archive/cases/{case['id']}/threads"
+    assert not any(c['id'] == 'conv-case-1' for c in app.conversations('chat', case['id']))
+    assert (demo.root / f"archive/cases/{case['id']}/threads/chat-case-1.md").is_file()

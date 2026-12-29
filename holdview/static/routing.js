@@ -27,6 +27,26 @@ export function setupRouting({ state, navigate, openPdf, openFile, openJob, show
         state.claimPerson = route.person || "";
       }
       state.findingId = route.finding || '';
+      if (route.view === "portfolio") {
+        const filters = ["all", "flagged", "tail", "tax_loss", "stock", "other", "etf", "fund", "cash", "unclassified"];
+        const sorts = ["value", "ticker", "shares", "weight_total", "price", "cost_basis", "day", "day_pct", "gain", "gain_pct", "action", "trend"];
+        state.portfolioFilter = filters.includes(route.filter) ? route.filter : "all";
+        state.portfolioGrouping = route.group === "accounts" ? "accounts" : "merged";
+        state.holdingsSort = sorts.includes(route.sort) ? route.sort : "value";
+        state.holdingsDirection = route.dir === "asc" ? "asc" : "desc";
+        state.weightBasis = route.basis === "stocks" ? "stocks" : "total";
+        if (route.accounts !== undefined) {
+          if (route.accounts === "none") state.accountSelection = [];
+          else if (route.accounts.startsWith("[")) {
+            try {
+              const keys = JSON.parse(route.accounts);
+              if (keys === null || Array.isArray(keys)) state.accountSelection = keys;
+            } catch {}
+          } else {
+            state.accountSelection = route.accounts.split(",").filter(Boolean);
+          }
+        }
+      }
       document.querySelector("#modal")?.close();
       if (route.view === "file" && route.path) await openFile(route.path);
       else if (route.view === "case" && route.case) {

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+from html import escape
 import json
 import mimetypes
 import threading
@@ -49,6 +50,7 @@ class App:
         self.jobs = Jobs(store, runner)
         self.remote = remote
         self.model_catalogs = {}
+        self.skill_catalogs = {}
         self.search_cache = {}
         self.signals_cache = None
         self.signals_cache_lock = threading.Lock()
@@ -78,7 +80,7 @@ class App:
                 body = body.split("\n\n# Agent answer\n\n", 1)[-1]
             messages = list(record.get("history") or [])
             if question:
-                messages.append({"role": "user", "text": question, "context_paths":record.get("context_paths",{})})
+                messages.append({"role": "user", "text": question, "images": record.get('images', []), "context_paths":record.get("context_paths",{})})
             messages += record.get("group_turns") or [{"role": "assistant", "agent": record.get("agent", "codex"), "text": body}]
             conversations[key] = {"id": key, "kind": mode, "agent": record.get("agent", "codex"),
                                   "title": record.get("title") or question[:90] or record["path"],
@@ -89,6 +91,47 @@ class App:
                                   "context_paths":record.get("context_paths",{}),
                                   "attachments":record.get("attachments",[]),'updated_brief':record.get('updated_brief'),'update_id':record.get('update_id')}
         return list(conversations.values())
+
+    def delete_conversation(self, mode, ident, case=""):
+        """Move every saved turn for a conversation into archive/, keeping files intact."""
+        if mode not in {"chat", "group"}:
+            raise ValueError("Choose chat or group")
+        ident = str(ident or "").strip()
+        if not ident:
+            raise ValueError("Choose a conversation to delete")
+        with self.store.lock:
+            if case:
+                from .cases import get_case
+                case = get_case(self.store, str(case))["id"]
+            src_folder = f"cases/{case}/threads" if case else "chats"
+            dst_folder = f"archive/cases/{case}/threads" if case else "archive/chats"
+            matches = [
+                r for r in self.store.records(src_folder)
+                if r.get("kind") == mode and (r.get("conversation_id") or r["path"]) == ident
+            ]
+            if not matches:
+                raise ValueError("Conversation not found")
+            dst_dir = self.store.root / dst_folder
+            dst_dir.mkdir(parents=True, exist_ok=True)
+            moved = 0
+            for record in matches:
+                src = self.store.root / record["location"]
+                if not src.is_file():
+                    continue
+                target = dst_dir / src.name
+                if target.exists():
+                    target = dst_dir / f"{src.stem}-{uid()[-6:]}{src.suffix}"
+                src.rename(target)
+                moved += 1
+                for ctx_path in (record.get("context_paths") or {}).values():
+                    if not isinstance(ctx_path, str) or not ctx_path.startswith("chats/context-"):
+                        continue
+                    ctx_src = self.store.root / ctx_path
+                    if ctx_src.is_file():
+                        ctx_dst = dst_dir / ctx_src.name
+                        if not ctx_dst.exists():
+                            ctx_src.rename(ctx_dst)
+            return {"archived": moved, "folder": dst_folder}
 
     def inbox_state(self, use_cache=True, evidence=None, position_state=None):
         inbox = self.inbox.scan(use_cache=use_cache)
@@ -237,6 +280,11 @@ class App:
 
     def post(self, route, data):
         s = self.store
+        if route == '/api/conversations/delete':
+            return self.delete_conversation(data.get('kind', 'chat'), data.get('id', ''), data.get('case', ''))
+        if route == '/api/findings/add':
+            from .findings import add_finding
+            return add_finding(s, data)
         if route == '/api/findings/action':
             from .findings import action
             return action(s, data)
@@ -252,6 +300,9 @@ class App:
         if route == '/api/cases/comment/save':
             from .cases import edit_comment
             return edit_comment(s, data)
+        if route == '/api/cases/comment/delete':
+            from .cases import delete_comment
+            return delete_comment(s, data)
         if route == '/api/market/outlook/refresh':
             return self.market_outlook.start(force=bool(data.get('force')))
         if route == '/api/market/outlook/snapshot':
@@ -486,6 +537,9 @@ class App:
             except ValueError:
                 raise ValueError("Invalid PDF upload") from None
             return upload_pdf(s, data["name"], content, data.get("report_date", ""), tickers=data.get("tickers"), source_url=data.get("source_url", ""), captured=data.get("captured", ""), details=data.get('details'))
+        if route == '/api/chat/images':
+            from .chat_images import upload
+            return upload(s, data)
         if route == "/api/research/web/upload":
             from .web_capture import upload_web_capture
             try:
@@ -507,6 +561,8 @@ class App:
             if origin:
                 from .discussions import discussion_context
                 text, _ = discussion_context(s, data)
+            elif data.get('agent', 'codex') in {'codex', 'claude', 'agy'}:
+                text, _ = self.jobs.lean_chat_context(data.get('ticker', ''), data.get('attachments') or [], data.get('chart'))
             else:
                 text, _ = self.jobs.context(data.get('ticker', ''), data.get('attachments') or [], data.get('chart'))
             return describe(s, json.loads(text), origin, saved=False)
@@ -786,6 +842,10 @@ def make_server(app, port=0, *, remote_only=False):
                     return self.send({'proposals': [json.loads(app.store.path(r['path']).read_text()) for r in index[-10:]]})
                 if path.path == "/api/health":
                     return self.send({"ok": True})
+                if path.path == '/api/chat/image':
+                    from .chat_images import image_file
+                    target = image_file(app.store, q.get('path', [''])[0])
+                    return self.send(target.read_bytes(), content_type='image/png' if target.suffix == '.png' else 'image/jpeg')
                 if path.path == "/api/scorecard":
                     return self.send(decision_scorecard(app.store))
                 if path.path == '/api/signals/settings':
@@ -932,6 +992,15 @@ def make_server(app, port=0, *, remote_only=False):
                         catalog = app.jobs.runner.models(agent)
                         app.model_catalogs[agent] = (time.monotonic(), catalog)
                     return self.send({"catalog": app.model_catalogs[agent][1]})
+                if path.path == '/api/agents/skills':
+                    agent = q.get('agent', ['codex'])[0]
+                    if agent not in {'codex', 'claude', 'agy', 'group'}:
+                        raise ValueError('Unknown agent')
+                    cached = app.skill_catalogs.get('shared')
+                    if not cached or time.monotonic() - cached[0] > 180 or q.get('refresh') == ['1']:
+                        catalog = app.jobs.runner.skills('group', app.store.root)
+                        app.skill_catalogs['shared'] = (time.monotonic(), catalog)
+                    return self.send({'catalog': {**app.skill_catalogs['shared'][1], 'agent': agent}})
                 if path.path == "/api/job":
                     return self.send(app.jobs.get(q["id"][0]))
                 if path.path == '/api/job/thread':
@@ -985,7 +1054,6 @@ def make_server(app, port=0, *, remote_only=False):
                     source = web_original.find_source(saved_web_sources(app.store), q['path'][0])
                     archive = source['archive']
                     if path.path == '/api/research/original':
-                        from html import escape
                         info = next((f for f in file_catalog(app.store) if f['path'] == source['context']), None)
                         notice = f'<aside>{escape(info["freshness_reason"])}</aside>' if info and info['freshness_label'] else ''
                         return self.send(web_original.wrapper(source, archive, notice, timezone=app.store.settings()['timezone']), content_type='text/html; charset=utf-8',
@@ -1007,7 +1075,6 @@ def make_server(app, port=0, *, remote_only=False):
                     target = app.store.path(relative)
                     if key == 'archive':
                         return self.send(target.read_bytes(), content_type='application/octet-stream', headers={'Content-Disposition': "attachment; filename*=UTF-8''" + quote(target.name)})
-                    from html import escape
                     from urllib.parse import urlencode
                     info=next((f for f in file_catalog(app.store) if f['path']==source['context']),None)
                     notice=''
@@ -1080,13 +1147,14 @@ def make_server(app, port=0, *, remote_only=False):
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
                     raise ValueError("Request must be an object")
-                if remote_only and (urlparse(self.path).path.startswith(('/api/import', '/api/inbox')) or urlparse(self.path).path in {"/api/research/upload", "/api/research/web/upload", "/api/research/files", "/api/research/remove", "/api/research/restore", "/api/files/reveal", '/api/following/congress/confirm', '/api/following/house/save'}):
+                route = urlparse(self.path).path
+                if remote_only and (route.startswith(('/api/import', '/api/inbox')) or route in {"/api/research/upload", "/api/research/web/upload", "/api/research/files", "/api/research/remove", "/api/research/restore", "/api/files/reveal", '/api/following/congress/confirm', '/api/following/house/save'}):
                     return self.send({"error": "Imports stay desktop-only"}, 403)
-                if remote_only and urlparse(self.path).path=='/api/jobs' and data.get('kind')=='chat':
+                if remote_only and route=='/api/jobs' and data.get('kind')=='chat':
                     from .chat_files import named_pdfs
                     if named_pdfs(str(data.get('question',''))):
                         return self.send({'error':'Local file paths are available on the Holdview desktop. Import this PDF there, then use its saved source from your phone.'},403)
-                self.send(app.post(urlparse(self.path).path, data))
+                self.send(app.post(route, data))
             except (ValueError, KeyError, TypeError) as exc:
                 self.send({"error": str(exc)}, 400)
             except Exception as exc:

@@ -1,4 +1,5 @@
 import { fundsHtml } from "./fund-profile-view.js";
+import { listCardSkeleton } from "./skeletons.js";
 import { tickerFilterBlock } from "./ticker-activity.js";
 import { houseProfileHtml, PROFILE_TABS } from "./house-profile-view.js";
 const money = (v) =>
@@ -258,7 +259,7 @@ export function followingStrip(state, ticker, esc) {
 // The House member picker. Members load once from /api/following/house/members; typing only filters them.
 export function houseMembersHtml(state, esc) {
   const data = state.houseMembers;
-  if (!data) return `<p class="help">Loading House members…</p>`;
+  if (!data) return listCardSkeleton({ statusText: "Loading House members…", rows: 4 });
   if (data.error) return `<p class="help">Couldn’t load the House index: ${esc(data.error)}</p>`;
   const words = String(state.houseFilter || "").toLowerCase().split(/\s+/).filter(Boolean);
   const matches = data.members.filter((m) => {

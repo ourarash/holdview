@@ -42,7 +42,7 @@ def test_agents_use_the_proseview_toolbar_toggle_and_keep_drafts(browser_page, t
     launcher.click()
     expect(launcher).to_have_attribute('aria-expanded', 'true')
     expect(panel).to_be_visible()
-    expect(page.locator('#chatInput')).to_be_focused()
+    expect(page.locator('#chatInputEditor')).to_be_focused()
     assert panel.locator('.discuss-header').bounding_box()['height'] == 49
     page.get_by_role('tab', name='Group', exact=True).click()
     page.locator('#groupInput').fill('Keep this research question while I browse.')
@@ -51,7 +51,7 @@ def test_agents_use_the_proseview_toolbar_toggle_and_keep_drafts(browser_page, t
     expect(panel).to_be_hidden()
     expect(launcher).to_be_focused()
     launcher.press('Enter')
-    expect(page.locator('#groupInput')).to_be_focused()
+    expect(page.locator('#groupInputEditor')).to_be_focused()
     expect(page.locator('#groupInput')).to_have_value('Keep this research question while I browse.')
     page.get_by_role('button', name='Close agents', exact=True).click()
     expect(launcher).to_have_attribute('aria-expanded', 'false')
@@ -161,8 +161,34 @@ def test_ticker_chart_and_command_search_use_the_same_agent_panel(browser_page, 
     page.get_by_role('button', name='Open Agents', exact=True).click()
     expect(page.locator('#agentsLauncher')).to_have_attribute('aria-expanded', 'true')
     expect(page.locator('#discussPanel')).to_be_visible()
-    expect(page.locator('#chatInput')).to_be_focused()
+    expect(page.locator('#chatInputEditor')).to_be_focused()
     page.screenshot(path=str(tmp_path / 'ticker-chart-open.png'))
     page.get_by_role('button', name='Close agents', exact=True).click()
     expect(page.locator('#agentsLauncher')).to_have_attribute('aria-expanded', 'false')
     expect(page.locator('#chartMount canvas').first).to_be_visible()
+
+
+def test_at_file_mention_creates_inline_chip_inside_composer(browser_page, app):
+    page = browser_page
+    page.get_by_role('button', name='Toggle agents', exact=True).click()
+    chat = page.locator('#chatInput')
+    editor = page.locator('#chatInputEditor')
+    editor.click()
+    editor.type('in @')
+    picker = page.locator('#discussContextPicker')
+    expect(picker).to_be_visible()
+    first = picker.locator('[data-agent-context]').first
+    target_path = first.get_attribute('data-agent-context')
+    target_name = target_path.split('/')[-1]
+    first.click()
+    expect(picker).to_be_hidden()
+    # Chip lives inside the composer box, NOT outside in #agentContexts.
+    chip = page.locator('#chatInputEditor .chat-mention-chip')
+    expect(chip).to_have_count(1)
+    expect(chip).to_contain_text(f'@{target_name}')
+    expect(page.locator('#agentContexts')).not_to_contain_text(target_name)
+    expect(chat).to_have_value(f'in @{target_name} ')
+    # Removing the chip removes both the chip and the mention token.
+    chip.get_by_role('button', name=f'Remove @{target_name}', exact=True).click()
+    expect(page.locator('#chatInputEditor .chat-mention-chip')).to_have_count(0)
+    expect(chat).to_have_value('in  ')

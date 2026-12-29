@@ -265,11 +265,9 @@ async function loadDeferredSections(seq, deferred) {
           state.data.deferred = (state.data.deferred || []).filter((k) => k !== "signals");
           document.body.dataset.signalsLoading = "0";
           signalUI.noticeChanges();
-          $("#queueCount").textContent = state.data.portfolio.queue.filter(
-            (q) => q.needs_attention && q.status !== "decided",
-          ).length;
+          syncQueueCount();
           if (state.view === "portfolio" || (state.view === "research" && state.researchMode === "signals")) {
-            renderView();
+            if (!$("#mainContent .review-batch-menu[open]")) renderView();
           } else if (state.view === "ticker") {
             const trendEl = document.querySelector(".ticker-workspace-header .header-trend");
             if (trendEl) trendEl.outerHTML = `<span class="header-trend">${miniSignal(state.data.signals?.[state.ticker], state.ticker, esc)}</span>`;
@@ -362,6 +360,7 @@ async function loadDeferredSections(seq, deferred) {
 
 function renderBackgroundView() {
   // A late refresh must not replace an editor, chart, open account picker or an active form.
+  if ($("#mainContent .review-batch-menu[open]")) return;
   if (state.view === 'research' && ['claims', 'following'].includes(state.researchMode)) return;
   if (["home", "portfolio", "research", "journal"].includes(state.view) &&
       !document.activeElement?.closest("#mainContent")) renderView();
@@ -424,9 +423,7 @@ async function refresh(render = true, { reloadDeferred = false, startup = false,
   signalUI.noticeChanges();
   $("#demoBadge").hidden = !state.data.demo;
   $("#workspaceLabel").textContent = state.data.workspace;
-  $("#queueCount").textContent = state.data.portfolio.queue.filter(
-    (q) => q.needs_attention && q.status !== "decided",
-  ).length;
+  syncQueueCount();
   renderFiles({background});
   renderContexts();
   remoteUI.sync();
@@ -526,12 +523,23 @@ document.addEventListener("pointerdown", (e) => { if (!e.target.closest?.(".page
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLinkMenu(); }, true);
 addEventListener("blur", closeLinkMenu);
 addEventListener("scroll", closeLinkMenu, true);
+function syncQueueCount() {
+  const count = (state.data?.portfolio?.queue || []).filter(
+    (q) => q.needs_attention && q.status !== "decided",
+  ).length;
+  const el = $("#queueCount");
+  if (!el) return;
+  el.textContent = count;
+  el.setAttribute("tabindex", "0");
+  el.dataset.badgeTitle = "Daily review queue";
+  el.dataset.badgeBody = `${count} holding${count === 1 ? "" : "s"} need attention in your Daily Review on Today (separate from portfolio Findings).`;
+}
 function renderFiles(options) {
   filesUI.render(options);
 }
 // Deferred findings must not replace an in-progress classification or case edit.
 document.addEventListener('input', event => {
-  const form=event.target.closest('#findingClassifications,#caseNotes,#caseComment,#caseCreate');
+  const form=event.target.closest('#findingClassifications,#caseTitle,#caseNotes,#caseComment,#caseCreate');
   if(form)form.dataset.dirty='true';
 });
 function updateFindingsView() {
@@ -540,7 +548,7 @@ function updateFindingsView() {
   syncTitle();
   if (['findings', 'cases', 'case'].includes(state.view) &&
       !document.querySelector('#mainContent form[data-dirty="true"]') &&
-      !document.querySelector('#caseMetadataStatus[data-state], #caseNotes:not([hidden]), [data-comment-edit-form]') &&
+      !document.querySelector('#caseMetadataStatus[data-state], #caseTitle:not([hidden]), #caseNotes:not([hidden]), [data-comment-edit-form]') &&
       !document.activeElement?.matches('input,textarea,select,[contenteditable="true"]')) renderView();
 }
 function navigate(view, ticker = "", tab, reviewPath = "") {
@@ -573,11 +581,14 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
   state.tab = tab;
   state.reviewPath = reviewPath;
   router.write({ view, ticker, tab, review: reviewPath || undefined,
+    ...(view === 'portfolio' ? portfolioRoute() : {}),
     ...(view === 'case' ? {case: state.findings?.cases?.find(c=>c.id===state.caseId)?.number || state.caseId} : {}),
     ...(['findings','cases'].includes(view) ? {finding: view==='findings' ? state.findingId || '' : '', ...Object.fromEntries([...new URLSearchParams(location.hash.slice(1))].filter(([key])=>new URLSearchParams(location.hash.slice(1)).get('view')===view && ['q','priority','state','status','review','sort','page','accounts'].includes(key)))} : {}),
     ...(view === "research" && tab === "claims"
       ? { claimView: state.claimTab || "claims", claim: state.claimId, person: state.claimPerson } : {}) });
   $$("[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  document.querySelectorAll(".tree-role-section [data-findings-open]").forEach((b) => b.classList.toggle("active", view === "findings"));
+  document.querySelectorAll(".tree-role-section [data-cases-open]").forEach((b) => b.classList.toggle("active", view === "cases" || view === "case"));
   $("#appShell").classList.remove("sidebar-open");
   renderView();
   renderContexts();
@@ -594,8 +605,11 @@ function navigate(view, ticker = "", tab, reviewPath = "") {
 }
 // Opening a ticker opens its Files folder too (only on arrival, so a folder you close stays closed).
 function revealTickerFolder(symbol) {
+  (state.expandedFileGroups ??= new Map()).set("section:holdings", true);
+  const section = document.querySelector('#fileTree details[data-tree-key="section:holdings"]');
+  if (section) section.open = true;
   const key = "company:" + String(symbol).toUpperCase();
-  (state.expandedFileGroups ??= new Map()).set(key, true);
+  state.expandedFileGroups.set(key, true);
   const folder = [...document.querySelectorAll("#fileTree details[data-tree-key]")].find((d) => d.dataset.treeKey === key);
   if (!folder) return;
   folder.open = true;
@@ -708,11 +722,40 @@ document.addEventListener("change", (event) => {
   }
   if (name === "holdingsSort" || name === "holdingsDirection" || name === "watchSort") {
     state[name] = event.target.value;
+    if (name !== "watchSort") syncPortfolioRoute(true);
     renderView();
   }
+  if (event.target.matches?.('.review-batch-menu input[name="reviewBatchTicker"]')) {
+    const menu = event.target.closest(".review-batch-menu");
+    const count = menu?.querySelectorAll('input[name="reviewBatchTicker"]:checked').length || 0;
+    const btn = menu?.querySelector('[data-action="review-batch-start"]');
+    if (btn) {
+      btn.disabled = count === 0;
+      btn.textContent = count ? `Start ${count} AI review${count === 1 ? "" : "s"}` : "Select at least 1";
+    }
+  }
 });
+function portfolioRoute() {
+  const accounts = Array.isArray(state.accountSelection)
+    ? state.accountSelection.length ? state.accountSelection.join(",") : "none"
+    : "";
+  return {
+    filter: state.portfolioFilter && state.portfolioFilter !== "all" ? state.portfolioFilter : "",
+    group: state.portfolioGrouping === "accounts" ? "accounts" : "",
+    sort: state.holdingsSort && state.holdingsSort !== "value" ? state.holdingsSort : "",
+    dir: state.holdingsDirection === "asc" ? "asc" : "",
+    basis: state.weightBasis === "stocks" ? "stocks" : "",
+    accounts,
+  };
+}
+function syncPortfolioRoute(replace = true) {
+  if (state.view === "portfolio") router.write({ view: "portfolio", ...portfolioRoute() }, replace);
+}
 function showError(e) {
-  $("#notice").innerHTML = `<div class="error-banner" role="alert">${esc(e.message || e)}</div>`;
+  const message = esc(e.message || e);
+  $("#notice").innerHTML =
+    `<div class="error-banner" role="alert"><span class="error-banner-text">${message}</span>` +
+    `<button type="button" class="icon-btn error-dismiss" data-action="dismiss-notice" aria-label="Dismiss error" title="Dismiss">×</button></div>`;
 }
 function journalView(...args) {
   return setupJournalUIInstance.journalView(...args);
@@ -1072,8 +1115,10 @@ function renderContexts() {
     (chartActive?`<button type="button" class="ctx-chip on" data-agent-action="inspect-context">Chart · ${esc(state.chartContext.interval)} ⓘ</button>${state.chartPinned ? `<button type="button" class="ctx-chip" data-action="unpin-chart" title="Unpin chart">Unpin chart ×</button>` : ""}`:"")) +
     "".concat(
       state.attachments
+        .map((a, i) => ({ a, i }))
+        .filter(({ a }) => !a.viaMention)
         .map(
-          (a, i) =>
+          ({ a, i }) =>
             `<button class="ctx-chip on" data-remove-context="` +
             "".concat(i) +
             `" title="` +
@@ -1162,6 +1207,7 @@ document.addEventListener("click", async (e) => {
     if (t.dataset.openRename) state.openRename = true;
     if (t.dataset.accountScope) {
       chooseScope(state, t.dataset.accountScope);
+      syncPortfolioRoute(true);
       return renderView();
     }
     if (t.dataset.accountList !== undefined) {
@@ -1173,10 +1219,12 @@ document.addEventListener("click", async (e) => {
         chooseScope(state, t.dataset.holdingFilter);
         state.portfolioFilter = "all";
       } else state.portfolioFilter = t.dataset.holdingFilter;
+      syncPortfolioRoute(true);
       return renderView();
     }
     if (t.dataset.portfolioGrouping) {
       state.portfolioGrouping = t.dataset.portfolioGrouping;
+      syncPortfolioRoute(true);
       return renderView();
     }
     if (t.dataset.balanceCategory) {
@@ -1185,6 +1233,7 @@ document.addEventListener("click", async (e) => {
     }
     if (t.dataset.weightBasis) {
       state.weightBasis = t.dataset.weightBasis;
+      syncPortfolioRoute(true);
       return renderView();
     }
     if (t.dataset.removeContext !== undefined) {
@@ -1237,6 +1286,10 @@ document.addEventListener("click", async (e) => {
     if (!a) return;
     if (a === "app-back") return history.back();
     if (a === "app-reload") return location.reload();
+    if (a === "dismiss-notice") {
+      $("#notice").innerHTML = "";
+      return;
+    }
     if (a === "market-outlook-ask") return await marketOutlookUI.ask();
     // Any action closes the stock page's ⋯ menu, including the shortcuts that sit beside it.
     if (t.closest(".ticker-actions")) document.querySelectorAll(".ticker-more[open]").forEach((menu) => (menu.open = false));
@@ -1297,6 +1350,21 @@ document.addEventListener("click", async (e) => {
       return await dailyRefresh.start();
     }
     if (a === "refresh-details") return dailyRefresh.inspect();
+    if (a === "view-running-batch") {
+      navigate("home", "", "today");
+      requestAnimationFrame(() => document.querySelector("#weeklyPanel")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+      return;
+    }
+    if (a === "review-batch-start") {
+      const menu = t.closest(".review-batch-menu");
+      const tickers = [...(menu?.querySelectorAll('input[name="reviewBatchTicker"]:checked') || [])].map((el) => el.value);
+      if (!tickers.length) return;
+      if (menu) menu.open = false;
+      await api("/api/reviews/batch", { tickers });
+      await refresh();
+      toast(`Started ${tickers.length} weekly review${tickers.length === 1 ? "" : "s"} in the background`);
+      return;
+    }
     if (a === "review-all") {
       await api("/api/reviews/batch", {});
       await refresh();
@@ -1409,11 +1477,14 @@ document.addEventListener("click", async (e) => {
     else if (a === "policy") await editFile("AGENTS.md");
     else if (a === "new-note") filesUI.newNote();
     else if (a === "collapse-files") {
-      // One button: folds everything when anything is open, otherwise unfolds every company folder.
+      // One button: folds every open section/folder, or unfolds every folder when all are folded.
       const folders = [...document.querySelectorAll("#fileTree details[data-tree-key]:not(.older-files)")];
       const anyOpen = folders.some((d) => d.open);
-      for (const d of document.querySelectorAll(anyOpen ? "#fileTree details[open]" : "#fileTree details[data-tree-key]:not(.older-files)"))
+      state.expandedFileGroups ??= new Map();
+      for (const d of document.querySelectorAll(anyOpen ? "#fileTree details[open]" : "#fileTree details[data-tree-key]:not(.older-files)")) {
         d.open = !anyOpen;
+        if (d.dataset.treeKey) state.expandedFileGroups.set(d.dataset.treeKey, d.open);
+      }
       syncTreeFoldToggle();
     }
     else if (a === "watchlist") watchDialog(t.dataset.symbol || "");
@@ -1496,8 +1567,10 @@ document.addEventListener("click", async (e) => {
         .sort((a, b) => (b.created || "").localeCompare(a.created || ""))[0];
       if (latest?.evidence) attach({ path: latest.evidence });
       $("#appShell").classList.remove("dock-closed");
+      agentUI.setThreadScope?.("global");
       agentUI.compose(
-        "Help me review the basic issues in my portfolio facts sheet and decide what to work through in a case.",
+        "**Review my portfolio** using my current facts sheet, goals, existing findings, and cases.\n\n- Share **at most 5** ranked observations (usually 3 or fewer)\n- Tie each one to a **specific holding, lot, account, dollar amount, or data gap**\n- Include why it matters, a concrete next step, and any missing data or assumptions\n- Skip generic finance/tax advice where you do not have my numbers",
+        { clearTicker: true },
       );
     } else if (a === "pin-chart") {
       state.chartPinned = !state.chartPinned;
@@ -1818,6 +1891,7 @@ document.addEventListener("click", async (e) => {
     else showError(err);
   }
 });
+const DISMISSIBLE_MENUS = ".ticket-more-menu[open], .message-copy-picker[open], .comment-copy-menu[open], .ticker-more[open], details.file-remove[open], .review-batch-menu[open]";
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
@@ -1827,9 +1901,10 @@ document.addEventListener("keydown", (e) => {
     $("#privacyOverlay").hidden = true;
     syncTitle();
   }
-  // Esc closes the stock page's ⋯ menu and returns focus to its button.
-  const menu = e.key === "Escape" && document.querySelector(".ticker-more[open], details.file-remove[open]");
+  // Esc closes open dropdown menus and returns focus to their trigger button.
+  const menu = e.key === "Escape" && (e.target.closest?.(DISMISSIBLE_MENUS) || document.querySelector(DISMISSIBLE_MENUS));
   if (menu) {
+    e.preventDefault();
     menu.open = false;
     menu.querySelector("summary")?.focus();
   }
@@ -1844,6 +1919,7 @@ document.addEventListener("click", (e) => {
     state.holdingsSort = key;
     state.holdingsDirection = key === "ticker" ? "asc" : "desc";
   }
+  syncPortfolioRoute(true);
   renderView();
 });
 // Files tab headers sort its table: dates start newest first, names A–Z; a second click flips it.
@@ -1858,9 +1934,9 @@ document.addEventListener("click", (e) => {
   }
   renderView();
 });
-// A click anywhere outside the ⋯ menu (or a file's remove dropdown) closes it.
+// A click anywhere outside open dropdown menus closes them.
 document.addEventListener("click", (e) => {
-  for (const menu of document.querySelectorAll(".ticker-more[open], details.file-remove[open]")) if (!menu.contains(e.target)) menu.open = false;
+  for (const menu of document.querySelectorAll(DISMISSIBLE_MENUS)) if (!menu.contains(e.target)) menu.open = false;
 });
 // Opening a file's remove dropdown closes any other and says which briefs still cite the file.
 document.addEventListener("toggle", async (e) => {
@@ -2203,6 +2279,20 @@ const agentUI = setupAgentUI({
       }
     } catch {}
   },
+  onFindingsChanged: async (data) => {
+    if (data && data.findings) {
+      state.findings = data;
+      renderFiles({ background: true });
+      if (state.view === "findings" || state.view === "home") renderView();
+    } else {
+      await findingsUI?.load({ force: true });
+    }
+  },
+  openCase: async (id) => {
+    await findingsUI?.load({ force: true });
+    state.caseId = id;
+    navigate("case");
+  },
   renderContexts, openFile,
   onCollectionChange: () => {
     if (state.view === "research" && (state.researchMode || "sources") === "sources") renderView();
@@ -2343,8 +2433,8 @@ setInterval(async () => {
 }, 1500);
 
 findingsUI = setupFindingsUI({state,api,esc,markdown,navigate,renderView,renderFiles,showError,pretradeDialog,openFile,refresh,toast,importData: context => importUI.open(context),refreshPrices: refreshMarket,newCase: () => casesUI.newCase(),
-  writeRoute: route => router.write(route), askPortfolio: () => {$("#appShell").classList.remove("dock-closed");agentUI.compose('Help me review the basic issues in my portfolio facts sheet and decide what to work through in a case.');}});
-casesUI = setupCasesUI({state,api,esc,markdown,navigate,showError,renderView,openFile,pollJob,pretradeDialog,writeRoute: (route,replace=false) => router.write(route,replace),load: () => findingsUI.load({force:true}),
+  writeRoute: route => router.write(route), askPortfolio: () => {$("#appShell").classList.remove("dock-closed");agentUI.setThreadScope?.("global");agentUI.compose('**Review my portfolio** using my current facts sheet, goals, existing findings, and cases.\n\n- Share **at most 5** ranked observations (usually 3 or fewer)\n- Tie each one to a **specific holding, lot, account, dollar amount, or data gap**\n- Include why it matters, a concrete next step, and any missing data or assumptions\n- Skip generic finance/tax advice where you do not have my numbers', { clearTicker: true });}});
+casesUI = setupCasesUI({state,api,esc,markdown,navigate,showError,renderView,openFile,pollJob,pretradeDialog,writeRoute: (route,replace=false) => router.write(route,replace),load: (options = {}) => findingsUI.load({force:true,...options}),
   setCase: (caseInfo) => agentUI.setCase(caseInfo),
   setThreadScope: (mode) => agentUI.setThreadScope(mode),
   globalThread: () => {$("#appShell").classList.remove("dock-closed");agentUI.setThreadScope("global");agentUI.switchTab(state.agent || 'codex');}});
@@ -2354,7 +2444,7 @@ setupPageCopy({state, api, toast, showError});
 
 setupReviewDiagrams({api,esc});
 
-setupAccountPicker({state,render:renderView,esc});
+setupAccountPicker({state,render:renderView,esc,onChange:()=>syncPortfolioRoute(true)});
 
 setupTodayLayout();
 

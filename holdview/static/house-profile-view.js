@@ -2,6 +2,8 @@
 // annual report, and how stocks did after each report was filed. Charts are plain HTML so text stays
 // sharp at any width; every mark has a hover tip ([data-tip]) and every chart has a table view.
 
+import { listCardSkeleton } from "./skeletons.js";
+
 export const money = (v) => {
   const n = Math.abs(Number(v) || 0);
   if (n >= 1e9) return `$${(n / 1e9).toFixed(1)}B`;
@@ -313,7 +315,7 @@ export const PROFILE_TABS = [
 ];
 
 export function houseProfileHtml(profile, tab, esc) {
-  if (!profile) return `<p class="help hp-loading">Loading their history…</p>`;
+  if (!profile) return listCardSkeleton({ statusText: "Loading their history…", rows: 4, cls: "hp-loading" });
   if (profile.error) return `<p class="help">Couldn’t build this profile: ${esc(profile.error)}</p>`;
   const prog = profile.progress;
   const busy = !profile.done

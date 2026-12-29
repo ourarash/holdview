@@ -1,4 +1,5 @@
 import { mountPricePerformance } from "./price-performance.js";
+import { listCardSkeleton } from "./skeletons.js";
 import { priceExpectationsCard } from "./price-expectations.js";
 import { holdingFiles } from "./holding-files.js";
 import { freshnessNotice } from "./file-freshness.js";
@@ -216,7 +217,7 @@ export function setupTickerView({
           `${unifiedExtras}` +
           `</div>`;
       } else if (state.data.deferred?.includes('files')) {
-        target.innerHTML = '<div class="card" data-files-loading role="status">Loading saved brief…</div>';
+        target.innerHTML = listCardSkeleton({ statusText: 'Loading saved brief…', rows: 4, attrs: 'data-files-loading' });
       } else
         target.innerHTML =
           `<div class="card"><h2>Your ` +

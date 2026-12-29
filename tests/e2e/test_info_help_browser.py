@@ -6,7 +6,7 @@ pytestmark=pytest.mark.e2e_browser
 
 def test_info_buttons_explain_on_click_without_hover_tooltips(browser_page):
     page=browser_page
-    freshness=page.locator('.freshness-pill').first
+    freshness=page.locator('.freshness-pill:visible').first
     expect(freshness).to_be_visible()
     assert freshness.get_attribute('title') is None
     freshness.click()

@@ -144,7 +144,9 @@
   background: var(--surface-muted);
 }
 .tree-folder-count {
-  font-size: 9px;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   margin-left: auto;
   padding-right: 4px;
@@ -153,15 +155,19 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 11px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-main);
 }
 .tree-tag {
-  font-size: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .02em;
   border: 1px solid var(--border);
   background: var(--surface-muted);
-  border-radius: 3px;
+  border-radius: 4px;
   color: var(--text-muted);
-  padding: 1px 3px;
+  padding: 1px 4px;
   flex-shrink: 0;
 }
 .sidebar-action-menu {

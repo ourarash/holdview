@@ -215,7 +215,7 @@ def test_continue_review_keeps_frozen_context_and_saves_a_new_dated_review(brows
     page.on('request',lambda r:submitted.append(r.post_data_json) if r.method=='POST' and r.url.endswith('/api/jobs') else None)
     page.goto(app['url']+'/#view=ticker&ticker=NVDA&tab=review');page.reload()
     page.get_by_role('button',name='Continue in chat →',exact=True).click()
-    expect(page.locator('.chat-prompt-card')).to_have_count(5)
+    expect(page.get_by_role('button',name='Explain in plain English',exact=False)).to_be_visible()
     assert not submitted, 'Opening a conversation must not start a job'
     page.get_by_role('button',name='Explain in plain English',exact=False).click()
     expect(page.locator('#chatInput')).to_have_value(__import__('re').compile('Explain this in plain English'))

@@ -21,9 +21,9 @@ function outlookUpdated(data, rows, esc) {
   const parts = [
     futures.length ? `Futures ${when(newest(futures))}${esc(delayText(futures))}` : "",
     indexes.length
-      ? indexes.every((r) => r.at_close) ? `Indexes at ${esc(closeLabel(newest(indexes)))}` : `Indexes ${when(newest(indexes))}${esc(delayText(indexes))}`
+      ? indexes.every((r) => r.at_close) ? `Indices at ${esc(closeLabel(newest(indexes)))}` : `Indices ${when(newest(indexes))}${esc(delayText(indexes))}`
       : "",
-    data?.updated_at ? `Checked ${when(data.updated_at)}` : "",
+    data?.updated_at ? `Updated ${when(data.updated_at)}` : "",
   ];
   return updatedLine(parts, {
     esc, busy: data?.running, cls: "outlook-source",
@@ -52,10 +52,14 @@ export function marketOutlookCard(data, esc, {preparing=false, error=""}={}) {
   const indexes = COLUMNS.map(([symbol]) => bySymbol[symbol]).filter(Boolean);
   // Outside regular hours the index row is the last close; the row label says so once.
   const atClose = indexes.length > 0 && indexes.every(row => row.at_close && !row.error && !row.stale);
-  const column = (kind, label) => `<section class="outlook-column" role="table" data-kind="${kind}" aria-label="${esc(label)}"><h3>${esc(label)}</h3><div role="rowgroup">` +
+  const columnHeading = (kind, label, badge = "") => {
+    if (kind === "futures") return `<span class="outlook-col-pill is-futures">${esc(label)}</span>`;
+    return `<span>${esc(label)}</span>${badge ? ` <span class="badge outlook-col-pill is-close">${esc(badge)}</span>` : ""}`;
+  };
+  const column = (kind, label, headingHtml) => `<section class="outlook-column" role="table" data-kind="${kind}" aria-label="${esc(label)}"><h3>${headingHtml}</h3><div role="rowgroup">` +
     COLUMNS.map(([index, future, name]) => `<div class="outlook-row" role="row"><span class="outlook-row-label" role="rowheader">${name}</span>${cell(bySymbol[kind === "index" ? index : future])}</div>`).join("") + `</div></section>`;
-  const indexColumn = column("index", atClose ? "Cash indices · At close" : "Cash indices");
-  const futuresColumn = column("futures", "Futures");
+  const indexColumn = column("index", atClose ? "Cash indices · At close" : "Cash indices", columnHeading("index", "Cash indices", atClose ? "At close" : ""));
+  const futuresColumn = column("futures", "Futures", columnHeading("futures", "Futures"));
   const quotes = `<div class="outlook-grid" role="group" aria-label="Index and futures quotes">${cash ? indexColumn : futuresColumn}${cash ? futuresColumn : indexColumn}${marketClock(data, esc)}</div>`;
   const newest = rows.map(row => row.as_of).filter(Boolean).sort().pop();
   const agenda = data?.calendar;

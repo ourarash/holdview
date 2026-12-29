@@ -208,3 +208,181 @@ def test_research_subprocess_does_not_inherit_the_desktop_tool_pipe(tmp_path,mon
     with pytest.raises(Halt):Runner().run('codex','Synthetic transport isolation check')
     assert 'CODEX_APP_TOOLS_PIPE_PATH' not in seen['env'] and 'CODEX_PERMISSION_PROFILE' not in seen['env']
     assert seen['env']['CODEX_HOME']==str(tmp_path)
+
+
+def test_phase_a_workspace_mode_claude_codex_and_agy(tmp_path):
+    from holdview.agents import Runner
+    ws = tmp_path / 'ws'
+    ws.mkdir()
+    seen = {}
+
+    def make_client(agent, cwd, on_message):
+        seen['agent'] = agent
+        seen['cwd'] = cwd
+        class FakeClient:
+            def start(self): pass
+            def close(self): pass
+            def request(self, method, params, timeout=65):
+                seen[method] = params
+                if method == 'thread/start':
+                    return {'thread': {'id': 't1'}, 'model': 'test-model'}
+                if method == 'turn/start':
+                    if agent == 'codex':
+                        on_message({'method': 'item/completed', 'params': {'threadId': 't1', 'turnId': 'u1', 'item': {'id': 'a1', 'type': 'commandExecution', 'path': 'portfolio/facts.md', 'status': 'completed'}}})
+                        on_message({'method': 'item/completed', 'params': {'threadId': 't1', 'turnId': 'u1', 'item': {'id': 'm1', 'type': 'agentMessage', 'text': 'Done.'}}})
+                        on_message({'method': 'turn/completed', 'params': {'turn': {'status': 'completed'}}})
+                    elif agent == 'claude':
+                        on_message({'method': 'assistant/message', 'params': {'threadId': 't1', 'turnId': 'u1', 'text': 'Done.'}})
+                        on_message({'method': 'turn/completed', 'params': {'threadId': 't1', 'turnId': 'u1', 'status': 'completed'}})
+                    else:
+                        on_message({'method': 'session/update', 'params': {'update': {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'Done.'}}}})
+                        on_message({'method': 'turn/completed', 'params': {'status': 'completed'}})
+                    return {'turn': {'id': 'u1'}}
+                return {}
+        return FakeClient()
+
+    # Claude gets Read/Grep/Glob + WebSearch/WebFetch when web=True (no Bash), workspace cwd.
+    seen.clear()
+    Runner(client_factory=make_client).run('claude', 'Check holdings', web=True, workspace=ws)
+    assert seen['cwd'] == str(ws.resolve())
+    assert seen['thread/start']['tools'] == ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch']
+    assert 'Bash' not in seen['thread/start']['tools']
+    assert seen['turn/start']['sandboxPolicy']['type'] == 'readOnly'
+    assert 'Web search and fetch tools are enabled' in seen['thread/start']['developerInstructions']
+
+    # Claude with web=False omits web tools.
+    seen.clear()
+    Runner(client_factory=make_client).run('claude', 'Check holdings', web=False, workspace=ws)
+    assert seen['thread/start']['tools'] == ['Read', 'Grep', 'Glob']
+    assert 'WebSearch' not in seen['thread/start']['tools']
+    assert 'Web tools are disabled' in seen['thread/start']['developerInstructions']
+
+    # Codex uses read-only workspace cwd, live web_search with sandbox networkAccess off, and records files_read.
+    seen.clear()
+    result = Runner(client_factory=make_client).run('codex', 'Check holdings', web=True, workspace=ws)
+    assert seen['cwd'] == str(ws.resolve())
+    assert seen['thread/start']['sandbox'] == 'read-only'
+    assert seen['thread/start']['config']['web_search'] == 'live'
+    assert seen['turn/start']['sandboxPolicy']['networkAccess'] is False
+    assert seen['turn/start']['mayWrite'] is False
+    assert result['files_read'] == ['portfolio/facts.md']
+    assert 'run shell commands' not in seen['thread/start']['developerInstructions']
+    assert 'read-only shell commands' in seen['thread/start']['developerInstructions']
+
+    # Codex with web=False disables web_search.
+    seen.clear()
+    Runner(client_factory=make_client).run('codex', 'Check holdings', web=False, workspace=ws)
+    assert seen['thread/start']['config']['web_search'] == 'disabled'
+
+    # Agy uses read-only workspace cwd with READ_TOOLS | WEB_TOOLS when web=True, READ_TOOLS only when web=False.
+    from holdview.transports.agy_acp_client import READ_TOOLS, WEB_TOOLS, _paths_within_cwd
+    seen.clear()
+    Runner(client_factory=make_client).run('agy', 'Check holdings', web=True, workspace=ws)
+    assert seen['cwd'] == str(ws.resolve())
+    assert set(seen['turn/start']['autoApproveTools']) == (READ_TOOLS | WEB_TOOLS)
+    assert seen['turn/start']['mayWrite'] is False
+    seen.clear()
+    Runner(client_factory=make_client).run('agy', 'Check holdings', web=False, workspace=ws)
+    assert set(seen['turn/start']['autoApproveTools']) == READ_TOOLS
+    assert _paths_within_cwd({'args': {'Path': 'portfolio/tax-facts.md'}}, ws) is True
+    assert _paths_within_cwd({'args': {'Path': str(ws / 'realized.csv')}}, ws) is True
+    assert _paths_within_cwd({'args': {'Path': '../secret.txt'}}, ws) is False
+    assert _paths_within_cwd({'args': {'Path': '/etc/passwd'}}, ws) is False
+    assert _paths_within_cwd({'args': {}}, ws) is False
+
+
+def test_phase_a_lean_chat_context_omits_huge_arrays(demo):
+    import json
+    from holdview.workflows import Jobs
+    text, prov = Jobs(demo).lean_chat_context(ticker='', attachments=[{'path': 'research/sample.pdf', 'page': 2, 'selection': 'Exact quote'}])
+    payload = json.loads(text)
+    assert payload['access_mode'] == 'workspace_read_only'
+    assert 'workspace_files' in payload
+    assert payload['workspace_files']['facts_sheet'] == 'portfolio/facts.md'
+    assert payload['workspace_files']['tax_facts'] == 'portfolio/tax-facts.md'
+    assert demo.path('portfolio/tax-facts.md').is_file()
+    tax_md = demo.path('portfolio/tax-facts.md').read_text()
+    assert '# Tax facts' in tax_md
+    assert 'Wash-sale checks' in tax_md
+    assert 'transactions' not in payload
+    assert 'signals' not in payload
+    assert 'following' not in payload
+    assert payload['attachments'][0]['selection'] == 'Exact quote'
+    assert prov['access_mode'] == 'workspace_read_only'
+
+
+def test_workspace_chat_allow_write_and_thread_resume_with_fallback(tmp_path):
+    from holdview.agents import Runner
+    from holdview.transports.agy_acp_client import READ_TOOLS, WRITE_TOOLS
+    ws = tmp_path / 'ws'
+    ws.mkdir()
+    calls = []
+    fail_resume = {'on': False}
+
+    def make_client(agent, cwd, on_message):
+        class FakeClient:
+            def start(self): pass
+            def close(self): pass
+            def request(self, method, params, timeout=65):
+                calls.append((agent, method, params))
+                if method == 'thread/resume' and fail_resume['on']:
+                    if fail_resume['on'] == 'empty':
+                        return {}
+                    raise RuntimeError('thread expired')
+                if method in {'thread/start', 'thread/resume'}:
+                    tid = params.get('threadId') or 'new-thread-1'
+                    return {'thread': {'id': tid}, 'model': 'test-model'}
+                if method == 'turn/start':
+                    if agent == 'codex':
+                        on_message({'method': 'item/completed', 'params': {'threadId': params['threadId'], 'turnId': 'u1', 'item': {'id': 'm1', 'type': 'agentMessage', 'text': 'Updated.'}}})
+                        on_message({'method': 'turn/completed', 'params': {'turn': {'status': 'completed'}}})
+                    elif agent == 'claude':
+                        on_message({'method': 'assistant/message', 'params': {'threadId': params['threadId'], 'turnId': 'u1', 'text': 'Updated.'}})
+                        on_message({'method': 'turn/completed', 'params': {'threadId': params['threadId'], 'turnId': 'u1', 'status': 'completed'}})
+                    else:
+                        on_message({'method': 'session/update', 'params': {'update': {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'Updated.'}}}})
+                        on_message({'method': 'turn/completed', 'params': {'status': 'completed'}})
+                    return {'turn': {'id': 'u1'}}
+                return {}
+        return FakeClient()
+
+    # Codex allow_write + resume sends tiny resume_prompt and respects web=True while keeping sandbox offline.
+    calls.clear()
+    res = Runner(client_factory=make_client).run(
+        'codex', 'HUGE FULL PROMPT', web=True, workspace=ws, allow_write=True,
+        persist_thread=True, resume_thread_id='old-tid', resume_prompt='Just this follow-up',
+    )
+    assert res['resumed'] is True and res['thread_id'] == 'old-tid'
+    t_start = next(p for _, m, p in calls if m == 'thread/resume')
+    turn = next(p for _, m, p in calls if m == 'turn/start')
+    assert t_start['sandbox'] == 'workspace-write' and t_start['ephemeral'] is False
+    assert t_start['config']['web_search'] == 'live'
+    assert turn['sandboxPolicy']['type'] == 'workspaceWrite' and turn['sandboxPolicy']['networkAccess'] is False and turn['mayWrite'] is True
+    assert turn['input'][0]['text'] == 'Just this follow-up'
+
+    # Resume failure falls back cleanly to thread/start + full prompt; Claude gets web tools without Bash.
+    for failure in (True, 'empty'):
+        calls.clear(); fail_resume['on'] = failure
+        res = Runner(client_factory=make_client).run(
+            'claude', 'HUGE FULL PROMPT', web=True, workspace=ws, allow_write=True,
+            persist_thread=True, resume_thread_id='expired-tid', resume_prompt='Just this follow-up',
+        )
+        assert res['resumed'] is False and res['thread_id'] == 'new-thread-1'
+        t_start = next(p for _, m, p in calls if m == 'thread/start')
+        turn = next(p for _, m, p in calls if m == 'turn/start')
+        assert set(['Read', 'Grep', 'Glob', 'Edit', 'Write', 'WebSearch', 'WebFetch']).issubset(set(t_start['tools']))
+        assert 'Bash' not in t_start['tools']
+        assert turn['input'][0]['text'] == 'HUGE FULL PROMPT'
+
+    # Agy gets READ_TOOLS | WRITE_TOOLS when web=False, and adds WEB_TOOLS when web=True.
+    from holdview.transports.agy_acp_client import WEB_TOOLS
+    calls.clear(); fail_resume['on'] = False
+    Runner(client_factory=make_client).run('agy', 'Edit comment', workspace=ws, allow_write=True, persist_thread=True)
+    turn = next(p for _, m, p in calls if m == 'turn/start')
+    assert set(turn['autoApproveTools']) == (READ_TOOLS | WRITE_TOOLS)
+    assert turn['mayWrite'] is True
+    calls.clear()
+    Runner(client_factory=make_client).run('agy', 'Edit comment', web=True, workspace=ws, allow_write=True, persist_thread=True)
+    turn = next(p for _, m, p in calls if m == 'turn/start')
+    assert set(turn['autoApproveTools']) == (READ_TOOLS | WRITE_TOOLS | WEB_TOOLS)
+    assert turn['mayWrite'] is True

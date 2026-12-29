@@ -84,6 +84,8 @@ def save_updated_conversation(store, job, request, payload, brief_path, body):
           'agent':job['agent'],'agents':job['models'],'conversation_id':request.get('conversation_id') or job['id'],
           'question':request['question'],'title':request.get('title') or request['question'][:90],
           'history':request.get('history') or [],'model':request.get('model',''),'effort':request.get('effort',''),
+          'skills':request.get('skills') or [],
+          'images':request.get('images') or [],
           'attachments':[],'updated_brief':brief_path,'update_id':job['id'],'context_paths':job.get('context_paths',{})}
     store.write(chat_path,markdown_record(meta,text),immutable=True)
     return dict(path=chat_path,text=text,origin=origin,updated_brief=brief_path,proposed=proposed)

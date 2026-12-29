@@ -50,6 +50,15 @@ WRITE_TOOLS = frozenset({
     "replace_file_content",
     "multi_replace_file_content",
 })
+READ_TOOLS = frozenset({
+    "read_file",
+    "view_file",
+    "view_file_outline",
+    "view_code_item",
+    "list_dir",
+    "find_by_name",
+    "grep_search",
+})
 WEB_TOOLS = frozenset({"search_web", "read_url_content", "fetch_url", "web_search", "web_fetch"})
 EFFORT_LADDER = ("low", "medium", "high", "xhigh", "max", "ultra")
 EFFORT_DESCRIPTIONS = {
@@ -169,9 +178,26 @@ def _extract_tool_paths(tool_call: dict[str, Any]) -> list[str]:
     for key in ("args", "rawInput"):
         args = tool_call.get(key)
         if isinstance(args, dict):
-            for field in ("Path", "TargetFile", "path", "file_path", "DirectoryPath"):
+            for field in ("Path", "TargetFile", "path", "file_path", "DirectoryPath", "SearchPath", "search_path", "directory", "dir"):
                 add(args.get(field))
     return paths
+
+
+def _paths_within_cwd(tool_call: dict[str, Any], cwd: Path) -> bool:
+    """True only when every extracted path resolves inside cwd."""
+    paths = _extract_tool_paths(tool_call)
+    if not paths:
+        return False
+    base = cwd.resolve()
+    for raw in paths:
+        candidate = Path(raw)
+        try:
+            resolved = (base / candidate).resolve() if not candidate.is_absolute() else candidate.resolve()
+        except OSError:
+            return False
+        if resolved != base and base not in resolved.parents:
+            return False
+    return True
 
 
 def _extract_tool_output(update: dict[str, Any]) -> str:
@@ -738,9 +764,11 @@ class AgyAcpClient:
         with self._state_lock:
             session = self._sessions.get(session_id)
             turn_id = session.turn_id if session else ""
-            if session and acp_kind != "edit" and tool_name not in WRITE_TOOLS and (
-                tool_name in session.session_grants or tool_name in session.auto_approve_tools
-            ):
+            allowed_by_name = tool_name in session.session_grants or tool_name in session.auto_approve_tools
+            is_confined_read = tool_name in READ_TOOLS and _paths_within_cwd(tool_call, self.cwd)
+            is_confined_write = (tool_name in WRITE_TOOLS or acp_kind == "edit") and tool_name in session.auto_approve_tools and _paths_within_cwd(tool_call, self.cwd)
+            allowed_other = acp_kind != "edit" and tool_name not in WRITE_TOOLS and tool_name not in READ_TOOLS and allowed_by_name
+            if session and (is_confined_read or is_confined_write or allowed_other):
                 try:
                     self._acp_respond(acp_id, {"outcome": {"outcome": "selected", "optionId": allow_id}})
                 except AgyError:

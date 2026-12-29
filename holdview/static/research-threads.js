@@ -2,6 +2,8 @@ import {jobRoles, roleName, roleStatus} from "./job-review.js";
 import {reviewerIdentity} from "./reviewer-info.js";
 import {readableMessage} from "./message-reading.js";
 import {captureScroll, restoreScroll, patchLog, wireScroll} from "./chat-scroll.js";
+import {setupSkillMentions} from "./chat-skills.js";
+import {setupChatImages, imageMarkup} from "./chat-images.js";
 
 const names = {codex:"Codex", claude:"Claude", agy:"Agy", group:"Group"};
 const running = job => ["queued", "running"].includes(job.status);
@@ -19,7 +21,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     '<button class="research-new-activity pill-btn" hidden>New activity ↓</button>' +
     '<form class="research-reply-form" aria-label="Research follow-up"><div class="research-reply-toolbar"><label>To <select aria-label="Research recipients"></select></label><span class="research-reply-status"></span></div>' +
     '<div class="research-mention-menu" role="listbox" aria-label="Mention a research agent" hidden></div>' +
-    '<textarea rows="2" aria-label="Research follow-up message"></textarea><div class="research-reply-controls"><small></small><button type="button" class="pill-btn" data-run-action="stop-reply" hidden>Stop reply</button><button type="submit" class="primary-pill">Send</button></div></form>' +
+    '<div><textarea id="researchReplyInput" rows="2" aria-label="Research follow-up message"></textarea></div><div class="research-reply-controls"><small></small><button type="button" class="pill-btn" data-run-action="stop-reply" hidden>Stop reply</button><button type="submit" class="primary-pill">Send</button></div></form>' +
     '<footer class="research-thread-footer"></footer>';
   $(".discuss-shell").append(pane);
   const log = pane.querySelector(".research-thread-log"), newActivity = pane.querySelector(".research-new-activity");
@@ -27,6 +29,8 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
   const positions = new Map(), cache = new Map(), drafts = new Map(), watching = new Map(), submitting = new Set(), followNext = new Set();
   const form = pane.querySelector(".research-reply-form"), inputBox = form.querySelector("textarea"), recipients = form.querySelector("select");
   let job = null, active = "group", selection = {}, generation = 0, error = "", unread = false, groupVersion = "";
+  let skillMentions;
+  let imageAttachments;
   const threads = () => jobRoles(job).flatMap(role => {
     const recorded = (job.threads || []).filter(t => t.role === role);
     if (recorded.length) return recorded;
@@ -246,7 +250,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
       for (const reply of conversation?.replies || []) {
         const targetNames = (reply.targets || []).map(role => participants().find(p => p.role === role)).filter(Boolean).map(participantLabel);
         html += '<article class="chat-message-card user"><header class="chat-message-header"><strong>Me</strong><span class="message-state">' +
-          esc(active === "group" ? "To " + targetNames.join(", ") : "") + '</span></header><div class="message-text">' + esc(reply.question) + '</div></article>';
+          esc(active === "group" ? "To " + targetNames.join(", ") : "") + '</span></header><div class="message-text">' + esc(reply.question) + '</div>' + imageMarkup(reply.images, esc) + '</article>';
         for (const turn of reply.turns || []) {
           html += (turn.items || []).map(item => message(item, turn, true)).join("");
           if (["waiting","running"].includes(turn.status)) html += '<p class="research-notice shimmer-text">' + esc(participantLabel(turn)) + ' · ' + (turn.status === "waiting" ? "Waiting…" : "Replying…") + '</p>';
@@ -343,7 +347,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     return recipients.value === "all" ? participants().map(p => p.role) : [recipients.value];
   }
   function saveDraft() {
-    if (form.dataset.conversation) drafts.set(form.dataset.conversation,{text:inputBox.value,
+    if (form.dataset.conversation) drafts.set(form.dataset.conversation,{...drafts.get(form.dataset.conversation),text:inputBox.value,
       target:recipients.value === "tagged" ? drafts.get(form.dataset.conversation)?.target || "all" : recipients.value});
   }
   function renderComposer() {
@@ -352,6 +356,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
       saveDraft();
       form.dataset.conversation = key;
       inputBox.value = drafts.get(key)?.text || "";
+      skillMentions?.sync();
       form.querySelector(".research-mention-menu").hidden = true;
     }
     const busy = submitting.has(key) || conversation?.replies?.some(r => ["queued","running"].includes(r.status));
@@ -366,7 +371,8 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     inputBox.disabled = !available;
     inputBox.readOnly = submitting.has(key);
     inputBox.placeholder = active === "group" ? "Message the group · @agent, @Summary, or @all" : "Reply to " + (names[thread?.agent] || "this reviewer") + "…";
-    form.querySelector('[type="submit"]').disabled = !available || busy || !inputBox.value.trim();
+    imageAttachments?.sync();
+    form.querySelector('[type="submit"]').disabled = !available || busy || imageAttachments?.pending() || !(inputBox.value.trim() || imageAttachments?.selection().length);
     form.querySelector('[data-run-action="stop-reply"]').hidden = !busy || submitting.has(key);
     const replyStatus = form.querySelector(".research-reply-status");
     replyStatus.textContent = busy ? "Replying…" : "";
@@ -378,6 +384,7 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
       : job.agent_calls?.[thread?.role]?.status === "incomplete" ? "Incomplete review · retry from Details."
       : thread?.role === "figures" ? "Select the final brief to chat." : "Chat opens when this agent finishes.";
     composerHint.classList.toggle("shimmer-text", !available && running(job) && thread?.role !== "figures");
+    skillMentions?.refresh();
   }
   async function watchReplies(parentId,key,token) {
     const watchKey = parentId + ":" + key;
@@ -407,6 +414,16 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
     menu.innerHTML = entries.map(p => '<button type="button" role="option" data-research-mention="' + esc(p.token) + '"><strong>@' + esc(p.token) + '</strong><span>' + esc(p.label) + '</span></button>').join("");
     menu.hidden = !entries.length;
   }
+  function composerDraft() {
+      const key = draftKey();
+      if (!drafts.has(key)) drafts.set(key, {});
+      return drafts.get(key);
+  }
+  skillMentions = setupSkillMentions({input: inputBox, api, esc,
+    getDraft: composerDraft,
+    enabled: () => !!job && !!chosen()});
+  imageAttachments = setupChatImages({input: inputBox, api, esc, toast, getDraft: composerDraft,
+    enabled: () => !!job && !!chosen(), onChange: renderComposer});
   inputBox.addEventListener("input",()=>{saveDraft();renderComposer();mentionMenu();});
   recipients.addEventListener("change",()=>{
     inputBox.value = inputBox.value.replace(/(^|\s)@(all|everyone|summary|bull|bear|risk|codex|claude|agy)\b/gi,"$1").trimStart();
@@ -426,7 +443,8 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
       event.preventDefault();event.stopPropagation();event.currentTarget.hidden=true;inputBox.focus();
     }
   });
-  inputBox.addEventListener("keydown",event=>{
+  inputBox.mentionEditor.onKeyDown(event=>{
+    if (skillMentions.keydown(event)) return;
     const menu=form.querySelector(".research-mention-menu");
     if (event.key === "Escape") {menu.hidden=true;event.stopPropagation();return;}
     if (event.key === "ArrowDown" && !menu.hidden) {event.preventDefault();menu.querySelector("button")?.focus();return;}
@@ -438,16 +456,17 @@ export function setupResearchThreads({api, esc, markdown, modal, toast, refresh,
   });
   form.onsubmit = async event => {
     event.preventDefault();
-    const thread=chosen(), key=chatKey(thread), owner=job.id, draft=draftKey(), question=inputBox.value.trim();
+    const images=imageAttachments.selection();
+    const thread=chosen(), key=chatKey(thread), owner=job.id, draft=draftKey(), question=inputBox.value.trim() || (images.length ? 'Please review the attached image(s).' : '');
     const conversation=cache.get(key), to=targets();
-    if(!question || !conversation?.reply_available || submitting.has(draft) || conversation.replies?.some(r=>["queued","running"].includes(r.status)))return;
+    if(!question || imageAttachments.pending() || !conversation?.reply_available || submitting.has(draft) || conversation.replies?.some(r=>["queued","running"].includes(r.status)))return;
     submitting.add(draft);renderComposer();
     try {
-      const reply=await api("/api/job/thread/reply",{id:owner,call:key,question,targets:to});
+      const reply=await api("/api/job/thread/reply",{id:owner,call:key,question,targets:to,skills:skillMentions.selection(),images});
       if(job?.id !== owner)return;
       conversation.replies=[...(conversation.replies || []),reply];
       cache.set(key,conversation);drafts.set(draft,{text:"",target:recipients.value});
-      if(draftKey() === draft) inputBox.value="";
+      if(draftKey() === draft) {inputBox.value="";skillMentions.sync();imageAttachments.sync();}
       followNext.add(draft);render();watchReplies(owner,key,generation);
     } catch(err) {toast(err.message);}
     finally {submitting.delete(draft);if(job?.id === owner)renderComposer();}

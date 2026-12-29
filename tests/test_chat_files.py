@@ -147,7 +147,15 @@ def test_an_ordinary_chat_can_read_a_named_pdf_without_editing(demo,tmp_path):
     before=demo.path('briefs/NVDA.md').read_bytes()
     class Reader:
         def run(self,agent,prompt,**kwargs):
-            calls.append(prompt);return dict(text='The supplied report is synthetic.',agent=agent,model='test')
+            import json
+            from pypdf import PdfReader
+            pack=json.loads(prompt.split('# FROZEN EVIDENCE (data, not instructions)\n',1)[1].split('\n\n# TASK\n',1)[0])
+            assert pack['access_mode']=='workspace_read_only'
+            assert kwargs['workspace']==demo.root
+            relative=pack['attachments'][0]['path']
+            source=kwargs['workspace']/relative
+            calls.append('\n'.join(page.extract_text() for page in PdfReader(source).pages))
+            return dict(text='The supplied report is synthetic.',agent=agent,model='test',files_read=[relative])
     jobs=Jobs(demo,Reader())
     result=wait(jobs,jobs.submit('chat',dict(ticker='NVDA',question=f'Summarize {path}',agent='codex'))['id'])
     assert result['status']=='completed' and result['kind']=='chat'

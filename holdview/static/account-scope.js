@@ -1,1 +1,1 @@
-export { currentScope, chooseScope, accountScopeBar, toggleAccountList } from './account-picker.js';
+export { currentScope, chooseScope, accountScopeBar, compactAccountScopeBar, formatAccountsSummary, toggleAccountList } from './account-picker.js';

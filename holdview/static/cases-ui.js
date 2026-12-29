@@ -1,8 +1,59 @@
-import { accountScopeBar, currentScope, chooseScope } from "./account-scope.js";
+import { compactAccountScopeBar, currentScope, chooseScope, formatAccountsSummary } from "./account-scope.js";
+import { badgeHoverAttrs, PRIORITY_BADGE_TIPS } from "./findings-ui.js";
+import { ticketListSkeleton, caseDetailSkeleton } from "./skeletons.js";
+import { setupInlineMarkdownEditor } from "./inline-markdown-editor.js";
 
 export function setupCasesUI(host) {
   const { state, api, esc, markdown, navigate, showError, openFile, setCase, setThreadScope } = host;
-  let serial = 0, creating = false, searchTimer, editingComment = null;
+  let serial = 0, creating = false, searchTimer, updateMountedCase;
+  const mountedEditors = new Map();
+  const markdownEditor = (input, label) => {
+    if (!mountedEditors.has(input)) mountedEditors.set(input, setupInlineMarkdownEditor(input, label));
+    return mountedEditors.get(input);
+  };
+  const clearEditors = (detachedOnly = false) => {
+    for (const [input, editor] of mountedEditors) {
+      if (!detachedOnly || !input.isConnected) {
+        editor.destroy(); mountedEditors.delete(input);
+      }
+    }
+  };
+
+  function bindCmdEnter(form) {
+    form.onkeydown = (event) => {
+      if (event.defaultPrevented) return;
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && event.target.matches("input,textarea")) {
+        event.preventDefault();
+        if (!form.dataset.submitting) form.requestSubmit();
+      }
+    };
+  }
+
+  function submitting(form, busy, lockFields = false) {
+    if (busy) form.dataset.submitting = "true";
+    else delete form.dataset.submitting;
+    form.setAttribute("aria-busy", String(busy));
+    form.querySelectorAll("button").forEach((button) => {
+      if (!button.closest(".inline-markdown-editor")) button.disabled = busy;
+    });
+    if (lockFields) form.querySelectorAll("input,textarea").forEach((field) => (field.readOnly = busy));
+  }
+
+  function caseDescriptionText(c, items) {
+    let body = c.body.replace(/^# [^\n]*\n/, "").trim();
+    const description = body.match(/^## Description\s*\n?([\s\S]*?)(?=\n## |$)/);
+    const generated = description && c.comments.some((m) => m.author === "holdview" && m.body.includes(description[1].trim()));
+    if (description) body = body.slice(description[0].length).trim();
+    const leftover = body.replace(/^## Plan or conclusion\s*$/gm, "").trim();
+    const text = description && (!generated || !items.length) ? description[1].trim() : "";
+    const fallback = !text ? items.map((i) => i.description || i.reason).filter(Boolean).join("\n\n") : "";
+    return [text || fallback, leftover].filter(Boolean).join("\n\n");
+  }
+
+  function caseDescription(c, items) {
+    const content = caseDescriptionText(c, items);
+    return content ? `<div class="markdown case-description-text">${markdown(content)}</div>` : `<p class="case-empty-field" data-case-edit role="button" tabindex="0">Add a description…</p>`;
+  }
 
   const PRIORITY_LABELS = { P0: "High", P1: "Medium", P2: "Low" };
   const displayDate = (value) =>
@@ -47,33 +98,80 @@ export function setupCasesUI(host) {
     return "Open case · Ready for notes and analysis";
   }
 
-  function commentsHtml(c) {
-    const list = c.comments.filter((m) => m.author !== "holdview");
-    if (!list.length) {
-      return '<p class="help case-comments-empty">No comments yet. Add a note below or copy an answer from the agent panel.</p>';
+  function copyToClipboard(text, message) {
+    return (navigator.clipboard?.writeText
+      ? navigator.clipboard.writeText(text)
+      : Promise.reject(new Error("Clipboard unavailable"))
+    )
+      .then(() => host.toast?.(message))
+      .catch(() => showError(new Error("Could not copy to clipboard")));
+  }
+
+  function commentUrl(c, number) {
+    const id = encodeURIComponent(c.number || c.id);
+    return `${location.origin}${location.pathname}#view=case&case=${id}&comment=${number}`;
+  }
+
+  let commentSort = "desc";
+
+  function commentsHtml(c, editingComment = null) {
+    const numbered = c.comments
+      .filter((m) => m.author !== "holdview")
+      .map((m, idx) => ({ m, number: Number(m.number) || idx + 1 }));
+    if (!numbered.length) {
+      return '<div class="case-comments-empty">No comments yet. Write a note below, or save a reply from the agent chat.</div>';
     }
+    const dir = commentSort === "asc" ? 1 : -1;
+    const list = numbered.sort((a, b) => {
+      const ta = Date.parse(a.m.created || "") || 0;
+      const tb = Date.parse(b.m.created || "") || 0;
+      if (ta !== tb) return (ta - tb) * dir;
+      const ca = String(a.m.created || "");
+      const cb = String(b.m.created || "");
+      if (ca !== cb) return ca < cb ? -dir : dir;
+      return (a.number - b.number) * dir;
+    });
     return list
-      .map((m) => {
+      .map(({ m, number }) => {
+        const isAgent = m.author === "agent";
         const who = m.author === "you" ? "You" : m.agent ? m.agent[0].toUpperCase() + m.agent.slice(1) : m.author;
-        const metaLine = m.author === "agent"
-          ? ` · From chat ${displayDate(m.source_created)} · positions as of ${m.as_of || "unavailable"}`
+        const roleChip = isAgent ? `<span class="comment-role-pill">Agent</span>` : "";
+        const anchorHref = `#view=case&case=${encodeURIComponent(c.number || c.id)}&comment=${number}`;
+        const metaLine = isAgent
+          ? `<span>${m.source ? `<button type="button" class="text-button comment-source-link" data-file="${esc(m.source)}">From chat ${esc(displayDate(m.source_created))}</button>` : `From chat ${esc(displayDate(m.source_created))}`}</span>${m.as_of ? `<span>Positions as of ${esc(m.as_of)}</span>` : ""}`
           : "";
+        const copyMenu =
+          `<details class="page-copy comment-copy-menu">` +
+          `<summary class="comment-icon-btn" aria-label="Copy comment #${number}" title="Copy path or URL">` +
+          `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" /></svg>` +
+          `</summary>` +
+          `<div class="workspace-options-menu" role="group" aria-label="Copy comment #${number}">` +
+          `<button type="button" data-comment-copy="relative" data-comment-path="${esc(m.path)}" data-comment-num="${number}">Copy relative path</button>` +
+          `<button type="button" data-comment-copy="absolute" data-comment-path="${esc(m.path)}" data-comment-num="${number}">Copy full path</button>` +
+          `<button type="button" data-comment-copy="url" data-comment-path="${esc(m.path)}" data-comment-num="${number}">Copy URL</button>` +
+          `</div></details>`;
+        const authorBlock =
+          `<div class="comment-author-meta">` +
+          `<a class="comment-num-link" href="${anchorHref}" data-comment-link="${number}">#${number}</a>` +
+          `<a class="comment-author-link" href="${anchorHref}" data-comment-link="${number}"><strong>${esc(who)}</strong></a>` +
+          `${roleChip}<time>${esc(displayDate(m.created))}</time>${metaLine}</div>`;
         if (editingComment === m.path) {
           return (
-            `<article class="finding-row comment-card">` +
-            `<div class="comment-head"><small><strong>${esc(who)}</strong> · ${esc(displayDate(m.created))}${esc(metaLine)}</small></div>` +
+            `<article class="comment-item is-editing" id="comment-${number}" data-comment-number="${number}">` +
+            `<div class="comment-body-card">` +
+            `<div class="comment-head">${authorBlock}${copyMenu}</div>` +
             `<form class="comment-edit-form" data-comment-edit-form="${esc(m.path)}">` +
-            `<textarea name="text" rows="4" required>${esc(m.body)}</textarea>` +
-            `<div class="button-row"><button class="primary-pill" type="submit">Save comment</button><button class="pill-btn" type="button" data-comment-edit-cancel>Cancel</button></div>` +
-            `</form></article>`
+            `<textarea id="caseEditComment${number}" name="text" rows="4" aria-label="Edit comment #${number}" required>${esc(m.body)}</textarea>` +
+            `<div class="comment-composer-bar"><button class="text-button comment-delete-btn" type="button" data-comment-delete="${esc(m.path)}">Delete</button><div class="button-row"><span class="comment-hint">⌘↵ to save</span><button class="pill-btn" type="button" data-comment-edit-cancel>Cancel</button><button class="primary-pill" type="submit">Save comment</button></div></div>` +
+            `</form></div></article>`
           );
         }
         return (
-          `<article class="finding-row comment-card">` +
-          `<div class="comment-head"><small><strong>${esc(who)}</strong> · ${esc(displayDate(m.created))}${esc(metaLine)}</small>` +
-          `<button class="text-button" type="button" data-comment-edit="${esc(m.path)}">Edit</button></div>` +
+          `<article class="comment-item" id="comment-${number}" data-comment-number="${number}">` +
+          `<div class="comment-body-card">` +
+          `<div class="comment-head">${authorBlock}<div class="comment-head-actions">${copyMenu}<button class="text-button comment-edit-btn" type="button" data-comment-edit="${esc(m.path)}">Edit</button></div></div>` +
           `<div class="markdown">${markdown(m.body)}</div>` +
-          `</article>`
+          `</div></article>`
         );
       })
       .join("");
@@ -106,8 +204,19 @@ export function setupCasesUI(host) {
       createForm();
       return;
     }
-    const root = document.querySelector("#mainContent"),
-      params = new URLSearchParams(location.hash.slice(1));
+    const root = document.querySelector("#mainContent");
+    if (!state.findings) {
+      root.innerHTML = ticketListSkeleton("Cases");
+      host.load({ force: false }).then(() => {
+        if (state.view === "cases" && !creating) list();
+      }).catch((error) => {
+        if (state.view !== "cases" || creating) return;
+        root.innerHTML = `<section class="card" role="alert"><h1>Cases</h1><p>${esc(error.message)}</p><div class="button-row"><button class="pill-btn" data-cases-retry>Try again</button><button class="primary-pill" data-case-new>New case</button></div></section>`;
+        root.querySelector("[data-cases-retry]").onclick = list;
+      });
+      return;
+    }
+    const params = new URLSearchParams(location.hash.slice(1));
     if (params.has("accounts") && state._casesRoute !== location.hash) {
       try {
         const keys = JSON.parse(params.get("accounts"));
@@ -140,9 +249,23 @@ export function setupCasesUI(host) {
     );
     root.innerHTML =
       `<div class="cases-page-header"><div><h1>Cases</h1>${subNav()}</div><button class="primary-pill" data-case-new aria-label="New case"><span aria-hidden="true">+</span> New case</button></div>` +
-      `${accountScopeBar(state, esc)}` +
+      `${compactAccountScopeBar(state, esc)}` +
       `<form id="caseFilters" class="ticket-toolbar card">` +
-      `<label class="ticket-search"><span>Search</span><input type="search" name="q" value="${esc(query)}" placeholder="Case ID, title, notes…" aria-label="Search cases"></label>` +
+      `<div class="ticket-toolbar-top">` +
+      `<label class="ticket-search"><span class="sr-only">Search</span><input type="search" name="q" value="${esc(query)}" placeholder="Search case ID, title, or notes…" aria-label="Search cases"></label>` +
+      `<label class="ticket-inline-select"><span>Priority</span><select name="priority"><option value="">All priorities</option>${["P0", "P1", "P2"]
+        .map((value) => `<option value="${value}" ${value === priority ? "selected" : ""}>${value} · ${PRIORITY_LABELS[value]}</option>`)
+        .join("")}</select></label>` +
+      `<label class="ticket-inline-select"><span>Sort</span><select name="sort">${[
+        ["updated", "Recently updated"],
+        ["priority", "Priority"],
+        ["newest", "Newest"],
+        ["oldest", "Oldest"],
+      ]
+        .map(([value, label]) => `<option value="${value}" ${sort === value ? "selected" : ""}>${label}</option>`)
+        .join("")}</select></label>` +
+      `</div>` +
+      `<div class="ticket-toolbar-pills">` +
       `<input type="hidden" name="status" value="${esc(status)}"><div class="filter-pills" role="group" aria-label="Case status">${[
         ["", "All statuses"],
         ["open", "Open"],
@@ -152,29 +275,22 @@ export function setupCasesUI(host) {
           ([value, label]) =>
             `<button type="button" class="filter-pill ${status === value ? "active" : ""}" data-case-filter="status" data-value="${value}" aria-pressed="${status === value}">${label} <small>${(state.findings?.cases || []).filter((c) => !value || c.status === value).length}</small></button>`,
         )
-        .join("")}</div>` +
-      `<label><span>Priority</span><select name="priority"><option value="">All priorities</option>${["P0", "P1", "P2"]
-        .map((value) => `<option value="${value}" ${value === priority ? "selected" : ""}>${value} · ${PRIORITY_LABELS[value]}</option>`)
-        .join("")}</select></label>` +
-      `<label><span>Sort</span><select name="sort">${[
-        ["updated", "Recently updated"],
-        ["priority", "Priority"],
-        ["newest", "Newest"],
-        ["oldest", "Oldest"],
-      ]
-        .map(([value, label]) => `<option value="${value}" ${sort === value ? "selected" : ""}>${label}</option>`)
-        .join("")}</select></label>` +
+        .join("")}</div></div>` +
       `</form>` +
       `<section class="card ticket-list-card">${
         cases
           .map((c) => {
-            const acctText = (c.accounts || []).map((a) => esc(accountLabel(a.broker, a.account))).join(" · ");
+            const acctText = esc(formatAccountsSummary(state, c.accounts));
             const count = Number(c.comment_count || 0);
             const commentsLabel = count ? `${count} comment${count === 1 ? "" : "s"}` : "No comments";
+            const priorityTip = PRIORITY_BADGE_TIPS[c.priority];
+            const statusTip = c.status === "open"
+              ? ["Open case", "Active workspace thread for notes, agent discussions, and reaching a conclusion."]
+              : ["Closed case", "Concluded case; stays archived unless reopened or a linked finding materially worsens."];
             return (
               `<article class="finding-row ticket-list-row">` +
               `<div class="ticket-row-main">` +
-              `<div class="finding-heading">${c.number ? `<span class="case-number">${esc(c.number)}</span>` : ""}<span class="badge ${c.priority === "P0" ? "badge-warn" : "badge-neutral"}">${esc(c.priority)}</span><button class="text-button ticket-row-title" data-case-open="${esc(c.id)}"><strong>${esc(c.title)}</strong></button><span class="badge ${c.status === "open" ? "badge-info" : "badge-ok"}">${c.status === "open" ? "Open" : "Closed"}</span></div>` +
+              `<div class="finding-heading">${c.number ? `<span class="case-number">${esc(c.number)}</span>` : ""}<span class="badge ${c.priority === "P0" ? "badge-warn" : "badge-neutral"}"${priorityTip ? badgeHoverAttrs(esc, priorityTip[0], priorityTip[1]) : ""}>${esc(c.priority)}</span><button class="text-button ticket-row-title" data-case-open="${esc(c.id)}"><strong>${esc(c.title)}</strong></button><span class="badge ${c.status === "open" ? "badge-info" : "badge-ok"}"${badgeHoverAttrs(esc, statusTip[0], statusTip[1])}>${c.status === "open" ? "Open" : "Closed"}</span></div>` +
               `<p class="ticket-row-summary">${esc(caseSummary(c))}</p>` +
               `<div class="ticket-row-meta">${c.tickers?.length ? `<span>${esc(c.tickers.join(", "))}</span>` : ""}${acctText ? `<span>${acctText}</span>` : ""}<span>${commentsLabel}</span><span>Updated ${esc(displayDate(c.updated))}</span></div>` +
               `</div>` +
@@ -233,29 +349,33 @@ export function setupCasesUI(host) {
     root.querySelectorAll("[data-case-create-cancel]").forEach((button) => (button.onclick = () => { creating = false; list(); }));
     const form = root.querySelector("#caseCreate");
     form.elements.title.focus();
+    bindCmdEnter(form);
     form.onsubmit = async (event) => {
       event.preventDefault();
+      if (form.dataset.submitting) return;
       const title = form.elements.title.value.trim();
       if (!title) {
         form.elements.title.setCustomValidity("Give the case a title.");
         form.elements.title.reportValidity();
         return;
       }
-      const controls = [...form.querySelectorAll("button")],
-        feedback = form.querySelector("[role=status]");
-      controls.forEach((button) => (button.disabled = true));
+      const feedback = form.querySelector("[role=status]");
+      submitting(form, true, true);
       feedback.textContent = "Creating case…";
       try {
         const c = await api("/api/cases/create", {
           title,
           description: form.elements.description.value.trim(),
         });
-        creating = false;
         host.load().catch(showError);
-        navigate("case", "", c.number || c.id);
+        if (form.isConnected) {
+          creating = false;
+          navigate("case", "", c.number || c.id);
+        }
       } catch (error) {
         feedback.textContent = error.message;
-        controls.forEach((button) => (button.disabled = false));
+      } finally {
+        submitting(form, false, true);
       }
     };
     form.elements.title.oninput = () => form.elements.title.setCustomValidity("");
@@ -265,22 +385,38 @@ export function setupCasesUI(host) {
     if (state.view !== "cases") creating = false;
     const id = state.view === "case" ? state.caseId : "";
     document.querySelector("#appShell").classList.toggle("case-open", Boolean(id));
-    if (!id) setCase?.(null);
+    if (!id) {
+      setCase?.(null);
+      clearEditors();
+    }
   }
 
-  async function render() {
+  async function render(force = false) {
     const id = state.caseId,
       ticket = ++serial,
       root = document.querySelector("#mainContent");
-    editingComment = null;
     syncThread();
     const mounted = root.querySelector(".case-ticket");
     if (!mounted || (mounted.dataset.caseTicket !== id && mounted.dataset.caseNumber !== id)) {
-      root.innerHTML = '<section class="card">Loading case…</section>';
+      clearEditors();
+      root.innerHTML = caseDetailSkeleton();
     }
     try {
-      const [c] = await Promise.all([api("/api/cases?id=" + encodeURIComponent(id)), state.findings || host.load()]);
+      const c = await api("/api/cases?id=" + encodeURIComponent(id));
+      if (!state.findings) {
+        host.load({ force: false }).then(() => {
+          if (state.view === "case" && state.caseId === c.id && c.findings?.length) render();
+        }).catch(() => {});
+      }
       if (ticket !== serial || state.view !== "case" || state.caseId !== id) return;
+      if (
+        !force &&
+        root.querySelector(".case-ticket")?.dataset.caseTicket === c.id &&
+        (root.querySelector('form[data-dirty="true"], [data-comment-edit-form]') ||
+          (root.contains(document.activeElement) && document.activeElement.matches('input,textarea,select,[contenteditable="true"]')))
+      ) {
+        return;
+      }
       state.caseId = c.id;
       const route = new URLSearchParams(location.hash.slice(1));
       if (c.number && route.get("case") !== c.number) {
@@ -288,86 +424,90 @@ export function setupCasesUI(host) {
       }
       setCase?.({ id: c.id, number: c.number, title: c.title });
       const items = (state.findings?.findings || []).filter((i) => c.findings.includes(i.id));
-      let body = c.body.replace(/^# [^\n]*\n/, "").trim();
-      const description = body.match(/^## Description\s*\n([\s\S]*?)(?=\n## |$)/);
-      const generated =
-        description && c.comments.some((m) => m.author === "holdview" && m.body.includes(description[1].trim()));
-      if (description) body = body.slice(description[0].length).trim();
-      const descriptionText = description && (!generated || !items.length) ? description[1].trim() : "";
-      const emptyPlan = /^## Plan or conclusion\s*$/.test(body) || !body;
+      let editingComment = null;
+      const commentCount = c.comments.filter((m) => m.author !== "holdview").length;
       const accountLabels = (c.accounts || []).map((a) => {
         const label = esc(accountLabel(a.broker, a.account));
         const scope = (state.data.portfolio.balance_scopes || []).find(
           (x) => x.group === "account" && x.accounts.some((b) => b.broker === a.broker && b.account === a.account),
         );
         return scope
-          ? `<button class="text-button case-account-link" data-case-account="${esc(scope.key)}" title="Open this account in Portfolio">${label} ↗</button>`
-          : label;
+          ? `<button class="case-chip case-chip-link" data-case-account="${esc(scope.key)}" title="Open this account in Portfolio">${label} ↗</button>`
+          : `<span class="case-chip">${label}</span>`;
       });
-      const tradeCandidates = items.flatMap((i) =>
-        (i.trade_candidates || []).map((candidate, n) => ({ findingId: i.id, candidate, n })),
-      );
-      const pretradeStrip = tradeCandidates.length
-        ? `<div class="case-trade-strip"><div class="button-row">${tradeCandidates
-            .map(
-              ({ findingId, candidate, n }) =>
-                `<button class="pill-btn" data-finding-trade="${esc(findingId)}" data-candidate="${n}" data-broker="${esc(candidate.broker)}" data-account="${esc(candidate.account)}">Test in Pre-trade check → ${esc(accountLabel(candidate.broker, candidate.account))}</button>`,
-            )
-            .join("")}</div></div>`
-        : "";
+      const statusDotClass = c.status === "open" ? "is-open" : "is-closed";
+      const priorityToneClass = c.priority === "P0" ? "is-p0" : c.priority === "P2" ? "is-p2" : "is-p1";
+      clearEditors();
       root.innerHTML =
         `<article class="case-ticket" data-case-ticket="${esc(c.id)}" data-case-number="${esc(c.number || "")}">` +
-        `<header class="case-ticket-header">` +
-        `<button class="text-button" data-cases-open>← Cases</button>` +
-        `<div class="section-heading"><div class="case-title-row">${c.number ? `<span class="case-number">${esc(c.number)}</span>` : ""}<h1>${esc(c.title)}</h1></div>` +
-        `<button class="pill-btn" data-case-chat-open>Case chat →</button></div>` +
-        `</header>` +
-        `<section class="card case-content">` +
         `<section class="case-metadata" aria-label="Case details">` +
-        `<div class="case-metadata-fields">` +
-        `<form id="caseMetadata"><label>Status<select name="status" aria-label="Case status"><option value="open" ${c.status === "open" ? "selected" : ""}>Open</option><option value="closed" ${c.status === "closed" ? "selected" : ""}>Closed</option></select></label>` +
-        `<label>Priority<select name="priority" aria-label="Case priority">${[
+        `<div class="case-topbar">` +
+        `<div class="case-topbar-left">` +
+        `<div class="case-breadcrumb"><button class="text-button" data-cases-open>← Cases</button>${c.number ? `<span class="case-crumb-sep" aria-hidden="true">/</span><span class="case-number">${esc(c.number)}</span>` : ""}</div>` +
+        `<form id="caseMetadata" class="case-props-row">` +
+        `<label class="case-prop-pill case-status-pill ${statusDotClass}"><span class="case-prop-label">Status</span><span class="case-status-dot" aria-hidden="true"></span><select name="status" aria-label="Case status"><option value="open" ${c.status === "open" ? "selected" : ""}>Open</option><option value="closed" ${c.status === "closed" ? "selected" : ""}>Closed</option></select></label>` +
+        `<label class="case-prop-pill case-priority-pill ${priorityToneClass}"><span class="case-prop-label">Priority</span><select name="priority" aria-label="Case priority">${[
           ["P0", "High"],
           ["P1", "Medium"],
           ["P2", "Low"],
         ]
           .map(([value, label]) => `<option value="${value}" ${c.priority === value ? "selected" : ""}>${value} · ${label}</option>`)
-          .join("")}</select></label></form>` +
-        `<div class="case-account"><span>Account${accountLabels.length === 1 ? "" : "s"}</span><div>${accountLabels.join("<br>") || "Portfolio"}</div></div>` +
+          .join("")}</select></label>` +
+        `</form>` +
         `</div>` +
-        `<footer class="case-metadata-footer"><span id="caseUpdated">Updated ${esc(displayDate(c.updated))}</span>${c.tickers?.length ? `<span class="case-meta-tickers">${c.tickers.map((t) => `<button class="ticker-pill" data-ticker="${esc(t)}">${esc(t)}</button>`).join("")}</span>` : ""}<span role="status" id="caseMetadataStatus" aria-live="polite"></span></footer>` +
+        `<button class="pill-btn case-chat-btn" data-case-chat-open>Case chat</button>` +
+        `</div>` +
         `</section>` +
+        `<header class="case-ticket-header">` +
+        `<div class="case-title-line"><div class="case-title-heading"><h1 class="case-title">${esc(c.title)}</h1><button type="button" class="case-title-edit text-button" data-case-title-edit aria-label="Edit case title" title="Edit title"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m16 3 5 5-12 12H4v-5L16 3Z"/><path d="m13 6 5 5"/></svg></button></div><form id="caseTitle" hidden><input name="title" aria-label="Case title" value="${esc(c.title)}" maxlength="160" required><div class="button-row"><button class="primary-pill" type="submit">Save title</button><button class="pill-btn" type="button" data-case-title-cancel>Cancel</button></div></form><div class="case-prop-meta"><span id="caseUpdated">Updated ${esc(displayDate(c.updated))}</span><span role="status" id="caseMetadataStatus" aria-live="polite"></span></div></div>` +
+        `${accountLabels.length || c.tickers?.length ? `<div class="case-linked-scope">${accountLabels.length ? `<div class="case-prop-group">${accountLabels.join("")}</div>` : ""}${c.tickers?.length ? `<div class="case-prop-group">${c.tickers.map((t) => `<button class="ticker-pill" data-ticker="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : ""}</div>` : ""}` +
+        `</header>` +
+        `<section class="card case-content">` +
         `<section class="case-description">` +
-        `<div class="section-heading case-description-heading"><h2>Description</h2><button type="button" class="text-button" data-case-edit aria-label="Edit case description">Edit</button></div>` +
-        `${descriptionText ? `<div class="markdown case-description-text">${markdown(descriptionText)}</div>` : ""}` +
-        `${!descriptionText ? items.map((i) => `<div class="markdown case-description-text">${markdown(i.description || i.reason)}</div>`).join("") : ""}` +
-        `${pretradeStrip}` +
-        `${!emptyPlan ? `<div class="markdown case-notes-body">${markdown(body)}</div>` : ""}` +
-        `${c.resolution && !body.includes(c.resolution) ? `<p class="case-conclusion-callout"><strong>Conclusion:</strong> ${esc(c.resolution)}</p>` : ""}` +
-        `<form id="caseNotes" hidden><label class="form-field">Title<input name="title" value="${esc(c.title)}" required></label><label class="form-field">Description and notes<textarea name="body" rows="10">${esc(c.body)}</textarea></label><label class="form-field">Short plan or conclusion<input name="resolution" value="${esc(c.resolution)}"></label><div class="button-row"><button class="primary-pill">Save notes</button><button type="button" class="pill-btn" data-case-edit-cancel>Cancel</button></div></form>` +
+        `<div class="section-heading case-description-heading"><h2>Description</h2><button type="button" class="text-button case-edit-trigger" data-case-edit aria-label="Edit case description">Edit</button></div>` +
+        `<div data-case-description>${caseDescription(c, items)}</div>` +
+        `<form id="caseNotes" hidden><textarea id="caseDescriptionSource" name="body" aria-label="Description Markdown" rows="8">${esc(caseDescriptionText(c, items))}</textarea><div class="button-row"><button class="primary-pill">Save description</button><button type="button" class="pill-btn" data-case-edit-cancel>Cancel</button></div></form>` +
+        `</section>` +
         `${evidence(c, items)}` +
-        `</section></section>` +
-        `<section class="card case-comments" aria-label="Comments"><h2>Comments</h2><div id="caseComments">${commentsHtml(c)}</div><form id="caseComment"><label class="form-field">New comment<textarea name="text" rows="3" required placeholder="Add your notes, decision rationale, or follow-up…"></textarea></label><button class="pill-btn">Add comment</button></form></section>` +
+        `</section>` +
+        `<section class="case-comments" aria-label="Comments">` +
+        `<div class="case-comments-head"><h2>Comments</h2><span class="case-count-pill" id="caseCommentsCount">${commentCount}</span><button type="button" class="text-button comment-sort-btn" id="caseCommentSort" aria-label="Toggle comment sort order">${commentSort === "asc" ? "Oldest first" : "Newest first"}</button></div>` +
+        `<div id="caseComments" class="case-comment-timeline">${commentsHtml(c)}</div>` +
+        `<form id="caseComment" class="comment-composer"><textarea id="caseNewComment" name="text" rows="3" aria-label="New comment" required placeholder="Leave a comment, rationale, or follow-up…"></textarea><div class="comment-composer-bar"><span class="comment-hint">⌘↵ to post</span><button class="primary-pill" type="submit">Add comment</button></div></form>` +
+        `</section>` +
         `</article>`;
 
-      const metadata = root.querySelector("#caseMetadata"),
-        feedback = root.querySelector("#caseMetadataStatus");
-      const save = async (data, { inline = false } = {}) => {
-        const updated = await api("/api/cases/save", { id: c.id, hash: c.hash, ...data });
+      const ticketRoot = root.querySelector(".case-ticket"),
+        metadata = ticketRoot.querySelector("#caseMetadata"),
+        feedback = ticketRoot.querySelector("#caseMetadataStatus");
+      const acceptUpdate = (updated) => {
+        // A slower response must not undo a newer save from another case form.
+        if (Date.parse(updated.updated) < Date.parse(c.updated)) return;
         Object.assign(c, updated);
-        if (inline) {
-          if (metadata.isConnected) {
-            metadata.elements.status.value = c.status;
-            metadata.elements.priority.value = c.priority;
-            root.querySelector("#caseUpdated").textContent = "Updated " + displayDate(c.updated);
-            feedback.textContent = "Saved";
-            feedback.dataset.state = "saved";
+      };
+      const save = async (data) => {
+        const updated = await api("/api/cases/save", { id: c.id, hash: c.hash, ...data });
+        acceptUpdate(updated);
+        if (metadata.isConnected) {
+          metadata.elements.status.value = c.status;
+          metadata.elements.priority.value = c.priority;
+          const statusPill = metadata.querySelector(".case-status-pill");
+          if (statusPill) {
+            statusPill.classList.toggle("is-open", c.status === "open");
+            statusPill.classList.toggle("is-closed", c.status === "closed");
           }
-          host.load().catch(showError);
-          return;
+          const priorityPill = metadata.querySelector(".case-priority-pill");
+          if (priorityPill) {
+            priorityPill.classList.remove("is-p0", "is-p1", "is-p2");
+            priorityPill.classList.add(c.priority === "P0" ? "is-p0" : c.priority === "P2" ? "is-p2" : "is-p1");
+          }
+          ticketRoot.querySelector("#caseUpdated").textContent = "Updated " + displayDate(c.updated);
+          feedback.textContent = "Saved";
+          feedback.dataset.state = "saved";
+          ticketRoot.querySelector(".case-title").textContent = c.title;
+          setCase?.({ id: c.id, number: c.number, title: c.title });
         }
-        await host.load();
-        if (state.view === "case" && (state.caseId === c.id || state.caseId === c.number)) await render();
+        host.load().catch(showError);
       };
       const setMetadata = async (data) => {
         const controls = [...metadata.querySelectorAll("select")];
@@ -375,7 +515,7 @@ export function setupCasesUI(host) {
         feedback.textContent = "Saving…";
         feedback.dataset.state = "saving";
         try {
-          await save(data, { inline: true });
+          await save(data);
         } catch (error) {
           metadata.elements.status.value = c.status;
           metadata.elements.priority.value = c.priority;
@@ -387,59 +527,224 @@ export function setupCasesUI(host) {
         }
       };
       const paintComments = () => {
-        const box = root.querySelector("#caseComments");
-        if (!box) return;
-        box.innerHTML = commentsHtml(c);
+        const box = ticketRoot.querySelector("#caseComments");
+        if (!ticketRoot.isConnected) return;
+        // Keep the actual editor node, including its draft, selection and save state.
+        const editor = box.querySelector("[data-comment-edit-form]")?.closest(".comment-item");
+        const focused = editor?.contains(document.activeElement) ? document.activeElement : null;
+        const next = document.createElement("div");
+        next.innerHTML = commentsHtml(c, editingComment);
+        const replacement = next.querySelector("[data-comment-edit-form]");
+        if (editor && replacement?.dataset.commentEditForm === editor.querySelector("form").dataset.commentEditForm) {
+          replacement.closest(".comment-item").replaceWith(editor);
+        }
+        box.replaceChildren(...next.childNodes);
+        clearEditors(true);
+        if (focused) mountedEditors.get(editor.querySelector("textarea"))?.focus();
+        const countEl = ticketRoot.querySelector("#caseCommentsCount");
+        if (countEl) countEl.textContent = String(c.comments.filter((m) => m.author !== "holdview").length);
+        const sortBtn = ticketRoot.querySelector("#caseCommentSort");
+        if (sortBtn) sortBtn.textContent = commentSort === "asc" ? "Oldest first" : "Newest first";
         bindCommentActions();
+        const targetComment = new URLSearchParams(location.hash.slice(1)).get("comment");
+        if (targetComment && /^\d+$/.test(targetComment)) {
+          ticketRoot.querySelector(`#comment-${targetComment}`)?.classList.add("is-targeted");
+        }
       };
       const bindCommentActions = () => {
-        root.querySelectorAll("[data-comment-edit]").forEach(
-          (btn) =>
-            (btn.onclick = () => {
-              editingComment = btn.dataset.commentEdit;
-              paintComments();
-              root.querySelector("[data-comment-edit-form] textarea")?.focus();
-            }),
-        );
-        root.querySelectorAll("[data-comment-edit-cancel]").forEach(
-          (btn) =>
-            (btn.onclick = () => {
-              editingComment = null;
-              paintComments();
-            }),
-        );
-        const editForm = root.querySelector("[data-comment-edit-form]");
-        if (editForm) {
-          editForm.onsubmit = async (ev) => {
+        const sortBtn = ticketRoot.querySelector("#caseCommentSort");
+        if (sortBtn) {
+          sortBtn.onclick = () => {
+            commentSort = commentSort === "desc" ? "asc" : "desc";
+            paintComments();
+          };
+        }
+        const highlightComment = (num, scroll = true) => {
+          ticketRoot.querySelectorAll(".comment-item.is-targeted").forEach((el) => el.classList.remove("is-targeted"));
+          const target = ticketRoot.querySelector(`#comment-${num}`);
+          if (!target) return;
+          target.classList.add("is-targeted");
+          if (scroll) target.scrollIntoView({ behavior: "smooth", block: "center" });
+        };
+        ticketRoot.querySelectorAll("[data-comment-link]").forEach((link) => {
+          link.onclick = (ev) => {
             ev.preventDefault();
-            const path = editForm.dataset.commentEditForm;
-            const text = editForm.elements.text.value.trim();
-            if (!text) return;
+            const num = link.dataset.commentLink;
+            const currentParams = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+            host.writeRoute({ ...currentParams, view: "case", case: c.number || c.id, comment: num }, true);
+            highlightComment(num);
+          };
+        });
+        ticketRoot.querySelectorAll("[data-comment-copy]").forEach((btn) => {
+          btn.onclick = async () => {
+            const menu = btn.closest("details");
+            const mode = btn.dataset.commentCopy;
+            const relPath = btn.dataset.commentPath;
+            const num = btn.dataset.commentNum;
+            if (menu) menu.open = false;
             try {
-              const updated = await api("/api/cases/comment/save", { id: c.id, path, text });
-              Object.assign(c, updated);
-              editingComment = null;
-              paintComments();
-              root.querySelector("#caseUpdated").textContent = "Updated " + displayDate(c.updated);
-              host.load().catch(showError);
+              if (mode === "relative") await copyToClipboard(relPath, "Relative path copied");
+              else if (mode === "absolute") {
+                const info = await api("/api/files/info?path=" + encodeURIComponent(relPath));
+                await copyToClipboard(info.absolute_path, "Full path copied");
+              } else if (mode === "url") {
+                await copyToClipboard(commentUrl(c, num), `Comment #${num} URL copied`);
+              }
             } catch (error) {
               showError(error);
             }
           };
+        });
+        ticketRoot.querySelectorAll("[data-comment-edit]").forEach(
+          (btn) =>
+            (btn.onclick = () => {
+              editingComment = btn.dataset.commentEdit;
+              paintComments();
+              mountedEditors.get(ticketRoot.querySelector("[data-comment-edit-form] textarea"))?.focus();
+            }),
+        );
+        ticketRoot.querySelectorAll("[data-comment-edit-cancel]").forEach(
+          (btn) =>
+            (btn.onclick = () => {
+              editingComment = null;
+              paintComments();
+            }),
+        );
+        const deleteBtn = ticketRoot.querySelector("[data-comment-delete]");
+        if (deleteBtn) {
+          deleteBtn.onclick = async () => {
+            const form = deleteBtn.closest("form");
+            if (form.dataset.submitting) return;
+            if (!deleteBtn.dataset.armed) {
+              deleteBtn.dataset.armed = "1";
+              deleteBtn.textContent = "Confirm delete";
+              return;
+            }
+            const path = deleteBtn.dataset.commentDelete;
+            const editor = mountedEditors.get(form.elements.text);
+            submitting(form, true, true);
+            editor.setSaving(true);
+            try {
+              const updated = await api("/api/cases/comment/delete", { id: c.id, path });
+              acceptUpdate(updated);
+              editingComment = null;
+              paintComments();
+              ticketRoot.querySelector("#caseUpdated").textContent = "Updated " + displayDate(c.updated);
+              host.load().catch(showError);
+              host.toast?.("Comment deleted");
+            } catch (error) {
+              delete deleteBtn.dataset.armed;
+              deleteBtn.textContent = "Delete";
+              showError(error);
+            } finally {
+              submitting(form, false, true);
+              editor.setSaving(false);
+            }
+          };
+        }
+        const editForm = ticketRoot.querySelector("[data-comment-edit-form]");
+        if (editForm) {
+          const editor = markdownEditor(editForm.elements.text, editForm.elements.text.getAttribute("aria-label").replace(/ Markdown$/, ""));
+          bindCmdEnter(editForm);
+          editForm.onsubmit = async (ev) => {
+            ev.preventDefault();
+            if (editForm.dataset.submitting) return;
+            const path = editForm.dataset.commentEditForm;
+            const text = editForm.elements.text.value.trim();
+            if (!text) { editor.focus(); return; }
+            submitting(editForm, true, true);
+            editor.setSaving(true);
+            try {
+              const updated = await api("/api/cases/comment/save", { id: c.id, path, text });
+              acceptUpdate(updated);
+              editingComment = null;
+              paintComments();
+              ticketRoot.querySelector("#caseUpdated").textContent = "Updated " + displayDate(c.updated);
+              host.load().catch(showError);
+            } catch (error) {
+              showError(error);
+            } finally {
+              submitting(editForm, false, true);
+              editor.setSaving(false);
+            }
+          };
         }
       };
+      updateMountedCase = (updated) => {
+        if (!ticketRoot.isConnected || updated.id !== c.id) return false;
+        acceptUpdate(updated);
+        paintComments();
+        ticketRoot.querySelector("#caseUpdated").textContent = "Updated " + displayDate(c.updated);
+        return true;
+      };
       bindCommentActions();
+      const targetComment = new URLSearchParams(location.hash.slice(1)).get("comment");
+      if (targetComment && /^\d+$/.test(targetComment)) {
+        const targetEl = ticketRoot.querySelector(`#comment-${targetComment}`);
+        if (targetEl) {
+          targetEl.classList.add("is-targeted");
+          targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }
 
       metadata.onsubmit = (e) => e.preventDefault();
       metadata.onchange = (e) => setMetadata({ [e.target.name]: e.target.value });
-      root.querySelector("[data-case-edit]").onclick = () => {
-        root.querySelector("#caseNotes").hidden = false;
-        root.querySelector("#caseNotes textarea").focus();
+      const titleForm = ticketRoot.querySelector("#caseTitle"), titleHeading = ticketRoot.querySelector(".case-title-heading");
+      const closeTitle = () => {
+        titleForm.hidden = true; titleHeading.hidden = false;
+        titleForm.elements.title.value = c.title;
+        titleForm.elements.title.setCustomValidity("");
+        delete titleForm.dataset.dirty;
+        ticketRoot.querySelector("[data-case-title-edit]").focus();
       };
-      root.querySelector("[data-case-edit-cancel]").onclick = () => {
-        root.querySelector("#caseNotes").hidden = true;
+      ticketRoot.querySelector("[data-case-title-edit]").onclick = () => {
+        titleHeading.hidden = true; titleForm.hidden = false;
+        titleForm.elements.title.focus(); titleForm.elements.title.select();
       };
-      root.querySelectorAll("[data-case-account]").forEach(
+      titleForm.querySelector("[data-case-title-cancel]").onclick = closeTitle;
+      titleForm.elements.title.oninput = (event) => event.target.setCustomValidity("");
+      bindCmdEnter(titleForm);
+      titleForm.onsubmit = async (event) => {
+        event.preventDefault();
+        if (titleForm.dataset.submitting) return;
+        const title = titleForm.elements.title.value.trim();
+        if (!title) {
+          titleForm.elements.title.setCustomValidity("Give the case a title.");
+          titleForm.elements.title.reportValidity();
+          return;
+        }
+        submitting(titleForm, true, true);
+        try { await save({ title }); closeTitle(); }
+        catch (error) { showError(error); }
+        finally { submitting(titleForm, false, true); }
+      };
+      let descriptionEditor;
+      const notes = ticketRoot.querySelector("#caseNotes"), descriptionDisplay = ticketRoot.querySelector("[data-case-description]"), descriptionEdit = ticketRoot.querySelector("button[data-case-edit]");
+      const openNotes = () => {
+        notes.hidden = false; descriptionDisplay.hidden = true; descriptionEdit.hidden = true;
+        if (!descriptionEditor) descriptionEditor = markdownEditor(notes.elements.body, "Description");
+        descriptionEditor.focus();
+      };
+      const closeNotes = () => {
+        notes.hidden = true; descriptionDisplay.hidden = false; descriptionEdit.hidden = false;
+        delete notes.dataset.dirty;
+        descriptionEdit.focus();
+      };
+      ticketRoot.addEventListener("click", (event) => {
+        if (event.target.closest("[data-case-edit]")) openNotes();
+      });
+      ticketRoot.addEventListener("keydown", (event) => {
+        if (event.target.matches("[data-case-edit]:not(button)") && ["Enter", " "].includes(event.key)) {
+          event.preventDefault();
+          openNotes();
+        }
+      });
+      ticketRoot.querySelector("[data-case-edit-cancel]").onclick = () => {
+        descriptionEditor.setValue(caseDescriptionText(c, items));
+        closeNotes();
+      };
+      bindCmdEnter(ticketRoot.querySelector("#caseComment"));
+      ticketRoot.querySelectorAll("[data-case-account]").forEach(
         (button) =>
           (button.onclick = () => {
             chooseScope(state, button.dataset.caseAccount);
@@ -447,59 +752,80 @@ export function setupCasesUI(host) {
             navigate("portfolio");
           }),
       );
-      root.querySelector("#caseNotes").onsubmit = async (e) => {
-        e.preventDefault();
-        try {
-          await save(Object.fromEntries(new FormData(e.target)));
-        } catch (error) {
-          showError(error);
-        }
-      };
-      root.querySelector("#caseComment").onsubmit = async (e) => {
+      bindCmdEnter(ticketRoot.querySelector("#caseNotes"));
+      ticketRoot.querySelector("#caseNotes").onsubmit = async (e) => {
         e.preventDefault();
         const form = e.target;
+        if (form.dataset.submitting) return;
+        submitting(form, true, true);
+        descriptionEditor.setSaving(true);
         try {
-          const updated = await api("/api/cases/comment", { id: c.id, text: form.elements.text.value });
-          Object.assign(c, updated);
-          form.elements.text.value = "";
+          await save({ body: `# ${c.title}\n\n## Description\n\n${form.elements.body.value.trim()}\n` });
+          descriptionDisplay.innerHTML = caseDescription(c, items);
+          closeNotes();
+        } catch (error) {
+          showError(error);
+        } finally {
+          submitting(form, false, true);
+          descriptionEditor.setSaving(false);
+        }
+      };
+      const commentForm = ticketRoot.querySelector("#caseComment"), commentEditor = markdownEditor(commentForm.elements.text, "New comment");
+      ticketRoot.querySelector("#caseComment").onsubmit = async (e) => {
+        e.preventDefault();
+        const form = e.target;
+        if (form.dataset.submitting) return;
+        if (!form.elements.text.value.trim()) { commentEditor.focus(); return; }
+        const text = form.elements.text.value;
+        submitting(form, true);
+        try {
+          const updated = await api("/api/cases/comment", { id: c.id, text });
+          acceptUpdate(updated);
+          if (form.elements.text.value === text) {
+            commentEditor.setValue("");
+            delete form.dataset.dirty;
+          }
           paintComments();
-          root.querySelector("#caseUpdated").textContent = "Updated " + displayDate(c.updated);
+          ticketRoot.querySelector("#caseUpdated").textContent = "Updated " + displayDate(c.updated);
           host.load().catch(showError);
         } catch (error) {
           showError(error);
+        } finally {
+          submitting(form, false);
         }
       };
-      root.querySelector("[data-case-chat-open]").onclick = () => {
+      ticketRoot.querySelector("[data-case-chat-open]").onclick = () => {
         document.querySelector("#appShell").classList.remove("dock-closed");
         setThreadScope?.("case");
         document.querySelector("#chatInput")?.focus();
       };
     } catch (error) {
-      if (state.view === "case") root.innerHTML = `<section class="card" role="alert">${esc(error.message)}</section>`;
+      if (ticket === serial && state.view === "case" && state.caseId === id) root.innerHTML = `<section class="card" role="alert">${esc(error.message)}</section>`;
     }
   }
 
   document.addEventListener("click", async (e) => {
     const button = e.target.closest("[data-copy-chat]");
-    if (!button) return;
+    if (!button || button.disabled) return;
+    const fromRoute = location.hash;
     try {
       button.disabled = true;
       let id = button.dataset.copyCase || button.closest("details")?.querySelector("select")?.value || "";
       let navId = id;
-      const inlineSameCase = Boolean(button.dataset.copyCase && state.view === "case" && state.caseId === id);
       if (!id) {
         const c = await api("/api/cases/create", { title: "Discussion notes" });
         id = c.id;
         navId = c.number || c.id;
       }
-      await api("/api/cases/comment", {
+      const updated = await api("/api/cases/comment", {
         id,
         source: button.dataset.copyChat,
         message: Number(button.dataset.message),
       });
-      await host.load();
-      if (inlineSameCase) await render();
-      else navigate("case", "", navId);
+      const painted = updateMountedCase?.(updated);
+      host.load().catch(showError);
+      if (!painted && location.hash === fromRoute) navigate("case", "", navId);
+      host.toast?.("Added comment to " + (updated.number || updated.title));
     } catch (error) {
       showError(error);
     } finally {

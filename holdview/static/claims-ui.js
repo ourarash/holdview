@@ -1,4 +1,5 @@
 import { sizeText } from "./ui-format.js";
+import { listCardSkeleton } from "./skeletons.js";
 import { claimConfirmation, bindClaimConfirmation } from "./claims-confirm.js";
 import { claimProgress } from "./claims-progress.js";
 import { savedPassage } from "./claim-sources.js";
@@ -93,7 +94,7 @@ export function setupClaimsUI({
     const target = $("#claimTracker"),
       version = ++sequence;
     if (!target) return;
-    if (!data) target.innerHTML = '<p class="help" role="status">Loading saved claims…</p>';
+    if (!data) target.innerHTML = listCardSkeleton({ statusText: "Loading saved claims…", rows: 4 });
     await loadClaims();
     let tab = state.claimTab || "claims",
       body;

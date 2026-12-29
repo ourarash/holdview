@@ -99,6 +99,7 @@ def test_picker_supports_custom_tickers_pdf_only_and_mobile_layout(browser_page,
     page = browser_page
     _, calls = collection_routes
     page.set_viewport_size({'width': 390, 'height': 844})
+    page.get_by_role('button', name='Toggle files', exact=True).click()
     page.get_by_role('button', name='Research', exact=True).click()
     page.get_by_role('combobox', name='Research area').select_option('sources')
     page.get_by_role('button', name='Collect Merrill research…', exact=True).click()
@@ -240,6 +241,7 @@ def test_skip_collected_today_respects_stock_story_scope_and_portfolio_timezone(
     receipt(app['store'], ticker='ORCL', finished='2026-12-11T08:30:00+00:00')
     page.reload()
     page.set_viewport_size({'width':390, 'height':844})
+    page.get_by_role('button', name='Toggle files', exact=True).click()
     page.get_by_role('button', name='Research', exact=True).click()
     page.get_by_role('combobox', name='Research area').select_option('sources')
     page.get_by_role('button', name='Collect Merrill research…', exact=True).click()

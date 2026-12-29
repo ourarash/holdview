@@ -5,29 +5,60 @@
 .finding-heading, .section-heading {display: flex; align-items: center; gap: 8px; flex-wrap: wrap;}
 .section-heading {justify-content: space-between;}
 .finding-row .button-row {margin-top: 10px; align-items: center; flex-wrap: wrap;}
+[data-home-findings] .finding-row.ticket-list-row {padding: 10px 0; gap: 6px;}
+[data-home-findings] .ticket-row-summary {margin: 3px 0 2px;}
+[data-home-findings] .ticket-row-accounts {margin: 0 0 3px;}
 
 /* Subnav & Filter Toolbars */
-.ticket-page-header, .cases-page-header {display: flex; justify-content: space-between; align-items: center; gap: 20px; margin: 12px 0 20px; flex-wrap: wrap;}
+.ticket-page-header, .cases-page-header {display: flex; justify-content: space-between; align-items: center; gap: 20px; margin: 10px 0 12px; flex-wrap: wrap;}
 .ticket-page-header h1, .cases-page-header h1 {font-size: 28px; line-height: 1.25; letter-spacing: -.4px; margin: 0 0 10px;}
 .ticket-subnav {display: inline-flex; gap: 6px;}
 .ticket-subnav .filter-pill small {opacity: .75; margin-left: 3px;}
 .cases-page-header .primary-pill {font-size: 14px; min-height: 38px; padding: 7px 16px; flex-shrink: 0;}
 
-.ticket-toolbar {display: flex; flex-wrap: wrap; align-items: end; gap: 14px; padding: 16px 20px; margin: 14px 0 18px; border-radius: 12px;}
-.ticket-toolbar > label {display: grid; gap: 5px; font-size: 13px; color: var(--text-soft);}
-.ticket-toolbar .ticket-search {flex: 1 1 220px;}
-.ticket-toolbar input[type="search"], .ticket-toolbar select {min-height: 36px;}
+.ticket-toolbar {display: grid; gap: 12px; padding: 14px 18px; margin: 12px 0 16px; border-radius: 12px;}
+.ticket-toolbar-top {display: flex; flex-wrap: wrap; align-items: center; gap: 10px;}
+.ticket-toolbar-top .ticket-search {flex: 1 1 240px; min-width: 0;}
+.ticket-toolbar-top .ticket-search input {width: 100%; min-height: 36px;}
+.ticket-inline-select {display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-soft);}
+.ticket-inline-select select {min-height: 36px;}
+.ticket-toolbar-pills {display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;}
 .ticket-toolbar .filter-pills {display: flex; flex-wrap: wrap; gap: 6px;}
+.sr-only {position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;}
 
 /* List Rows */
 .ticket-list-card {padding: 6px 20px; border-radius: 12px;}
 .ticket-list-row {display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 16px 0;}
+.finding-row.ticket-list-row {flex-direction: column; align-items: stretch; gap: 10px;}
+.finding-row.ticket-list-row > .ticket-row-main {flex: none; width: 100%;}
+.finding-row.ticket-list-row .ticket-actions {justify-content: flex-start;}
 .ticket-row-main {min-width: 0; flex: 1;}
 .ticket-row-title {font-size: 15px; padding: 0; text-align: left; color: var(--text-main);}
 .ticket-row-title:hover {text-decoration: underline; text-underline-offset: 3px;}
-.ticket-row-summary {margin: 6px 0 8px; font-size: 14px; color: var(--text-soft); line-height: 1.5; max-width: 72ch;}
-.ticket-row-meta {display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text-muted);}
+.ticket-row-summary {margin: 6px 0 4px; font-size: 14px; color: var(--text-soft); line-height: 1.5; max-width: 72ch;}
+.ticket-row-accounts {margin: 0 0 6px; font-size: 13px; color: var(--text-main); line-height: 1.45;}
+.finding-freshness {display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; line-height: 1.5; color: var(--text-soft);}
+.ticket-row-meta, .ticket-row-meta.finding-freshness {display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 12px; line-height: 1.45; color: var(--text-muted);}
+.ticket-row-meta > span:not(:last-child)::after {content: "·"; margin-left: 10px; opacity: .55;}
+.finding-detail > .finding-freshness {margin: 12px 0 20px;}
 .ticket-list-row .ticket-actions {margin-top: 0; flex-shrink: 0; justify-content: flex-end;}
+
+/* Distinct category badges (light & dark compatible) */
+.badge-kind {font-weight: 550;}
+.badge-kind-concentration {background: color-mix(in srgb, #7c6cf0 15%, transparent); color: color-mix(in srgb, #7c6cf0 75%, var(--text-main)); border-color: color-mix(in srgb, #7c6cf0 32%, transparent);}
+.badge-kind-data {background: color-mix(in srgb, #3d8fd1 15%, transparent); color: color-mix(in srgb, #3d8fd1 75%, var(--text-main)); border-color: color-mix(in srgb, #3d8fd1 32%, transparent);}
+.badge-kind-classify {background: color-mix(in srgb, #2e9e8f 15%, transparent); color: color-mix(in srgb, #2e9e8f 75%, var(--text-main)); border-color: color-mix(in srgb, #2e9e8f 32%, transparent);}
+.badge-kind-ltcg_wait {background: color-mix(in srgb, #449a66 15%, transparent); color: color-mix(in srgb, #449a66 75%, var(--text-main)); border-color: color-mix(in srgb, #449a66 32%, transparent);}
+.badge-kind-filing {background: color-mix(in srgb, #b85c91 15%, transparent); color: color-mix(in srgb, #b85c91 75%, var(--text-main)); border-color: color-mix(in srgb, #b85c91 32%, transparent);}
+.badge-kind-agent_suggestion {background: color-mix(in srgb, #d48a29 15%, transparent); color: color-mix(in srgb, #d48a29 80%, var(--text-main)); border-color: color-mix(in srgb, #d48a29 34%, transparent);}
+.badge[data-badge-title] {cursor: help;}
+.badge[data-badge-title]:focus-visible {outline: 2px solid color-mix(in srgb, var(--primary) 60%, transparent); outline-offset: 2px;}
+.finding-freshness > [data-badge-title] {cursor: help; text-decoration: underline dotted color-mix(in srgb, var(--text-muted) 55%, transparent); text-underline-offset: 3px;}
+.finding-freshness > [data-badge-title]:hover,
+.finding-freshness > [data-badge-title]:focus-visible {color: var(--text-main);}
+.badge-hover-card {position: fixed; z-index: 1200; pointer-events: none; max-width: 280px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border-strong, var(--border)); background: var(--surface-card); box-shadow: var(--shadow-card); font-size: 12.5px; line-height: 1.45; color: var(--text-soft);}
+.badge-hover-card strong {display: block; font-size: 12.5px; font-weight: 650; color: var(--text-main); margin-bottom: 3px;}
+.badge-hover-card p {margin: 0;}
 
 /* More Popover & Snooze */
 .ticket-more-menu {position: relative;}
@@ -35,7 +66,7 @@
 .ticket-more-menu > summary::-webkit-details-marker {display: none;}
 .ticket-more-popover {position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 240px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-card); box-shadow: var(--shadow-card); display: grid; gap: 8px;}
 .ticket-more-popover .pill-btn {width: 100%; justify-content: flex-start;}
-.snooze-inline {display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border);}
+.snooze-inline {display: grid; gap: 6px;}
 .snooze-inline label {display: grid; gap: 4px; font-size: 12px; color: var(--text-soft);}
 
 /* Ticket 2-Column Layout (Findings Detail) */
@@ -59,30 +90,40 @@
 .ticket-metric {padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-note);}
 .ticket-metric span {display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px;}
 .ticket-metric strong {font-size: 18px; font-weight: 650; color: var(--text-main);}
-.ticket-candidates {margin: 20px 0;}
-.ticket-candidates h3 {font-size: 15px; margin: 0 0 6px;}
-.candidate-grid {display: grid; gap: 10px; margin-top: 10px;}
-.candidate-card {display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-note);}
-.candidate-card strong {display: block; font-size: 14px;}
-.candidate-card small {display: block; font-size: 13px; color: var(--text-soft); margin-top: 2px;}
 .ticket-detail-actions {margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border);}
 .finding-history {margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border);}
 .finding-history p {margin: 8px 0; font-size: 14px;}
 #findingClassifications {margin: 22px 0;}
 #findingClassifications .table-wrap {overflow-x: auto;}
-#findingClassifications th, #findingClassifications td {padding: 10px; text-align: left; vertical-align: top;}
-#findingClassifications select {min-width: 145px;}
+#findingClassifications table {width: 100%; border-collapse: collapse;}
+#findingClassifications th, #findingClassifications td {padding: 10px 8px; text-align: left; vertical-align: middle;}
+#findingClassifications th:last-child, #findingClassifications td:last-child {text-align: right;}
+#findingClassifications select {min-width: 160px;}
+#findingClassifications .button-row {margin-top: 14px;}
 
 /* Unified Case / Global Switcher in Agent Dock */
-.case-thread-switch {display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--surface-card);}
+.case-thread-switch {display: flex; gap: 4px; padding: 5px 10px; border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--surface-card);}
 .case-thread-switch[hidden] {display: none !important;}
-.case-thread-switch .filter-pill {font-size: 13px; padding: 5px 12px; min-height: 30px;}
-.case-chat-banner {display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-note);}
+.case-thread-switch .filter-pill {font-size: 12px; padding: 2px 10px; min-height: 24px; line-height: 18px;}
+.case-chat-banner {display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-note);}
 .case-chat-banner strong {font-size: 13px;}
 .case-chat-banner span {font-size: 12px; color: var(--text-soft);}
-.message-copy-row {margin-top: 10px;}
+.message-copy-row {margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;}
 .message-copy-picker {margin-top: 10px; font-size: 13px; color: var(--text-soft);}
 .message-copy-picker summary {cursor: pointer;}
+.message-bubble-actions {margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: flex-start;}
+.message-bubble-actions .message-copy-row,
+.message-bubble-actions .message-copy-picker {margin-top: 0;}
+.keep-finding-picker {font-size: 13px; color: var(--text-soft);}
+.keep-finding-picker summary {cursor: pointer;}
+.keep-finding-form {margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-note); display: grid; gap: 8px; max-width: 480px;}
+.keep-finding-form label {display: grid; gap: 4px; font-size: 12px; color: var(--text-soft);}
+.keep-finding-form input[type="text"],
+.keep-finding-form select,
+.keep-finding-form textarea {width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; color: var(--text-main); background: var(--surface-card); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px;}
+.keep-finding-form textarea {min-height: 76px; resize: vertical;}
+.keep-finding-status {font-size: 12px; color: var(--text-soft);}
+.finding-source-meta {display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--text-soft); margin-top: 4px;}
 
 @media (max-width: 1120px) {
   .app-shell.case-open .agent-dock {position: relative; inset: auto; box-shadow: none;}
@@ -96,64 +137,147 @@
   .app-shell.case-open .discuss-resize-handle {display: none;}
 }
 
-/* Case tickets */
-.case-ticket {font-size: 16px; line-height: 1.6; color: var(--text-main);}
-.case-ticket-header {margin: 6px 0 20px;}
-.case-ticket-header > .text-button {font-size: 14px; padding: 0; color: var(--text-soft);}
-.case-ticket-header .section-heading {align-items: center; gap: 16px; margin-top: 12px; flex-wrap: nowrap;}
-.case-title-row {display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0;}
-.case-ticket-header h1 {margin: 0; font-size: 28px; font-weight: 650; line-height: 1.25; letter-spacing: -.4px; overflow-wrap: anywhere;}
-.case-ticket-header [data-case-chat-open] {flex-shrink: 0;}
-.case-ticket .card {padding: 24px; margin: 0 0 20px; border-radius: 12px; box-shadow: none;}
-.case-ticket h2 {font-size: 19px; line-height: 1.4; font-weight: 600; margin: 0 0 16px; letter-spacing: -.2px;}
-.case-ticket h3 {font-size: 16px; line-height: 1.5;}
-.case-ticket .help {font-size: 14px; line-height: 1.6; color: var(--text-soft);}
-.case-ticket .pill-btn, .case-ticket .primary-pill {min-height: 36px; padding: 6px 14px; font-size: 14px;}
-.case-ticket .text-button, .case-ticket summary {font-size: 14px; color: var(--text-soft);}
-.case-ticket :is(input, select, textarea) {font-size: 16px; line-height: 1.5; color: var(--text-main);}
-.case-ticket :is(select, input) {min-height: 40px;}
-.case-ticket :is(input, textarea)::placeholder {color: var(--text-muted);}
-.case-ticket .markdown {font: inherit; color: var(--text-main);}
-.case-ticket .markdown :is(p,li,td,th) {font-size: 16px; line-height: 1.65;}
-.case-ticket .markdown :is(h1,h2,h3) {font-family: var(--font-ui);}
-.case-ticket .markdown :is(h1,h2) {font-size: 19px;}
+/* Case tickets — modern Linear / GitHub Issues style */
+.case-ticket {font-size: 16px; line-height: 1.55; color: var(--text-main); width: 100%; max-width: none; min-width: 0;}
+.case-metadata {margin: 2px 0 8px;}
+.case-topbar {display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;}
+.case-topbar-left {display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;}
+.case-breadcrumb {display: flex; align-items: center; gap: 8px; min-width: 0;}
+.case-breadcrumb .text-button {font-size: 13px; padding: 0 4px; height: 30px; display: inline-flex; align-items: center; color: var(--text-soft);}
+.case-breadcrumb .text-button:hover {color: var(--text-main);}
+.case-crumb-sep {color: var(--text-muted); font-size: 13px;}
+.case-metadata .case-number,
+.case-ticket-header .case-number {font: 500 12.5px/1 var(--font-mono); color: var(--text-soft); background: var(--surface-muted); border: 1px solid var(--border); border-radius: 6px; height: 30px; box-sizing: border-box; padding: 0 9px; display: inline-flex; align-items: center; white-space: nowrap;}
+.case-ticket-header {margin: 0 0 14px;}
+.case-title-line {display: flex; align-items: baseline; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;}
+.case-title {margin: 0; font-size: 26px; font-weight: 650; line-height: 1.25; letter-spacing: -.45px; overflow-wrap: anywhere;}
+.case-title-heading {display: flex; align-items: center; gap: 8px; min-width: 0;}
+.case-title-edit {display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 28px; height: 28px; padding: 5px; border-radius: 6px; color: var(--text-muted);}
+.case-title-edit:hover, .case-title-edit:focus-visible {color: var(--text-main); background: var(--surface-muted);}
+#caseTitle {display: flex; align-items: center; gap: 8px; flex: 1; flex-wrap: wrap; min-width: 0;}
+#caseTitle input {flex: 1; min-width: min(220px, 100%); padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-card); color: var(--text-main); font: 600 20px/1.4 var(--font-ui);}
+.case-linked-scope {display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px;}
+.case-chat-btn {flex-shrink: 0; height: 30px; min-height: 30px; box-sizing: border-box; padding: 0 12px; font-size: 13px; display: inline-flex; align-items: center;}
+
+/* Compact inline metadata pill bar */
+.case-props-row {display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;}
+.case-prop-pill {display: inline-flex; align-items: center; gap: 6px; height: 30px; box-sizing: border-box; padding: 0 9px 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-card); font-size: 14px; font-weight: 500; color: var(--text-soft); line-height: 1; transition: border-color .15s ease, background .15s ease;}
+.case-prop-pill:hover {border-color: var(--border-strong, var(--border));}
+.case-prop-pill:focus-within {outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); outline-offset: 1px;}
+.case-prop-label {font-size: 14px; color: var(--text-muted); font-weight: 500;}
+.case-status-dot {width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--success, #2fb36d);}
+.case-status-pill.is-closed .case-status-dot {background: var(--text-muted);}
+.case-status-pill.is-open {background: color-mix(in srgb, var(--success, #2fb36d) 10%, var(--surface-card)); border-color: color-mix(in srgb, var(--success, #2fb36d) 30%, var(--border));}
+.case-status-pill.is-closed {background: var(--surface-muted);}
+.case-priority-pill.is-p0 {background: color-mix(in srgb, var(--danger, #e5484d) 10%, var(--surface-card)); border-color: color-mix(in srgb, var(--danger, #e5484d) 28%, var(--border));}
+.case-priority-pill.is-p2 {background: var(--surface-muted);}
+#caseMetadata select {appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--text-main); font: 550 16px/1 var(--font-ui); padding: 0 20px 0 0; height: 28px; min-height: 28px; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%); background-position: calc(100% - 7px) 52%, calc(100% - 2px) 52%; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;}
+#caseMetadata select:focus {outline: none;}
+.case-prop-group {display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px;}
+.case-chip {display: inline-flex; align-items: center; min-height: 30px; padding: 3px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-note); color: var(--text-soft); font-size: 13px; line-height: 1.3;}
+.case-chip-link {cursor: pointer;}
+.case-chip-link:hover {color: var(--text-main); border-color: var(--border-strong, var(--border));}
+.case-prop-meta {margin-left: auto; display: inline-flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-muted); white-space: nowrap;}
+#caseMetadataStatus {font-size: 12px; font-weight: 550;}
+#caseMetadataStatus[data-state=saved] {color: var(--text-success, var(--success));}
+#caseMetadataStatus[data-state=error] {color: var(--text-danger, var(--danger));}
+
+/* Ticket content card: Description + Plan/Conclusion + Evidence */
+.case-ticket .card {padding: 20px; margin: 0 0 18px; border-radius: 12px; box-shadow: none;}
 .case-ticket .case-content {padding: 0; overflow: hidden;}
-.case-description {padding: 24px; border-top: 1px solid var(--border);}
-.case-metadata-fields {display: grid; grid-template-columns: 140px 150px minmax(0,1fr); gap: 24px; padding: 18px 24px; align-items: start;}
-#caseMetadata {display: contents;}
-#caseMetadata label, .case-account > span {display: grid; gap: 6px; font-size: 14px; font-weight: 500; color: var(--text-soft);}
-#caseMetadata select {width: 100%; padding: 7px 10px; font-weight: 500;}
-.case-account > div {margin-top: 8px; font-size: 15px; line-height: 1.6; overflow-wrap: anywhere;}
-.case-metadata-footer {display: flex; gap: 6px 18px; flex-wrap: wrap; align-items: center; padding: 12px 24px; border-top: 1px solid var(--border); color: var(--text-soft); font-size: 14px; line-height: 1.5; background: var(--surface-note);}
-.case-meta-tickers {display: inline-flex; gap: 6px; flex-wrap: wrap;}
-#caseMetadataStatus {margin-left: auto;}
-#caseMetadataStatus[data-state=saved] {color: var(--text-success);}
-#caseMetadataStatus[data-state=error] {color: var(--text-danger);}
-.case-description-heading {margin-bottom: 16px;}
-.case-description-heading h2 {margin: 0;}
-.case-description-text {max-width: 72ch;}
-.case-description-text p {margin: 0 0 12px;}
-.case-description-text p:last-child {margin-bottom: 0;}
-.case-trade-strip {margin: 18px 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-note);}
-.case-notes-body {margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border);}
-.case-conclusion-callout {margin: 16px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--surface-note); border: 1px solid var(--border);}
-#caseNotes {margin-top: 20px;}
-#caseNotes textarea, #caseComment textarea {width: 100%; box-sizing: border-box;}
-.case-account .case-account-link {font-size: 15px; padding: 0; text-align: left; text-decoration: underline; text-underline-offset: 3px;}
-.case-ticket .form-field {font-size: 15px; gap: 8px; margin-bottom: 16px; color: var(--text-soft);}
-.case-evidence {margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border);}
-.case-evidence summary {cursor: pointer;}
-.case-evidence > details {margin: 12px 0;}
-.case-evidence .markdown {margin-top: 14px;}
-.case-comments .comment-card {padding: 16px 0;}
-.comment-head {display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px;}
-.comment-head small {margin: 0; font-size: 13px; color: var(--text-soft); opacity: 1;}
-.comment-edit-form {display: grid; gap: 10px;}
-.comment-edit-form textarea {width: 100%; box-sizing: border-box; padding: 10px 12px; background: var(--surface-field); border: 1px solid var(--border); border-radius: 8px;}
-.case-comments #caseComment {margin-top: 20px;}
-.case-comments textarea {min-height: 104px; background: var(--surface-field); padding: 12px 14px;}
+.case-description {padding: 18px 22px;}
+.case-description-heading, .case-plan-heading {display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px;}
+.case-description-heading h2 {margin: 0; font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);}
+.case-plan-heading h3 {margin: 0; font-size: 13px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);}
+.case-edit-trigger {font-size: 12.5px; font-weight: 500; padding: 2px 8px; border-radius: 6px; color: var(--text-soft);}
+.case-edit-trigger:hover {color: var(--text-main); background: var(--surface-muted);}
+.case-empty-field {margin: 0; padding: 10px 12px; border-radius: 8px; border: 1px dashed var(--border); color: var(--text-muted); font-size: 16px; line-height: 1.5; cursor: pointer; transition: border-color .15s ease, color .15s ease, background .15s ease;}
+.case-empty-field:hover {border-color: var(--border-strong, var(--border)); color: var(--text-soft); background: var(--surface-note);}
+.case-empty-field:focus-visible {outline: 2px solid color-mix(in srgb, var(--primary) 55%, transparent); outline-offset: 2px;}
+.case-description-text {max-width: none;}
+.case-description-text p, .case-plan-body p, .case-ticket .case-description .markdown p {margin: 0 0 10px; font-size: 16px; line-height: 1.6;}
+.case-description-text p:last-child, .case-plan-body p:last-child {margin-bottom: 0;}
+.case-notes-body {margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);}
+.case-ticket .markdown {font: inherit; color: var(--text-main);}
+.case-ticket .markdown :is(p,li,td,th) {font-size: 15px; line-height: 1.6;}
+.case-ticket .case-description .markdown p {font-size: 16px;}
+.case-ticket .markdown :is(h1,h2,h3) {font-family: var(--font-ui);}
+.case-ticket .markdown :is(h1,h2) {font-size: 17px;}
+#caseNotes {display: grid; gap: 12px; margin-top: 14px; padding: 14px; border-radius: 10px; background: var(--surface-note); border: 1px solid var(--border);}
+#caseNotes input, #caseNotes textarea {width: 100%; box-sizing: border-box; padding: 8px 10px; background: var(--surface-card); border: 1px solid var(--border); border-radius: 8px; font: 15px/1.5 var(--font-ui); color: var(--text-main);}
+#caseNotes textarea {resize: vertical;}
+.inline-markdown-editor {min-width: 0;}
+.inline-markdown-editor .editor-modes {display: inline-flex; margin-bottom: 10px;}
+.inline-markdown-editor .editor-modes [aria-pressed="true"] {background: var(--surface-muted); border-color: var(--border); color: var(--text-main);}
+.inline-markdown-tools {display: flex; flex-wrap: wrap; gap: 3px; padding: 5px 7px; border: 1px solid var(--border); border-bottom: 0; border-radius: 8px 8px 0 0; background: var(--surface-card);}
+.inline-markdown-tools [aria-pressed="true"] {color: var(--primary); border-color: var(--border); background: var(--surface-muted);}
+.inline-markdown-rich {border: 1px solid var(--border); border-radius: 0 0 8px 8px; background: var(--surface-card); resize: vertical; overflow: auto; min-height: 180px; max-height: 65vh;}
+.inline-markdown-rich:focus-within {border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary);}
+.inline-markdown-rich .ProseMirror {box-sizing: border-box; min-height: 180px; padding: 12px; font: 15px/1.6 var(--font-ui);}
+.inline-markdown-rich .ProseMirror p {margin: 0 0 10px;}
+.inline-markdown-rich .ProseMirror p:last-child {margin-bottom: 0;}
+.inline-markdown-rich .ProseMirror[contenteditable="false"] {opacity: .7;}
+.case-ticket .form-field {font-size: 13px; gap: 5px; margin-bottom: 0; color: var(--text-soft);}
+.case-evidence {padding: 12px 22px; border-top: 1px solid var(--border); font-size: 13.5px;}
+.case-evidence summary {cursor: pointer; color: var(--text-soft); font-weight: 500;}
+.case-evidence > details {margin: 10px 0;}
+.case-evidence .markdown {margin-top: 10px;}
+
+/* Activity / Comments timeline */
+.case-comments {margin-top: 22px;}
+.case-comments-head {display: flex; align-items: center; gap: 8px; margin-bottom: 14px;}
+.case-comments-head h2 {margin: 0; font-size: 14px; font-weight: 650; color: var(--text-main); letter-spacing: -.1px;}
+.comment-sort-btn {margin-left: auto; font-size: 12px; color: var(--text-muted);}
+.comment-sort-btn:hover {color: var(--text-main);}
+.case-count-pill {display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: var(--text-soft); background: var(--surface-muted); border: 1px solid var(--border);}
+.case-comment-timeline {display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 16px; min-width: 0;}
+.case-comments-empty {padding: 14px 16px; border-radius: 10px; border: 1px dashed var(--border); font-size: 13.5px; color: var(--text-muted); text-align: center;}
+.comment-item {display: block; min-width: 0; max-width: 100%;}
+.comment-body-card {background: var(--surface-card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; min-width: 0; max-width: 100%; box-sizing: border-box;}
+.comment-body-card .markdown {min-width: 0; overflow-wrap: anywhere;}
+.comment-body-card .markdown :is(table, pre) {display: block; max-width: 100%; overflow-x: auto;}
+.comment-body-card .markdown svg {max-width: 100%; height: auto;}
+.comment-head {display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px;}
+.comment-head-actions {display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;}
+.comment-author-meta {display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--text-muted);}
+.comment-num-link {font: 550 11.5px/1.3 var(--font-mono); color: var(--text-soft); text-decoration: none; padding: 1px 6px; border-radius: 5px; background: var(--surface-muted); border: 1px solid var(--border);}
+.comment-num-link:hover {color: var(--text-main); border-color: var(--border-strong, var(--border));}
+.comment-author-link {color: var(--text-main); text-decoration: none; font-weight: 600; font-size: 13px;}
+.comment-author-link:hover strong {text-decoration: underline; text-underline-offset: 2px;}
+.comment-source-link {font-size: 12px; padding: 0; color: var(--text-soft); text-decoration: underline; text-underline-offset: 2px;}
+.comment-copy-menu {position: relative;}
+.comment-copy-menu > summary {list-style: none;}
+.comment-copy-menu > summary::-webkit-details-marker {display: none;}
+.comment-icon-btn {width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 6px; color: var(--text-muted); cursor: pointer; border: 1px solid transparent;}
+.comment-icon-btn:hover, .comment-copy-menu[open] > .comment-icon-btn {color: var(--text-main); background: var(--surface-muted); border-color: var(--border);}
+.comment-icon-btn svg {width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;}
+.comment-copy-menu .workspace-options-menu {right: 0; left: auto; min-width: 168px; z-index: 30;}
+.comment-item.is-targeted .comment-body-card {border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);}
+.comment-role-pill {font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary);}
+.comment-edit-btn {font-size: 12px; padding: 1px 6px; color: var(--text-muted); opacity: .75;}
+.comment-body-card:hover .comment-edit-btn, .comment-edit-btn:focus-visible {opacity: 1; color: var(--text-main);}
+.comment-edit-form {display: grid; gap: 8px;}
+.comment-edit-form textarea {width: 100%; box-sizing: border-box; padding: 10px 12px; background: var(--surface-field); border: 1px solid var(--border); border-radius: 8px; font: 14.5px/1.5 var(--font-ui); color: var(--text-main); resize: vertical;}
+.comment-delete-btn {font-size: 12.5px; padding: 3px 8px; border-radius: 6px; color: var(--text-danger, var(--danger, #e5484d));}
+.comment-delete-btn[data-armed="1"] {background: color-mix(in srgb, var(--danger, #e5484d) 14%, transparent); font-weight: 600;}
+
+/* Unified comment composer */
+.comment-composer {background: var(--surface-card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease;}
+.comment-composer:focus-within {border-color: color-mix(in srgb, var(--primary) 60%, var(--border)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);}
+.comment-composer textarea {display: block; width: 100%; box-sizing: border-box; border: 0; background: transparent; padding: 13px 14px 8px; min-height: 90px; font: 14.5px/1.5 var(--font-ui); color: var(--text-main); resize: vertical;}
+.comment-composer textarea:focus {outline: none;}
+.comment-composer textarea::placeholder {color: var(--text-muted);}
+.comment-composer .editor-modes {margin: 8px 12px 4px;}
+.comment-composer .inline-markdown-tools {border: 0; border-bottom: 1px solid var(--border); border-radius: 0; padding-inline: 9px;}
+.comment-composer .inline-markdown-rich {border: 0; border-radius: 0; box-shadow: none; min-height: 90px; max-height: 45vh;}
+.comment-composer .inline-markdown-rich .ProseMirror {min-height: 90px; padding: 12px 14px;}
+.comment-edit-form .inline-markdown-rich, .comment-edit-form .inline-markdown-rich .ProseMirror {min-height: 120px;}
+.inline-markdown-rich .ProseMirror:has(> p:only-child > br:only-child)::before {content: attr(data-placeholder); position: absolute; color: var(--text-muted); pointer-events: none;}
+.comment-composer-bar {display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; background: var(--surface-note); border-top: 1px solid var(--border);}
+.comment-hint {font-size: 12px; color: var(--text-muted);}
+.comment-composer .primary-pill {min-height: 30px; padding: 4px 13px; font-size: 13px;}
 .import-context {padding-bottom: 12px; margin-bottom: 16px; border-bottom: 1px solid var(--border);}
-.case-number {font: 500 14px/1.5 var(--font-mono); color: var(--text-soft); white-space: nowrap;}
+.case-number {font: 500 13px/1.5 var(--font-mono); color: var(--text-soft); white-space: nowrap;}
 
 /* Data detail compatibility */
 .finding-data-detail {font-size: 16px; line-height: 1.65; padding: 24px;}
@@ -183,11 +307,10 @@
   .ticket-list-row .ticket-actions {justify-content: flex-start;}
   .case-ticket .card {padding: 20px;}
   .case-ticket .case-content {padding: 0;}
-  .case-description {padding: 20px;}
-  .case-metadata-fields {grid-template-columns: 1fr 1fr; padding: 18px 20px; gap: 16px;}
-  .case-account {grid-column: 1/-1;}
-  .case-metadata-footer {padding: 12px 20px;}
-  .case-ticket-header h1, .finding-data-detail > h1, .ticket-page-header h1, .cases-page-header h1 {font-size: 24px;}
+  .case-description {padding: 16px;}
+  .case-plan-section {padding: 14px 16px;}
+  .case-prop-meta {margin-left: 0; flex-basis: 100%;}
+  .case-title, .finding-data-detail > h1, .ticket-page-header h1, .cases-page-header h1 {font-size: 22px;}
   .case-ticket-header .section-heading {flex-wrap: wrap; align-items: start;}
 }
 @media (max-width: 650px) {

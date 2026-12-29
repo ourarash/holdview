@@ -1,6 +1,7 @@
 // Funds tab: well-known 13F filers you can follow, and a profile for each from its latest quarterly report:
 // what it owns (pie + weights), what it changed last quarter (buys right, sales left) and what you both own.
 import { money, table, fullDate, pieChart } from "./house-profile-view.js";
+import { listCardSkeleton } from "./skeletons.js";
 import { tickerFilterBlock } from "./ticker-activity.js";
 
 export const FUND_TABS = [
@@ -123,7 +124,7 @@ function changesView(p, esc) {
 }
 
 export function fundProfileHtml(p, tab, esc, state) {
-  if (!p) return `<p class="help">Loading their latest 13F report from the SEC…</p>`;
+  if (!p) return listCardSkeleton({ statusText: "Loading their latest 13F report from the SEC…", rows: 4 });
   if (p.error) return `<p class="help">Couldn’t load this fund: ${esc(p.error)}</p>`;
   const tiles = [
     [money(p.total), "reported holdings"],
@@ -149,7 +150,7 @@ export function fundProfileHtml(p, tab, esc, state) {
 
 export function fundsHtml(state, esc) {
   const data = state.funds;
-  if (!data) return `<p class="help">Loading funds…</p>`;
+  if (!data) return listCardSkeleton({ statusText: "Loading funds…", rows: 4 });
   if (data.error) return `<p class="help">Couldn’t load funds: ${esc(data.error)}</p>`;
   const words = String(state.fundFilter || "").toLowerCase().split(/\s+/).filter(Boolean);
   const match = (f) => words.every((w) => `${f.name} ${f.manager}`.toLowerCase().includes(w));

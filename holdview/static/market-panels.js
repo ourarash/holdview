@@ -2,6 +2,7 @@ import { quoteStripCard } from "./ticker-range.js";
 import { pricePerformanceSlot } from "./price-performance.js";
 /** Shared render helpers for Home Macro context, Brief summary line, Market tab panels, and skeletons. */
 import { filingButtons } from "./filing-reader.js";
+import { metricsCardSkeleton, listCardSkeleton } from "./skeletons.js";
 
 export function renderSkeletonCard({ title = "", rows = 4 } = {}) {
   const widths = ["med", "", "short", ""];
@@ -1336,7 +1337,7 @@ function sourceFreshnessBadges(fundData, esc) {
 }
 
 export function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
-  if (fundData == null) return `<section class="card market-card market-fund-card" aria-busy="true"><div class="card-header"><h3>Key numbers</h3></div><p class="help" role="status">Loading saved numbers…</p></section>`;
+  if (fundData == null) return metricsCardSkeleton({ heading: "Key numbers", statusText: "Loading saved numbers…" });
   const metrics = fundData.metrics || {};
   const has = (k) => metrics[k] && metrics[k].value != null;
   const growth = GROWTH_KEYS.filter(([k]) => has(k));
@@ -1397,7 +1398,7 @@ export function renderKeyNumbersCard({ ticker, fundData, price, esc, button }) {
 }
 
 export function renderTickerNewsCard({ ticker, newsData = {}, esc }) {
-  if (newsData == null) return `<section class="card market-card market-news-card" aria-busy="true"><div class="card-header"><h3>Latest news</h3></div><p class="help" role="status">Loading saved news…</p></section>`;
+  if (newsData == null) return listCardSkeleton({ heading: "Latest news", statusText: "Loading saved news…", rows: 3, cls: "market-card market-news-card" });
   const items = Array.isArray(newsData.items) ? newsData.items : [];
   return (
     `<section class="card market-card market-news-card">` +

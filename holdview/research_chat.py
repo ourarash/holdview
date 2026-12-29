@@ -94,7 +94,7 @@ def view(jobs, job, call_id):
                     if item.get('status') == 'streaming':
                         item['status'] = status
             turns.append({**turn, 'status': status, 'items': items})
-        replies.append({key: reply.get(key) for key in ('id', 'question', 'status', 'error', 'created', 'targets')} | {'turns': turns})
+        replies.append({key: reply.get(key) for key in ('id', 'question', 'status', 'error', 'created', 'targets', 'images')} | {'turns': turns})
     call = call_for(job, thread)
     result.update(replies=replies, conversation_id=call_id,
                   reply_available=thread.get('agent') in AGENTS and thread['role'] != 'figures' and
@@ -114,7 +114,11 @@ def source_prompt(jobs, job, thread):
 
 
 def submit(jobs, data):
+    from .chat_images import resolve as resolve_images, context as image_context
+    images = resolve_images(jobs.store, data.get('images') or [])
     question = str(data.get('question') or '').strip()
+    if not question and images:
+        question = 'Please review the attached image(s).'
     if not question:
         raise ValueError('Write a follow-up question')
     parent_id, conversation = data.get('id'), data.get('call')
@@ -136,7 +140,7 @@ def submit(jobs, data):
             shared_history = [{'role': role, 'text': parent.get('drafts', {}).get(role, '')}
                               for role in (*REVIEWERS, author(parent)) if parent.get('drafts', {}).get(role)]
         for reply in previous:
-            shared_history.append({'role': 'user', 'text': reply['question'], 'recipients': reply['targets']})
+            shared_history.append({'role': 'user', 'text': reply['question'], 'images': reply.get('images', []), 'recipients': reply['targets']})
             for turn in reply.get('turns', []):
                 saved = next((t for t in reply.get('threads', []) if t['id'] == turn.get('call_id')), None)
                 shared_history.append({'role': turn['role'], 'agent': turn['agent'], 'status': turn['status'],
@@ -160,10 +164,15 @@ def submit(jobs, data):
                 'original_input': source_prompt(jobs, parent, current), 'original_messages': transcript['items'],
                 'saved_summary': parent.get('drafts', {}).get(author(parent)) or parent.get('text', ''),
                 'instructions': (parent.get('retained_contexts', {}).get(role) or parent).get('agent_instructions') or INSTRUCTIONS})
+        from .chat_skills import resolve_skills
+        skill_agent = 'group' if conversation == 'group' else participants[0]['agent']
+        skills = resolve_skills(jobs.runner, jobs.store.root, skill_agent, question, data.get('skills'))
         ident = uid()
         reply = {'id': ident, 'kind': 'research_reply', 'ticker': parent.get('ticker', ''),
                  'parent_id': parent_id, 'conversation_id': conversation, 'question': question,
-                 'targets': targets, 'status': 'queued', 'created': now(), 'error': '', 'text': '',
+                 'targets': targets, 'skills': skills, 'images': images,
+                 'image_context': image_context(jobs.store, images, shared_history),
+                 'status': 'queued', 'created': now(), 'error': '', 'text': '',
                  'threads': [], 'turns': [{'role': p['role'], 'agent': p['agent'], 'model': p['model'], 'status': 'waiting'} for p in participants]}
         jobs.jobs[ident] = reply
         jobs.cancels[ident] = threading.Event()
@@ -216,7 +225,9 @@ def work(jobs, reply, participants, shared_history):
                 raise InterruptedError('Stopped by you')
             result = jobs.runner.run(participant['agent'], prompt, model=participant['model'],
                 effort=participant['effort'], web=participant['web'], instructions=participant['instructions'],
-                on_event=on_event, cancel=cancel)
+                on_event=on_event, cancel=cancel,
+                **({'images': [jobs.store.path(image['path']) for image in reply['image_context']]} if reply.get('image_context') else {}),
+                **({'skills': reply['skills']} if reply.get('skills') else {}))
             require_complete(result['text'])
             with jobs.lock:
                 record_event(jobs.store, saved, {'type': 'call.completed', **result})

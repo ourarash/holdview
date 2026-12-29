@@ -6,9 +6,28 @@ from .store import digest, markdown_record, now, read_record, uid
 
 
 def case_path(store, identity):
-    if not isinstance(identity, str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,110}', identity):
+    if not isinstance(identity, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]{0,110}', identity):
         raise ValueError('Invalid case id')
     return store.path(f'cases/{identity}/case.md')
+
+
+def _next_comment_number(store, identity):
+    folder = store.root / 'cases' / identity / 'comments'
+    used = []
+    legacy = 0
+    for path in folder.glob('*.md'):
+        if re.fullmatch(r'[0-9]+', path.stem):
+            used.append(int(path.stem))
+        else:
+            try:
+                meta, _ = read_record(path)
+                if meta.get('author') != 'holdview':
+                    legacy += 1
+            except Exception:
+                pass
+    meta, _ = read_record(case_path(store, identity))
+    last = str(meta.get('last_comment_number', '0'))
+    return max([legacy, int(last) if last.isdigit() else 0, *used]) + 1
 
 
 def _numbered_cases(store, *, reserve=False):
@@ -57,11 +76,14 @@ def list_cases(store):
 def get_case(store, identity):
     with store.lock:
         if isinstance(identity, str) and re.fullmatch(r'CS-[0-9]+', identity, re.IGNORECASE):
-            records, _ = _numbered_cases(store)
             reference = identity.upper()
-            identity = next((meta['id'] for _, meta, _ in records if meta['number'] == reference), None)
-            if identity is None:
-                raise ValueError('Case not found')
+            if case_path(store, reference).is_file():
+                identity = reference
+            else:
+                records, _ = _numbered_cases(store)
+                identity = next((meta['id'] for _, meta, _ in records if meta['number'] == reference), None)
+                if identity is None:
+                    raise ValueError('Case not found')
         path = case_path(store, identity)
         if not path.is_file():
             raise ValueError('Case not found')
@@ -71,7 +93,10 @@ def get_case(store, identity):
         if not re.fullmatch(r'CS-[0-9]+', str(meta.get('number', ''))):
             _numbered_cases(store)
             meta, body = read_record(path)
-        comments = list(reversed(store.records(f'cases/{identity}/comments')))
+        comments = sorted(
+            store.records(f'cases/{identity}/comments'),
+            key=lambda c: (str(c.get('created', '')), int(c['number']) if str(c.get('number', '')).isdigit() else 0, c.get('path', '')),
+        )
         return {**meta, 'body': body, 'path': str(path.relative_to(store.root)),
                 'hash': digest(path.read_bytes()), 'comments': comments}
 
@@ -89,21 +114,27 @@ def create_case(store, data):
         title = str(data.get('title') or (item or {}).get('title') or 'New case').strip()[:160]
         if not title:
             raise ValueError('Give the case a title')
-        slug = re.sub('[^a-z0-9]+', '-', title.lower()).strip('-')[:50] or 'case'
-        identity = store.today().isoformat() + '-' + slug + '-' + uid()[-8:]
         _, number = _numbered_cases(store, reserve=True)
+        identity = number
         meta = dict(id=identity, number=number, title=title, status='open', resolution='', created=now(), updated=now(),
                     findings=[finding_id] if item else [], baselines={finding_id: item['measures']} if item else {},
                     priority=(item or {}).get('priority', 'P1'), tickers=(item or {}).get('tickers', []),
                     accounts=(item or {}).get('accounts', []))
         description = str(data['description']).strip() if 'description' in data else ((item or {}).get('reason') or 'Work through the question in the case thread.')
-        body = '# ' + title + '\n\n## Description\n\n' + description + '\n\n## Plan or conclusion\n\n'
+        source_info = (item or {}).get('source') or {}
+        if item and item.get('class') == 'manual' and source_info.get('source') and 'description' not in data:
+            description = f"Agent suggestion kept from [{source_info['source']}]({source_info['source']}).\n\n{item.get('quote', description)}"
+        body = '# ' + title + '\n\n## Description\n\n' + description + '\n'
         store.write(f'cases/{identity}/case.md', markdown_record(meta, body), immutable=True)
         (store.root / 'cases' / identity / 'threads').mkdir()
         (store.root / 'cases' / identity / 'comments').mkdir()
         if item:
-            store.write(f'cases/{identity}/comments/{uid()}.md', markdown_record(
-                {'author': 'holdview', 'created': now(), 'snapshot': result.get('snapshot', ''), 'as_of': item['as_of']}, item['detail']), immutable=True)
+            comment_meta = {'author': 'holdview', 'created': now(), 'snapshot': result.get('snapshot', ''), 'as_of': item['as_of']}
+            if item.get('class') == 'manual' and source_info.get('source'):
+                comment_meta.update(source=source_info['source'], message=source_info.get('message', ''),
+                                    agent=source_info.get('agent', ''), model=source_info.get('model', ''),
+                                    source_created=source_info.get('source_created', ''))
+            store.write(f'cases/{identity}/comments/facts.md', markdown_record(comment_meta, item['detail']), immutable=True)
             rows = store.rows('findings/queue.csv')
             record = next(r for r in rows if r['id'] == finding_id)
             record.update(decision='case', case=identity, baseline=json.dumps(item['measures']), updated=now(), needs_review='')
@@ -118,6 +149,7 @@ def save_case(store, data):
     identity = str(data.get('id') or '')
     with store.lock:
         current = get_case(store, identity)
+        identity = current['id']
         if data.get('hash') != current['hash']:
             raise ValueError('This case changed. Reload before saving your notes.')
         meta, body = read_record(case_path(store, identity))
@@ -153,15 +185,19 @@ def save_case(store, data):
             append_history(store, added)
         meta.update(status=status, priority=priority, title=str(data.get('title', meta['title'])).strip()[:160] or meta['title'],
                     resolution=str(data.get('resolution', meta.get('resolution', ''))), updated=now())
-        store.write(f'cases/{identity}/case.md', markdown_record(meta, str(data.get('body', body))))
+        saved_body = str(data.get('body', body))
+        if 'title' in data:
+            saved_body = re.sub(r'^# [^\n]*', lambda _: '# ' + meta['title'], saved_body, count=1)
+        store.write(f'cases/{identity}/case.md', markdown_record(meta, saved_body))
         return get_case(store, identity)
 
 
 def add_comment(store, data):
     identity = str(data.get('id') or '')
     with store.lock:
-        get_case(store, identity)
-        meta = {'author': 'you', 'created': now()}
+        identity = get_case(store, identity)['id']
+        num = _next_comment_number(store, identity)
+        meta = {'author': 'you', 'number': num, 'created': now()}
         body = str(data.get('text') or '').strip()
         if data.get('source'):
             source = str(data['source'])
@@ -202,9 +238,11 @@ def add_comment(store, data):
             meta['as_of'] = min(dates, default='')
         if not body:
             raise ValueError('Write a comment')
-        path = f'cases/{identity}/comments/{uid()}.md'
+        body = re.sub(r'\n*```holdview-signal-claims[\s\S]*?(?:```|$)\s*$', '', body).strip()
+        path = f'cases/{identity}/comments/{num}.md'
         store.write(path, markdown_record(meta, body), immutable=True)
         case_meta, case_body = read_record(case_path(store, identity))
+        case_meta['last_comment_number'] = num
         case_meta['updated'] = now()
         store.write(f'cases/{identity}/case.md', markdown_record(case_meta, case_body))
         return get_case(store, identity)
@@ -217,7 +255,7 @@ def edit_comment(store, data):
     if not text:
         raise ValueError('Write a comment')
     with store.lock:
-        get_case(store, identity)
+        identity = get_case(store, identity)['id']
         target = store.path(rel)
         clean = str(target.relative_to(store.root))
         prefix = f'cases/{identity}/comments/'
@@ -234,14 +272,43 @@ def edit_comment(store, data):
         return get_case(store, identity)
 
 
+def delete_comment(store, data):
+    identity = str(data.get('id') or '')
+    rel = str(data.get('path') or '')
+    with store.lock:
+        identity = get_case(store, identity)['id']
+        target = store.path(rel)
+        clean = str(target.relative_to(store.root))
+        prefix = f'cases/{identity}/comments/'
+        if not clean.startswith(prefix) or target.suffix != '.md' or not target.is_file():
+            raise ValueError('Choose a comment in this case')
+        meta, _ = read_record(target)
+        if meta.get('author') == 'holdview':
+            raise ValueError('Holdview system notes cannot be deleted')
+        last_number = _next_comment_number(store, identity) - 1
+        target.unlink()
+        case_meta, case_body = read_record(case_path(store, identity))
+        case_meta['last_comment_number'] = last_number
+        case_meta['updated'] = now()
+        store.write(f'cases/{identity}/case.md', markdown_record(case_meta, case_body))
+        return get_case(store, identity)
+
+
 def context(store, identity):
     case = get_case(store, identity)
     comments = []
     remaining = 24_000
-    for comment in reversed(case['comments']):
+    by_activity = sorted(case['comments'], key=lambda c: (str(c.get('updated') or c.get('created', '')), str(c.get('created', ''))))
+    for comment in reversed(by_activity):
+        if remaining <= 0:
+            break
         text = comment['body'][:remaining]
         if not text:
-            break
-        comments.append({**{k: comment.get(k) for k in ('created', 'author', 'source')}, 'text': text})
+            continue
+        comments.append({**{k: comment.get(k) for k in ('number', 'path', 'created', 'updated', 'author', 'agent', 'model', 'source', 'source_created', 'as_of') if k in comment},
+                         'text': text, 'truncated': len(text) < len(comment['body'])})
         remaining -= len(text)
-    return {'case': {k: case[k] for k in ('id', 'number', 'title', 'status', 'resolution', 'body', 'findings')}, 'comments_recent_first': comments}
+    omitted = len(case['comments']) - len(comments)
+    return {'case': {k: case.get(k) for k in ('id', 'number', 'title', 'status', 'priority', 'resolution', 'body', 'findings', 'tickers', 'accounts', 'updated', 'path')},
+            'comments_recent_first': comments, 'comments_total': len(case['comments']),
+            'comments_omitted': omitted, 'comments_truncated': bool(omitted or any(c['truncated'] for c in comments))}

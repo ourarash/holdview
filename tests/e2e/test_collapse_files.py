@@ -9,6 +9,14 @@ def test_collapse_all_folders_closes_every_open_folder_and_stays_closed(browser_
     page = browser_page
     tree = page.locator('#fileTree')
     expect(tree.locator('details[data-tree-key]').first).to_be_attached()
+    # Holding folders start closed by default, while the Holdings section itself is collapsible.
+    expect(tree.locator('details[data-tree-key^="company:"][open]')).to_have_count(0)
+    holdings_sec = tree.locator('details[data-tree-key="section:holdings"]')
+    expect(holdings_sec).to_have_attribute('open', '')
+    holdings_sec.locator('> summary').click()
+    expect(holdings_sec).not_to_have_attribute('open', '')
+    holdings_sec.locator('> summary').click()
+    expect(holdings_sec).to_have_attribute('open', '')
     tree.locator('details[data-tree-key]').evaluate_all('(ds) => ds.forEach((d) => { d.open = true; })')
     toggle = page.locator('#treeFoldToggle')
     expect(toggle).to_have_text('Collapse all')

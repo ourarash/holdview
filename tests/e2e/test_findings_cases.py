@@ -113,6 +113,27 @@ def test_findings_default_to_attention_and_clear_checks_have_no_priority_badge(b
     expect(page.locator('#mainContent [data-finding-id]')).to_contain_text('Previously concentrated')
 
 
+def test_findings_show_calm_skeleton_and_sidebar_today_and_queue_tooltip(browser_page, app):
+    page = browser_page
+    held = []
+    page.route('**/api/findings', lambda route: held.append(route))
+    page.goto(app['url']+'/#view=findings')
+    page.reload()
+    expect(page.locator('#mainContent .skeleton-card').first).to_be_visible()
+    expect(page.locator('#mainContent [aria-busy="true"]').first).to_be_visible()
+    page.unroute('**/api/findings')
+    for route in held:
+        route.continue_()
+    page.reload()
+    expect(page.locator('#mainContent [data-finding-id="concentration:NVDA"]')).to_be_visible()
+    expect(page.locator('#mainContent .skeleton-card')).to_have_count(0)
+    page.get_by_role('navigation', name='Main views').get_by_role('button', name=re.compile('^Home')).click()
+    expect(page).to_have_title('Today — Holdview')
+    badge = page.locator('#queueCount')
+    expect(badge).to_have_attribute('data-badge-title', 'Daily review queue')
+    expect(badge).to_have_attribute('data-badge-body', re.compile('Daily Review'))
+
+
 def test_findings_load_failure_offers_retry(browser_page, app):
     page = browser_page
     page.route('**/api/findings', lambda route: route.fulfill(status=503, json={'error': 'Temporary findings failure'}))
@@ -156,16 +177,33 @@ def test_finding_case_chat_and_conclusion_survive_reload(browser_page, app):
     expect(page.locator('#caseNotes')).to_be_attached()
     assert '#view=case' in page.url
     comment = page.locator('#caseComment')
+    comment.get_by_role('button', name='Markdown', exact=True).click()
     comment.locator('textarea').fill('Review notes\n\n| Option | Choice |\n| --- | --- |\n| Timing | Wait |\n\n```mermaid\ngraph LR\n A[Review] --> B[Wait]\n```')
     comment.get_by_role('button', name='Add comment').click()
     expect(page.get_by_role('cell', name='Timing', exact=True)).to_be_visible()
     expect(page.locator('#mainContent svg').first).to_be_visible()
     page.locator('.case-comments [data-comment-edit]').first.click()
     edit_form = page.locator('.case-comments [data-comment-edit-form]')
+    edit_form.get_by_role('button', name='Markdown', exact=True).click()
     edit_form.locator('textarea').fill('Updated review notes\n\n| Option | Choice |\n| --- | --- |\n| Timing | Wait |\n\n```mermaid\ngraph LR\n A[Review] --> B[Wait]\n```')
     edit_form.get_by_role('button', name='Save comment', exact=True).click()
     expect(page.locator('.case-comments').get_by_text('Updated review notes', exact=True)).to_be_visible()
-    expect(page.locator('.case-trade-strip [data-finding-trade]').first).to_be_visible()
+    first_comment = page.locator('#comment-1')
+    expect(first_comment.locator('.comment-num-link')).to_have_text('#1')
+    expect(first_comment.locator('.comment-author-link')).to_have_attribute('href', re.compile(r'&comment=1$'))
+    first_comment.locator('.comment-copy-menu > summary').click()
+    copy_menu = first_comment.locator('.comment-copy-menu .workspace-options-menu')
+    expect(copy_menu.get_by_role('button', name='Copy relative path', exact=True)).to_be_visible()
+    expect(copy_menu.get_by_role('button', name='Copy full path', exact=True)).to_be_visible()
+    expect(copy_menu.get_by_role('button', name='Copy URL', exact=True)).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(copy_menu).to_be_hidden()
+    first_comment.locator('[data-comment-edit]').click()
+    first_comment.get_by_role('button', name='Delete', exact=True).click()
+    expect(first_comment.get_by_role('button', name='Confirm delete', exact=True)).to_be_visible()
+    first_comment.get_by_role('button', name='Cancel', exact=True).click()
+    expect(first_comment).to_be_visible()
+    expect(page.locator('[data-finding-trade]')).to_have_count(0)
     page.locator('#chatInput').fill('Explain the basic options and help me reach a conclusion. No action is required.')
     page.locator('#sendChat').click()
     copy = page.locator('#chatLog').get_by_role('button', name='Copy as comment', exact=True)
@@ -174,16 +212,15 @@ def test_finding_case_chat_and_conclusion_survive_reload(browser_page, app):
     expect(page.locator('#mainContent').get_by_text('From chat', exact=False)).to_be_visible()
     notes = page.locator('#caseNotes')
     page.get_by_role('button', name='Edit case description', exact=True).click()
-    notes.locator('textarea').fill('## Plan or conclusion\n\nWait for more information. I may do nothing.')
-    notes.locator('[name=resolution]').fill('Wait; no trade required')
-    notes.get_by_role('button', name='Save notes', exact=True).click()
-    expect(page.locator('#mainContent').get_by_text('Wait for more information. I may do nothing.', exact=True)).to_be_visible()
+    notes.get_by_role('textbox', name='Description', exact=True).fill('Wait for more information. I may do nothing.')
+    notes.get_by_role('button', name='Save description', exact=True).click()
+    expect(page.locator('.case-description-text').get_by_text('Wait for more information. I may do nothing.', exact=True)).to_be_visible()
     page.get_by_label('Case status', exact=True).select_option('closed')
     expect(page.get_by_label('Case status', exact=True)).to_have_value('closed')
     expect(page.locator('#caseMetadataStatus')).to_have_text('Saved')
     cases = app['api']('/api/cases')['cases']
     case = cases[0]
-    assert case['status'] == 'closed' and case['resolution'] == 'Wait; no trade required'
+    assert case['status'] == 'closed'
     current = app['api']('/api/findings')
     row = next(i for i in current['findings'] if i['id'] == 'concentration:NVDA')
     assert row['state'] == 'active' and not row['visible']
@@ -196,7 +233,7 @@ def test_finding_case_chat_and_conclusion_survive_reload(browser_page, app):
     assert any('case_context' in r['body'] and 'portfolio_facts' in r['body'] for r in evidence if r.get('kind') == 'evidence')
     page.reload()
     expect(page.get_by_label('Case status', exact=True)).to_have_value('closed')
-    expect(page.locator('#mainContent').get_by_text('Wait for more information. I may do nothing.', exact=True)).to_be_visible()
+    expect(page.locator('.case-description-text').get_by_text('Wait for more information. I may do nothing.', exact=True)).to_be_visible()
     page.locator('.case-evidence > summary').click()
     expect(page.locator('#mainContent [data-finding-open="concentration:NVDA"]')).to_be_visible()
     page.screenshot(path='/tmp/holdview-phase1-case.png', full_page=True)
@@ -224,12 +261,30 @@ def test_finding_actions_filters_and_pretrade(browser_page, app):
     expect(page.get_by_role('searchbox', name='Search findings')).to_have_value('NVDA')
     mainrow = page.locator('#mainContent [data-finding-id="concentration:NVDA"]')
     expect(mainrow).to_be_visible()
-    mainrow.get_by_role('button', name='Test in Pre-trade check', exact=False).first.click()
-    expect(page.locator('#pretradeForm')).to_be_visible()
-    assert page.locator('#pretradeForm [name="shares"]').input_value()
-    assert page.locator('#pretradeForm [name="price"]').input_value()
-    assert json.loads(page.locator('#pretradeForm [name="account_key"]').input_value())[0]
-    page.locator('#modal').evaluate('(dialog)=>dialog.close()')
+    expect(mainrow.locator('[data-finding-trade]')).to_have_count(0)
+    mainrow.locator('.badge-kind-concentration').hover()
+    tip = page.locator('.badge-hover-card')
+    expect(tip).to_be_visible()
+    expect(tip).to_contain_text('Concentration check')
+    mainrow.get_by_role('button', name='Accept for now', exact=True).hover()
+    expect(tip).to_contain_text('Resurfaces automatically')
+    mainrow.locator('[data-source-dates=Holdings]').hover()
+    expect(tip).to_contain_text('Holdings export date')
+    page.keyboard.press('Escape')
+    expect(tip).to_have_count(0)
+    snooze_menu = mainrow.locator('.ticket-snooze-menu')
+    expect(snooze_menu).to_be_visible()
+    snooze_summary = snooze_menu.locator('summary')
+    snooze_summary.click()
+    expect(snooze_menu).to_have_attribute('open', '')
+    page.keyboard.press('Escape')
+    expect(snooze_menu).not_to_have_attribute('open', '')
+    expect(snooze_summary).to_be_focused()
+    snooze_summary.click()
+    expect(snooze_menu).to_have_attribute('open', '')
+    page.get_by_role('heading', name='Findings', exact=True, level=1).click()
+    expect(snooze_menu).not_to_have_attribute('open', '')
+    expect(mainrow.get_by_role('button', name='Dismiss', exact=True)).to_be_visible()
     page.screenshot(path='/tmp/holdview-phase1-findings.png', full_page=True)
 
 
@@ -259,12 +314,13 @@ def test_sidebar_is_two_links_and_cases_filter_in_the_main_pane(browser_page, ap
 
 def test_global_reply_can_be_kept_in_a_new_case(browser_page, app):
     page = browser_page
-    page.get_by_role('button', name='Ask about my portfolio', exact=True).click()
+    page.get_by_role('button', name='Toggle agents', exact=True).click()
+    page.locator('[data-chat-prompt="portfolio_review"]').click()
     page.locator('#chatInput').fill('Explain the basic portfolio issues in plain English.')
     page.locator('#sendChat').click()
     reply = page.locator('#chatLog .chat-message-card:not(.user)').last
     expect(reply.get_by_text('Copy as comment', exact=True).first).to_be_visible(timeout=20000)
-    reply.locator('details').last.locator('summary').click()
+    reply.locator('.message-copy-picker > summary').click()
     reply.get_by_role('button', name='Copy as comment', exact=True).click()
     expect(page.locator('.case-ticket')).to_be_visible()
     expect(page.locator('#discussPanel #chatInput')).to_be_visible()
@@ -311,16 +367,16 @@ def test_case_ticket_metadata_is_editable_and_evidence_is_separate_from_comments
     page.goto(app['url']+'/#view=case&case='+case['id'])
     main = page.locator('#mainContent')
     expect(main.locator('h1')).to_have_count(1)
-    expect(main.locator('.case-content > .case-metadata')).to_have_count(1)
+    expect(main.locator('.case-ticket > .case-metadata')).to_have_count(1)
     expect(main.locator('.case-content > .case-description')).to_have_count(1)
     expect(main.get_by_role('heading', name='Description', exact=True)).to_be_visible()
     expect(main.get_by_text('Current finding', exact=True)).to_have_count(0)
     expect(main.locator('.case-comments')).not_to_contain_text('Portfolio facts')
     expect(main.locator('.case-evidence')).to_contain_text('Portfolio facts')
     expect(main.locator('.case-evidence')).not_to_have_attribute('open', '')
-    page.locator('#caseComment textarea').fill('Keep this unsent comment')
+    page.locator('#caseComment').get_by_role('textbox', name='New comment', exact=True).fill('Keep this unsent comment')
     page.get_by_role('button', name='Edit case description', exact=True).click()
-    page.locator('#caseNotes textarea').fill('My unfinished case notes')
+    page.locator('#caseNotes').get_by_role('textbox', name='Description', exact=True).fill('My unfinished case notes')
     page.get_by_label('Case priority', exact=True).select_option('P2')
     expect(page.locator('#caseMetadataStatus')).to_have_text('Saved')
     page.get_by_label('Case status', exact=True).select_option('closed')
@@ -341,7 +397,7 @@ def test_case_ticket_metadata_is_editable_and_evidence_is_separate_from_comments
     assert sizes['body'] >= 16 and sizes['metadata'] >= 16 and sizes['label'] >= 14
     assert sizes['height'] < 200
     page.screenshot(path='/tmp/holdview-ticket-case.png', full_page=True)
-    page.locator('#caseComment textarea').fill('Keep this comment after a failed save')
+    page.locator('#caseComment').get_by_role('textbox', name='New comment', exact=True).fill('Keep this comment after a failed save')
     page.route('**/api/cases/save', lambda route: route.fulfill(status=409, json={'error':'This case changed. Reload before saving your notes.'}))
     page.get_by_label('Case priority', exact=True).select_option('P1')
     expect(page.locator('#caseMetadataStatus')).to_contain_text('This case changed')
@@ -454,11 +510,11 @@ def test_new_case_asks_for_title_and_description_before_creating(browser_page, a
     saved = next(c for c in cases if c['title'] == 'Review employer stock')
     assert 'Compare keeping this position with reducing it over time.' in saved['body']
     assert saved['status'] == 'open' and saved['number'].startswith('CS-')
-    expect(page.locator('.case-ticket-header .case-number')).to_have_text(saved['number'])
+    expect(page.locator('.case-ticket .case-number')).to_have_text(saved['number'])
     expect(page).to_have_url(re.compile(r'#view=case&case='+saved['number']+r'$'))
     page.reload()
     expect(page.locator('.case-description')).to_contain_text('Compare keeping this position with reducing it over time.')
-    expect(page.locator('.case-ticket-header .case-number')).to_have_text(saved['number'])
+    expect(page.locator('.case-ticket .case-number')).to_have_text(saved['number'])
     page.locator('#fileTree').get_by_role('button', name='Cases', exact=True).click()
     search = page.get_by_role('searchbox', name='Search cases', exact=True)
     search.fill(saved['number']); search.press('Enter')
@@ -471,27 +527,124 @@ def test_numbered_case_urls_preserve_edits_and_legacy_links(browser_page, app):
     case = app['api']('/api/cases/create', {'title': 'Short case URL'})
     short_hash = '#view=case&case='+case['number']
     page.goto(app['url']+'/?case-url=short'+short_hash)
-    expect(page.locator('.case-ticket-header .case-number')).to_have_text(case['number'])
+    expect(page.locator('.case-ticket .case-number')).to_have_text(case['number'])
     expect(page).to_have_url(re.compile(re.escape(short_hash)+r'$'))
     expect(page).to_have_title(re.compile('Short case URL'))
     with page.expect_response('**/api/cases/save') as saved:
         page.get_by_label('Case priority', exact=True).select_option('P2')
     assert saved.value.ok, saved.value.text()
     expect(page.get_by_label('Case priority', exact=True)).to_have_value('P2')
-    page.locator('#caseComment textarea').fill('Notes saved through the short URL.')
+    page.locator('#caseComment').get_by_role('textbox', name='New comment', exact=True).fill('Notes saved through the short URL.')
     page.locator('#caseComment').get_by_role('button', name='Add comment', exact=True).click()
     expect(page.locator('#caseComments')).to_contain_text('Notes saved through the short URL.')
     assert app['api']('/api/cases?id='+case['number'])['priority'] == 'P2'
-    assert not app['store'].path('cases/'+case['number']).exists()
+    assert app['store'].path('cases/'+case['number']+'/case.md').is_file()
     page.reload()
     expect(page.locator('#caseComments')).to_contain_text('Notes saved through the short URL.')
     page.get_by_role('navigation', name='Main views').get_by_role('button', name='Portfolio', exact=True).click()
     page.go_back()
     expect(page).to_have_url(re.compile(re.escape(short_hash)+r'$'))
-    expect(page.locator('.case-ticket-header .case-number')).to_have_text(case['number'])
+    expect(page.locator('.case-ticket .case-number')).to_have_text(case['number'])
     page.goto(app['url']+'/?case-url=legacy#view=case&case='+case['id'])
     expect(page.locator('#caseComments')).to_contain_text('Notes saved through the short URL.')
     expect(page).to_have_url(re.compile(re.escape(short_hash)+r'$'))
     page.locator('#fileTree').get_by_role('button', name='Cases', exact=True).click()
     page.locator('#mainContent').get_by_role('button', name=case['title'], exact=True).click()
     expect(page).to_have_url(re.compile(re.escape(short_hash)+r'$'))
+
+
+def test_review_portfolio_keep_as_finding_resolve_and_case(browser_page, app):
+    from holdview.store import markdown_record
+    page = browser_page
+    chat_path = 'chats/chat-phase11.md'
+    app['store'].write(chat_path, markdown_record({
+        'kind': 'chat',
+        'conversation_id': 'conv-phase11',
+        'agent': 'codex',
+        'model': 'gpt-5',
+        'created': '2026-12-20T09:00:00+00:00',
+        'question': 'Review my portfolio',
+        'history': [],
+    }, 'Observation 1: Check overlap between your core holdings before adding more.'), immutable=True)
+
+    page.goto(app['url'] + '/#view=home')
+    page.reload()
+    page.get_by_role('button', name='Toggle agents', exact=True).click()
+    page.get_by_role('tab', name='Claude', exact=True).click()
+    card = page.locator('[data-chat-prompt="portfolio_review"]')
+    expect(card).to_be_visible()
+    expect(card).to_contain_text('Review my portfolio')
+    card.click()
+    expect(page.locator('#chatInput')).to_have_value(re.compile('at most 5'))
+    page.get_by_role('tab', name='Codex', exact=True).click()
+
+    # Keep a suggestion from the restored chat reply as an Agent suggestion finding.
+    msg = page.locator('.chat-message-card').filter(has_text='Check overlap between your core holdings')
+    expect(msg).to_be_visible()
+    msg.locator('.keep-finding-picker > summary').click()
+    form = msg.locator('[data-keep-form]')
+    form.locator('input[name="title"]').fill('Review core holding overlap')
+    form.locator('select[name="priority"]').select_option('P1')
+    form.locator('textarea[name="quote"]').fill('Check overlap between your core holdings before adding more.')
+    form.get_by_role('button', name='Save as finding', exact=True).click()
+
+    page.locator('#fileTree').get_by_role('button', name='Findings', exact=True).click()
+    row = page.locator('#mainContent .finding-row').filter(has_text='Review core holding overlap')
+    expect(row).to_be_visible()
+    expect(row).to_contain_text('Agent suggestion')
+    page.reload()
+    row = page.locator('#mainContent .finding-row').filter(has_text='Review core holding overlap')
+    expect(row).to_be_visible()
+    row.get_by_role('button', name='Review core holding overlap', exact=True).click()
+    expect(page.locator('.finding-detail')).to_contain_text('Check overlap between your core holdings before adding more.')
+    expect(page.locator('.finding-detail').get_by_role('button', name='Open source chat →', exact=True)).to_be_visible()
+    page.locator('.finding-detail').get_by_role('button', name='Resolved', exact=True).click()
+    page.locator('#fileTree').get_by_role('button', name='Findings', exact=True).click()
+    expect(page.locator('#mainContent .finding-row').filter(has_text='Review core holding overlap')).to_have_count(0)
+
+    # Work through in a case from a chat reply creates a linked case.
+    msg = page.locator('.chat-message-card').filter(has_text='Check overlap between your core holdings')
+    msg.locator('.keep-finding-picker > summary').click()
+    form = msg.locator('[data-keep-form]')
+    form.locator('input[name="title"]').fill('Core overlap deep dive')
+    form.locator('textarea[name="quote"]').fill('Check overlap between your core holdings.')
+    form.get_by_role('button', name='Work through in a case', exact=True).click()
+    expect(page.locator('.case-ticket-header h1')).to_have_text('Core overlap deep dive')
+    expect(page.locator('.case-ticket')).to_contain_text(chat_path)
+    # Archive (delete) the global chat directly from the inline history dropdown.
+    page.get_by_role('button', name='Global', exact=True).click()
+    page.get_by_role('button', name='Conversation history', exact=True).click()
+    menu = page.locator('#discussHistoryMenu')
+    expect(menu).to_be_visible()
+    menu.locator('[data-history-delete]').first.click()
+    expect(menu.get_by_role('button', name='Delete', exact=True)).to_be_visible()
+    menu.get_by_role('button', name='Cancel', exact=True).click()
+    expect(menu.locator('.agent-history-item')).to_have_count(1)
+    menu.locator('[data-history-delete]').first.click()
+    menu.get_by_role('button', name='Delete', exact=True).click()
+    expect(menu.locator('.agent-history-item')).to_have_count(0)
+    assert (app['store'].root / 'archive/chats/chat-phase11.md').is_file()
+
+
+@pytest.mark.parametrize('view', ['findings', 'cases'])
+def test_ticket_account_filters_keep_each_selection_visible(browser_page, app, view):
+    page = browser_page
+    page.goto(app['url'] + '/#view=' + view)
+    bar = page.get_by_role('region', name='Accounts shown', exact=True)
+    chips = bar.locator('[data-selected-account]')
+    account_count = len(app['store'].rows('accounts.csv'))
+    expect(chips).to_have_count(account_count)
+    for chip in chips.all():
+        expect(chip).to_be_visible()
+    key = chips.first.get_attribute('data-selected-account')
+    chips.first.click()
+    expect(bar.locator('[data-selected-account]')).to_have_count(account_count - 1)
+    bar.get_by_role('button', name='Include accounts', exact=True).click()
+    menu = page.get_by_role('group', name='Include accounts', exact=True)
+    expect(menu).to_be_visible()
+    menu.locator('[data-hv-account="' + key + '"]').check()
+    expect(bar.locator('[data-selected-account]')).to_have_count(account_count)
+    page.keyboard.press('Escape')
+    expect(menu).to_be_hidden()
+    for chip in bar.locator('[data-selected-account]').all():
+        expect(chip).to_be_visible()

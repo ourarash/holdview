@@ -90,14 +90,14 @@ def test_home_actions_stay_visible_and_stepper_keeps_portfolio_filter(browser_pa
     assert page.locator('#appShell').get_attribute('class')==before
     page.goto(app['url']+'/#view=file&path=AGENTS.md')
     page.locator('body').press('e')
-    expect(page.locator('.ProseMirror')).to_be_visible()
-    page.locator('.ProseMirror').press('f')
+    expect(page.locator('#modal .ProseMirror')).to_be_visible()
+    page.locator('#modal .ProseMirror').press('f')
     assert page.locator('#appShell').get_attribute('class')==before
-    page.locator('.ProseMirror').press('ControlOrMeta+s')
+    page.locator('#modal .ProseMirror').press('ControlOrMeta+s')
     expect(page.locator('#modal')).not_to_be_visible()
     page.locator('body').press('f')
     expect(page.get_by_role('button',name='Exit focus',exact=True)).to_be_visible()
-    page.get_by_role('navigation',name='Main views').get_by_role('button',name=re.compile('^Home')).click()
+    page.get_by_role('button',name='Holdview Home',exact=True).click()
     page.locator('body').press('f')
     assert page.locator('#appShell').get_attribute('class')==before
 
@@ -241,7 +241,7 @@ def test_role_sidebar_older_files_folders_and_explainable_freshness(browser_page
     store.write('briefs/TEST.md',markdown_record({'kind':'brief','ticker':'TEST','created':old},'# TEST\n\nResearch before buying.'))
     page.reload()
     tree=page.locator('#fileTree')
-    expect(tree.get_by_role('region',name='Companies',exact=True)).to_be_visible()
+    expect(tree.get_by_role('region',name='Holdings',exact=True)).to_be_visible()
     expect(tree.get_by_role('region',name='Research & Notes',exact=True)).to_be_visible()
     expect(tree.get_by_role('region',name='Policy & Setup',exact=True)).to_be_visible()
     expect(tree.get_by_role('button',name='Open TEST workspace',exact=True)).to_be_visible()

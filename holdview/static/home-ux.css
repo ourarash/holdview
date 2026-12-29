@@ -144,14 +144,17 @@ button.risk-pill{cursor:pointer}
 .news-result-count{font-size:12px;color:var(--text-muted)}
 .key-freshness-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 @keyframes skeletonShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
-.skeleton-line,.skeleton-pill,.skeleton-thumb,.skeleton-metric{background:linear-gradient(90deg,var(--surface-note) 25%,var(--surface-soft,var(--border)) 50%,var(--surface-note) 75%);background-size:200% 100%;animation:skeletonShimmer 1.35s ease-in-out infinite;border-radius:6px}
+.skeleton-line,.skeleton-pill,.skeleton-thumb,.skeleton-metric{background:linear-gradient(90deg,var(--surface-note) 20%,color-mix(in srgb,var(--surface-note) 86%,var(--text-main) 7%) 50%,var(--surface-note) 80%);background-size:200% 100%;animation:skeletonShimmer 1.9s ease-in-out infinite;border-radius:6px}
 .skeleton-card{display:grid;gap:10px}
 .skeleton-line{height:12px;width:100%;display:block}
 .skeleton-line.short{width:38%}
 .skeleton-line.med{width:68%}
+.skeleton-title{height:24px;margin-top:8px}
+.skeleton-pills{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .skeleton-pill{display:inline-block;width:78px;height:20px;border-radius:999px;vertical-align:middle}
 .skeleton-thumb{width:72px;height:48px;flex-shrink:0}
 .skeleton-metric{height:62px;border-radius:10px}
+@media (prefers-reduced-motion:reduce){.skeleton-line,.skeleton-pill,.skeleton-thumb,.skeleton-metric{animation:none}}
 .opening-skeleton{display:grid;gap:14px}
 .opening-skeleton-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .market-fund-card{--kn-quiet:color-mix(in srgb,var(--text-muted) 30%,transparent);--kn-mid:color-mix(in srgb,var(--text-muted) 62%,transparent);--kn-accent:var(--chart-primary,#2563eb)}
@@ -460,7 +463,11 @@ button.risk-pill{cursor:pointer}
 .outlook-heading{grid-area:head;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px}.outlook-heading h2{margin:0;font-size:17px;white-space:nowrap}
 .outlook-actions{grid-area:actions;display:flex;gap:8px}
 .outlook-grid{grid-area:quotes;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin:8px 0;font-variant-numeric:tabular-nums}
-.outlook-column{min-width:0}.outlook-column+ .outlook-column{border-left:1px solid var(--border);padding-left:24px}.outlook-column h3{font-size:11px;color:var(--text-muted);font-weight:600;margin:0 0 7px}.outlook-column [role=rowgroup]{display:grid;gap:6px}.outlook-row{display:grid;grid-template-columns:minmax(85px,1fr) minmax(0,1.5fr);align-items:baseline;gap:12px}.outlook-row-label{font-size:12px;color:var(--text-soft);white-space:nowrap}
+.outlook-column{min-width:0}.outlook-column+ .outlook-column{border-left:1px solid var(--border);padding-left:24px}.outlook-column h3{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-main);font-weight:650;line-height:16px;margin:0 0 7px}
+.outlook-col-pill{display:inline-flex;align-items:center;padding:0 7px;line-height:15px;margin:-1px 0;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.01em;border:1px solid var(--border)}
+.outlook-col-pill.is-futures{background:color-mix(in srgb,var(--chart-primary, #5ea1d8) 14%,transparent);color:color-mix(in srgb,var(--chart-primary, #7dbbf0) 80%,var(--text-main));border-color:color-mix(in srgb,var(--chart-primary, #5ea1d8) 32%,transparent)}
+.outlook-col-pill.is-close{background:color-mix(in srgb,var(--text-main) 7%,transparent);color:var(--text-soft);border-color:color-mix(in srgb,var(--border-strong, var(--border)) 85%,transparent)}
+.outlook-column [role=rowgroup]{display:grid;gap:6px}.outlook-row{display:grid;grid-template-columns:minmax(85px,1fr) minmax(0,1.5fr);align-items:baseline;gap:12px}.outlook-row-label{font-size:12px;color:var(--text-soft);white-space:nowrap}
 .outlook-cell{display:flex;align-items:baseline;gap:7px;min-width:0;flex-wrap:nowrap;white-space:nowrap;text-decoration:none;color:inherit;border-radius:4px}
 .outlook-cell:hover strong{text-decoration:underline}.outlook-cell:focus-visible{outline:2px solid var(--chart-primary);outline-offset:2px}
 .outlook-cell.is-empty{color:var(--text-muted);font-size:12px}
@@ -468,7 +475,7 @@ button.risk-pill{cursor:pointer}
 .outlook-change{font-size:12.5px;font-weight:600;white-space:nowrap}.outlook-change>span{font-size:9px}.outlook-change.is-up{color:var(--success)}.outlook-change.is-down{color:var(--danger)}
 .outlook-cell small{font-size:11px}.outlook-cell .outlook-issue{color:var(--warning)}
 .outlook-meta{grid-area:meta;display:flex;align-items:baseline;gap:6px 16px;flex-wrap:wrap;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:7px;margin-top:2px}
-.outlook-source{margin:0 0 0 auto;font-size:11px}.outlook-note{grid-column:1/-1;margin:0}
+.outlook-source{margin:0 0 0 auto;font-size:11.5px;color:var(--text-muted)}.outlook-note{grid-column:1/-1;margin:0}
 .outlook-calendar{font-size:12px}.outlook-calendar>summary{cursor:pointer;color:var(--text-muted)}.outlook-calendar>summary:hover{color:var(--text-main)}
 .outlook-meta details[open]{flex-basis:100%;order:5}
 .outlook-calendar ul{list-style:none;margin:8px 0;padding:0}.outlook-calendar li{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:5px 0;color:var(--text-main)}.outlook-calendar small{color:var(--text-muted)}
@@ -741,6 +748,27 @@ button.risk-pill{cursor:pointer}
 @container(max-width:950px){.outlook-grid{grid-template-columns:1fr;gap:14px}.outlook-grid>.market-clock{grid-column:1;grid-row:1;border:0;padding:0;max-width:420px;justify-self:start}.outlook-grid>.outlook-column:first-child{grid-column:1;grid-row:2}.outlook-grid>.outlook-column:nth-child(2){grid-column:1;grid-row:3;border-left:0;padding-left:0;border-top:1px solid var(--border);padding-top:12px}.outlook-vix{flex-wrap:wrap;gap:8px 16px}.outlook-vix>p{flex-basis:100%}.outlook-heading h2{font-size:16px}}
 
 @container(max-width:500px){.outlook-vix{display:grid;grid-template-columns:minmax(0,1fr) 100px;gap:6px 12px}.outlook-vix-trend,.outlook-vix-trend svg{width:100px}.outlook-vix>p{grid-column:1/-1}}
+
+
+/* VIX gauge: where today's reading sits versus calm / normal / elevated / high ranges. */
+.outlook-vix-gauge{flex:1 1 200px;min-width:180px;max-width:280px;display:flex;flex-direction:column;gap:5px}
+.vix-gauge-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:10px;color:var(--text-muted)}
+.vix-zone-pill{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;line-height:1.5;border:1px solid transparent}
+.vix-zone-pill.is-low{color:var(--secondary);background:color-mix(in srgb,var(--secondary) 14%,transparent);border-color:color-mix(in srgb,var(--secondary) 30%,transparent)}
+.vix-zone-pill.is-normal{color:var(--success);background:color-mix(in srgb,var(--success) 14%,transparent);border-color:color-mix(in srgb,var(--success) 30%,transparent)}
+.vix-zone-pill.is-elevated{color:var(--text-warning);background:color-mix(in srgb,var(--text-warning) 14%,transparent);border-color:color-mix(in srgb,var(--text-warning) 30%,transparent)}
+.vix-zone-pill.is-high{color:var(--danger,#e5484d);background:color-mix(in srgb,var(--danger,#e5484d) 14%,transparent);border-color:color-mix(in srgb,var(--danger,#e5484d) 32%,transparent)}
+.vix-gauge-track{position:relative;display:flex;height:6px;border-radius:999px;overflow:visible;background:var(--surface-muted)}
+.vix-seg{display:block;height:100%;opacity:.38}
+.vix-seg:first-child{border-radius:999px 0 0 999px}.vix-seg:last-of-type{border-radius:0 999px 999px 0}
+.vix-seg.is-low{background:var(--secondary)}.vix-seg.is-normal{background:var(--success)}.vix-seg.is-elevated{background:var(--text-warning)}.vix-seg.is-high{background:var(--danger,#e5484d)}
+.vix-seg.is-active{opacity:.85}
+.vix-gauge-marker{position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:var(--text-main);border:2px solid var(--surface);box-shadow:0 0 0 1px var(--border-strong);transform:translate(-50%,-50%);transition:left .6s ease}
+.vix-gauge-scale{position:relative;height:12px;font-size:9px;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.vix-gauge-scale span{position:absolute;top:0;transform:translateX(-50%)}
+.vix-gauge-scale span:first-child{left:0;transform:none}.vix-gauge-scale span:last-child{right:0;transform:none}
+@media (prefers-reduced-motion:reduce){.vix-gauge-marker{transition:none}}
+@container(max-width:500px){.outlook-vix-gauge{grid-column:1/-1;max-width:none}}
 .price-expectations{padding:16px 0 4px;border-top:1px solid var(--border)}
 .price-expectations h3{margin:0 0 6px;font-size:15px}
 .price-expectations>p{margin:0 0 10px;line-height:1.5;max-width:90ch}

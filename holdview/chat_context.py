@@ -25,6 +25,8 @@ def record_turn(store, job, data, prompt, role, agent, model, effort, instructio
     store.write(path, json.dumps({'created': now(), 'agent': agent, 'model': model,
         'effort': effort, 'web': bool(data.get('web')), 'question': data.get('question', ''),
         'prompt_card': data.get('prompt_card', ''), 'origin': origin,
+        'skills': data.get('skills', []),
+        'images': data.get('_image_context', []),
         'evidence': job['provenance']['evidence'], 'instructions': instructions,
         'prompt': prompt}, ensure_ascii=False), immutable=True)
     return path

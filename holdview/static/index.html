@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/static/app.css" />
     <link rel="stylesheet" href="/static/review-visuals.css" />
     <link rel="stylesheet" href="/static/proseview-agents.css" />
+    <link rel="stylesheet" href="/static/chat-skills.css" />
     <link rel="stylesheet" href="/static/agents.css" />
     <link rel="stylesheet" href="/static/workspace.css" />
     <link rel="stylesheet" href="/static/signals.css" />
@@ -59,6 +60,15 @@
             </button>
           </div>
         </div>
+        <nav class="tab-nav sidebar-main-nav" aria-label="Main views">
+          <button class="tab-btn active" data-view="home">
+            <span>Home</span><span id="queueCount" class="tab-count">0</span>
+          </button>
+          <button class="tab-btn" data-view="portfolio">Portfolio</button>
+          <button class="tab-btn" data-view="news">News</button>
+          <button class="tab-btn" data-view="research">Research</button>
+          <button class="tab-btn" data-view="journal">Journal</button>
+        </nav>
         <div class="sidebar-tree" id="fileTree"></div>
         <footer class="sidebar-footer">
           <div id="workspaceLabel"></div><button class="text-button" data-action="organize-files">Organize files…</button>
@@ -72,20 +82,13 @@
                 class="icon-btn"
                 data-action="sidebar"
                 aria-label="Toggle files"
+                title="Toggle files sidebar"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="3" y="4" width="18" height="16" rx="3" />
                   <path d="M9 4v16" />
-                </svg></button>
-              <div class="app-history-controls" role="group" aria-label="Page navigation">
-                <button type="button" class="icon-btn" data-action="app-back" aria-label="Back" title="Back">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
-                </button>
-                <button type="button" class="icon-btn" data-action="app-reload" aria-label="Reload Holdview" title="Reload Holdview">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M20 10a8 8 0 1 0-1.6 7.2" /></svg>
-                </button>
-              </div>
-              <button
+                </svg></button
+              ><button
                 class="brand-title"
                 data-view="home"
                 aria-label="Holdview Home"
@@ -98,7 +101,15 @@
                     <rect class="bm-soft" x="21" y="12" width="5" height="13.5" rx="1.3" />
                     <path class="bm-line" d="M6.5 12.4 11.5 9.2 15.5 11 24.8 6.1" /></svg></span
                 ><span class="brand-name">Holdview</span></button
-              ><span class="badge badge-warn" id="demoBadge" hidden
+              ><span class="brand-divider" aria-hidden="true"></span
+              ><div class="app-history-controls" role="group" aria-label="Page navigation">
+                <button type="button" class="icon-btn" data-action="app-back" aria-label="Back" title="Back">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7-7-7 7 7 7" /></svg>
+                </button>
+                <button type="button" class="icon-btn" data-action="app-reload" aria-label="Reload Holdview" title="Reload Holdview">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6M20 10a8 8 0 1 0-1.6 7.2" /></svg>
+                </button>
+              </div><span class="badge badge-warn" id="demoBadge" hidden
                 >DEMO<span class="demo-detail"> · synthetic data</span></span
               ><span class="remote-badge-wrap" id="remoteBadgeWrap" hidden
                 ><button
@@ -148,14 +159,6 @@
                 </div></span
               >
             </div>
-            <nav class="tab-nav" aria-label="Main views">
-              <button class="tab-btn active" data-view="home">
-                Home <span id="queueCount" class="tab-count">0</span></button
-              ><button class="tab-btn" data-view="portfolio">Portfolio</button
-              ><button class="tab-btn" data-view="news">News</button
-              ><button class="tab-btn" data-view="research">Research</button
-              ><button class="tab-btn" data-view="journal">Journal</button>
-            </nav>
             <div class="toolbar-actions">
               <button
                 class="pill-btn search-launcher"
@@ -316,17 +319,28 @@
                     />
                   </svg>
                 </button>
-                <button
-                  type="button"
-                  class="discuss-icon-button"
-                  data-agent-action="history"
-                  aria-label="Conversation history"
-                  title="Conversation history"
-                >
-                  <svg viewBox="0 0 24 24">
-                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2" />
-                  </svg>
-                </button>
+                <span class="discuss-history-wrap">
+                  <button
+                    type="button"
+                    class="discuss-icon-button"
+                    data-agent-action="history"
+                    aria-label="Conversation history"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    title="Conversation history"
+                  >
+                    <svg viewBox="0 0 24 24">
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2" />
+                    </svg>
+                  </button>
+                  <div
+                    id="discussHistoryMenu"
+                    class="discuss-history-menu"
+                    role="menu"
+                    aria-label="Conversation history"
+                    hidden
+                  ></div>
+                </span>
               </div>
             </div>
             <button
@@ -385,6 +399,7 @@
               </div>
               <form id="chatForm">
                 <div class="discuss-input-wrap">
+                  <div class="chat-input-resizer" id="chatInputResizer" role="separator" aria-orientation="horizontal" aria-label="Resize chat box height" title="Drag to resize · Double-click to auto-fit"></div>
                   <textarea
                     id="chatInput"
                     rows="3"
@@ -476,8 +491,16 @@
                     </button>
                   </div>
                   <div class="discuss-send-actions">
+                    <button
+                      id="discussSendNow"
+                      type="button"
+                      class="discuss-send-now"
+                      data-agent-action="send-now"
+                      title="Send now (⌘/Ctrl+Enter)"
+                      hidden
+                    >Send now</button>
                     <div class="discuss-send-split">
-                      <button type="submit" id="sendChat">Send</button
+                      <button type="submit" id="sendChat" aria-label="Send" title="Send message"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 15V5m-4 4 4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button
                       ><button
                         type="button"
                         class="discuss-send-more-btn"

@@ -95,7 +95,9 @@ def test_paste_propose_confirm_evaluate_correct_and_person_route(browser_page,ap
 
 
 def test_claim_mobile_bottom_navigation_and_ticker_strip(browser_page,app):
-    seed(app);page=browser_page;page.set_viewport_size({'width':390,'height':844});tracker(page)
+    seed(app);page=browser_page;page.set_viewport_size({'width':390,'height':844})
+    page.get_by_role('button',name='Toggle files',exact=True).click()
+    tracker(page)
     expect(page.locator('.claim-bottom-nav')).to_be_visible()
     page.locator('.claim-bottom-nav').get_by_role('button',name='People',exact=True).click()
     page.locator('.claim-person-card').click()

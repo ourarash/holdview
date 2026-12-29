@@ -1,3 +1,4 @@
+import { reviewBatchSummary } from "./weekly-ui.js";
 import { readableCoverage, reviewQueueSummary, reviewRules } from './review-explanations.js';
 import { todayCards } from './today-layout.js';
 // Home in three tabs: Today (balances, what changed, what needs you), News (filings, insider trades, macro),
@@ -70,7 +71,7 @@ export function homeDashboard({
     ` class="card-header"><div><h2>Holdings to review</h2>` +
     `${
       !state.data.setup.policy_known
-        ? `<button class="badge badge-neutral policy-unknown" data-action="setup" title="Investing` +
+        ? `<button class="badge badge-neutral policy-unknown" data-action="setup" data-settings-tab="goals" title="Investing` +
           ` preferences are optional. Set them to assess fit with your plans.">Goals unset · Set goals` +
           ` →</button>`
         : ""
@@ -82,7 +83,18 @@ export function homeDashboard({
         : reviewQueueSummary(p)
     }` +
     `</p></div><div class="button-row">` +
-    `${!hasBriefing ? button("Run briefing", "portfolio-briefing", 'title="Analyze all accounts, risks and tax sequencing"') : ""}${button("Review all", "review-all")}` +
+    `${!hasBriefing ? button("Run briefing", "portfolio-briefing", 'title="Analyze all accounts, risks and tax sequencing"') : ""}${
+      (() => {
+        const batch = reviewBatchSummary(state.data);
+        if (batch.running) {
+          return `<button type="button" class="pill-btn" data-action="view-running-batch" title="A weekly review batch is already running below.">Review running…</button>`;
+        }
+        const tip = batch.next.length
+          ? `Start background AI reviews for up to 5 holdings needing review: ${batch.next.map((q) => q.ticker).join(", ")}${batch.eligible.length > batch.next.length ? ` (${batch.eligible.length - batch.next.length} more queued)` : ""}`
+          : "No holdings currently need a new review.";
+        return `<button type="button" class="pill-btn" data-action="review-all" title="${esc(tip)}"${batch.next.length ? "" : " disabled"}>Review all</button>`;
+      })()
+    }` +
     `${button("Review next", "weekly", "", !caught)}` +
     `</div></div>` +
     `` +

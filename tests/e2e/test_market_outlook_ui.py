@@ -224,6 +224,11 @@ def test_vix_stays_inside_outlook_with_dated_trend_and_unavailable_state(browser
     expect(vix.get_by_role('link', name='VIX', exact=True)).to_have_attribute('href', '#view=ticker&ticker=%5EVIX&tab=chart')
     expect(vix.get_by_role('link', name='Cboe', exact=True)).to_have_attribute('href', re.compile('^https://www.cboe.com/'))
     assert vix.locator('.card').count() == 0
+    gauge = vix.locator('.outlook-vix-gauge')
+    expect(gauge).to_be_visible()
+    expect(gauge.locator('.vix-zone-pill')).to_have_text('Normal')
+    expect(gauge).to_have_attribute('data-badge-title', 'VIX 18.50 · Normal')
+    assert gauge.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
     assert page.locator('body').evaluate('el => el.scrollWidth <= innerWidth + 1')
     card.screenshot(path=str(tmp_path / f'market-outlook-vix-{width}.png'))
     data['vix'].update(error='Synthetic provider outage', stale=True)
@@ -235,6 +240,7 @@ def test_vix_stays_inside_outlook_with_dated_trend_and_unavailable_state(browser
     expect(vix).to_contain_text('Daily close unavailable')
     expect(vix.get_by_role('img')).to_have_count(0)
     expect(vix.locator('strong')).to_have_count(0)
+    expect(vix.locator('.outlook-vix-gauge')).to_have_count(0)
     # Use the standard ticker route even when the outlook's daily close is missing.
     vix.get_by_role('link', name='VIX', exact=True).press('Enter')
     expect(page).to_have_title('^VIX · Chart — Holdview')

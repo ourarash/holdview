@@ -1,3 +1,4 @@
+import { queueReason } from "./weekly-ui.js";
 import { homeOverview } from "./home-overview.js";
 import { miniSignal } from "./signal-ui.js";
 import { actionPill } from "./action-ui.js";
@@ -194,7 +195,7 @@ export function balanceViews({ state, esc, money, percent, button }) {
       ` account` +
       `${s.accounts.length === 1 ? "" : "s"}` +
       `</p></div><div class="button-row">` +
-      `<button class="pill-btn" data-action="ask-portfolio">Ask about my portfolio</button>${compact ? '<button class="pill-btn" data-view="portfolio">View portfolio</button>' : ""}${button("Import", "import")}` +
+      `${compact ? '<button class="pill-btn" data-view="portfolio">View portfolio</button>' : '<button class="pill-btn" data-action="ask-portfolio">Review my portfolio</button>'}${button("Import", "import")}` +
       `</div></div><div class="hero-line"><div class="hero-value">` +
       `${s.holdings.length ? money(s.total, 2) : "No holdings imported"}</div>` +
       `${s.holdings.length ? `<span data-hero-day="${esc(s.key)}">${scopeDayChange(state, s, esc)}</span>` : ""}</div>${compact ? staleHoldings(s) : ""}${riskBar}${compact ? "" : `<p class="muted">${s.values_complete ? "Value of imported positions" : "Total unavailable — some prices are missing"} · Broker close-of-business values; newer cached quotes used when available</p>`}` +
@@ -276,9 +277,14 @@ export function balanceViews({ state, esc, money, percent, button }) {
             const shares = Number(h.shares);
             const gp = gainPct(h);
             const d = dayOf(h);
+            const flagItem = state.portfolioFilter === "flagged"
+              ? (p.queue || []).find((q) => q.ticker === h.ticker && q.needs_attention && q.status !== "decided")
+              : null;
+            const flagStatus = flagItem?.status === "awaiting_decision" ? "Awaiting decision" : flagItem?.status === "review_ready" ? "Review ready" : "Needs review";
             return (
               `<tr><td class="h-ticker"><button class="ticker-link ticker-pill" data-ticker="${esc(h.ticker)}">${esc(h.ticker)}</button>` +
-              `<small class="asset-label h-name" title="${esc(companyName(h))}">${esc(companyName(h))}</small></td>` +
+              `<small class="asset-label h-name" title="${esc(companyName(h))}">${esc(companyName(h))}</small>` +
+              `${flagItem ? `<small class="holding-flag-reason" title="${esc(queueReason(flagItem))}">${esc(flagStatus)} · ${esc(queueReason(flagItem))}</small>` : ""}</td>` +
               `<td class="h-placement" data-label="Account"><div class="placement-pills">` +
               [...new Set(h.accounts.map((a) => a.account_type))]
                 .map((type) => `<span class="placement-pill ${type === "IRA" ? "is-ira" : ""}">${type === "IRA" ? "IRA" : "Taxable"}</span>`)

@@ -1,13 +1,19 @@
-const labels={'Fact':'From a source','Inference':'Reviewer’s interpretation','Analyst opinion':'Analyst’s view'};
+const LABEL_RE=/\[(Fact|Inference|Analyst opinion)\]/;
 export function readableMessage(html) {
   const root=document.createElement('div');root.innerHTML=html;
   const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[];
   while(walker.nextNode())if(!walker.currentNode.parentElement.closest('a,code,pre,button'))nodes.push(walker.currentNode);
   for(const node of nodes){
-    const matches=[...node.textContent.matchAll(/\[(Fact|Inference|Analyst opinion)\]/g)];if(!matches.length)continue;
-    const fragment=document.createDocumentFragment();let start=0;
-    for(const m of matches){fragment.append(node.textContent.slice(start,m.index));const label=document.createElement('span');label.className='message-evidence-label';label.textContent=labels[m[1]];fragment.append(label);start=m.index+m[0].length;}
-    fragment.append(node.textContent.slice(start));node.replaceWith(fragment);
+    if(!LABEL_RE.test(node.textContent))continue;
+    node.textContent=node.textContent.replace(/[ \t]*\[(Fact|Inference|Analyst opinion)\][ \t]*/g,(match,_,offset,str)=>{
+      const before=str.slice(0,offset),after=str.slice(offset+match.length);
+      const hasLeft=before.trim().length>0||!!node.previousSibling;
+      const hasRight=(after.trim().length>0||!!node.nextSibling)&&!/^[.,;:!?)\]]/.test(after);
+      return hasLeft&&hasRight?' ':'';
+    });
+  }
+  for(const p of root.querySelectorAll('p')){
+    if(!p.textContent.trim()&&!p.querySelector('img,br'))p.remove();
   }
   return root.innerHTML;
 }

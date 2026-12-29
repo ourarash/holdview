@@ -327,7 +327,7 @@ def test_reviewer_follow_up_keeps_context_draft_and_saved_history(browser_page,a
     page.get_by_role('tab',name='Group',exact=True).click()
     expect(pane.locator('.chat-message-card.user')).to_have_count(0)
     page.get_by_role('tab',name='Codex',exact=True).click()
-    expect(box).to_have_value('My next unsent question')
+    expect(box).to_have_text('My next unsent question')
     page.reload()
     expect(pane.locator('.chat-message-card.user')).to_contain_text('Explain the financing risk')
     assert app['store'].path('briefs/NVDA.md').read_bytes()==before
@@ -351,7 +351,7 @@ def test_research_group_tags_summary_one_agent_and_everyone_in_one_saved_room(br
     expect(page.locator('#appShell')).not_to_have_class(re.compile('dock-closed'))
     box.fill('@Su')
     pane.locator('[data-research-mention="Summary"]').click()
-    box.fill(box.input_value()+'Explain your conclusion')
+    box.fill(pane.locator('#researchReplyInput').input_value()+'Explain your conclusion')
     with page.expect_request(lambda r:r.method=='POST' and r.url.endswith('/api/job/thread/reply')) as sent:
         box.press('Enter')
     assert sent.value.post_data_json['targets']==['answer']

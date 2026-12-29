@@ -969,21 +969,24 @@ class ClaudeAgentClient:
             options["resume"] = (session.session_id or session.thread_id) if session.forked else session.thread_id
         else:
             options["session_id"] = session.thread_id
-        # Ephemeral requests (/btw side questions and highlight suggestions):
-        # keep session transcripts ephemeral (`no-session-persistence`) and only
-        # strip write tools when allowWrite is not set.
-        if session.thread_params.get("ephemeral"):
+        # Honor explicit tool allowlists and MCP/setting-source overrides on both
+        # persistent and ephemeral sessions; only suppress disk persistence when ephemeral.
+        is_ephemeral = bool(session.thread_params.get("ephemeral"))
+        if is_ephemeral or "tools" in session.thread_params:
             raw_tools = [str(t) for t in session.thread_params.get("tools") or []]
             allow_write = bool(session.thread_params.get("allowWrite"))
             tools = raw_tools if allow_write else [t for t in raw_tools if t not in WRITE_TOOLS]
             options["tools"] = tools
             options["allowed_tools"] = list(tools)
-            options["max_turns"] = 12 if tools else 3
+            options["max_turns"] = 24 if (tools and not is_ephemeral) else (12 if tools else 3)
             sources = session.thread_params.get("settingSources")
             if isinstance(sources, list):
                 options["setting_sources"] = [str(x) for x in sources]
-            extra_args: dict[str, Any] = {"no-session-persistence": None, "strict-mcp-config": None}
-            options["mcp_servers"] = dict(session.thread_params.get("mcpServers") or {})
+            if "mcpServers" in session.thread_params:
+                options["mcp_servers"] = dict(session.thread_params.get("mcpServers") or {})
+            extra_args: dict[str, Any] = {"strict-mcp-config": None}
+            if is_ephemeral:
+                extra_args["no-session-persistence"] = None
             options["extra_args"] = extra_args
         if self._options_factory is not None:
             return self._options_factory(hooks={"PreToolUse": [pre_tool_use]}, **options)

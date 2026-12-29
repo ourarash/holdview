@@ -1,3 +1,4 @@
+import { reviewBatchControl } from "./weekly-ui.js";
 import { reviewReasons } from './review-explanations.js';
 import { holdingViewsLine, latestCaptureFigures } from "./brief-stances.js";
 import { whoElseSlot } from "./who-else.js";
@@ -164,7 +165,7 @@ export function workspaceViews({
       `<div class="card"><div class="card-header"><div><h2>Portfolio</h2><p class="card-subtitle">` +
       `${esc(balances.scope().label)}` +
       ` · weights use the whole portfolio · latest cached quotes</p></div><div class="button-row">` +
-      `${button("Review all flagged", "review-all")}` +
+      `${reviewBatchControl({ data: state.data, esc, scope: balances.scope() })}` +
       `${button("Import", "import")}` +
       `</div></div><div class="portfolio-grouping filter-pills" aria-label="Portfolio` +
       ` grouping"><button class="filter-pill ` +
@@ -212,7 +213,7 @@ export function workspaceViews({
         ]
           .map(
             ([v, l]) =>
-              `<button class="filter-pill ${filter === v ? "active" : ""}" data-holding-filter="${v}" aria-pressed="${filter === v}">${l}</button>`,
+              `<button class="filter-pill ${filter === v ? "active" : ""}" data-holding-filter="${v}" aria-pressed="${filter === v}"${v === "flagged" ? ' title="Holdings needing review or awaiting your decision (triggers, overdue re-check, changed position/policy, or session backlog)"' : ""}>${l}</button>`,
           )
           .join(""),
       ) +

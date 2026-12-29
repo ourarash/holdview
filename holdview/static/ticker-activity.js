@@ -2,6 +2,7 @@
 // Congress (House reports already read). Used on each stock's Market tab and by the ticker filters in
 // Insiders, funds & Congress. Data comes from /api/following/ticker.
 import { money, fullDate } from "./house-profile-view.js";
+import { listCardSkeleton } from "./skeletons.js";
 import { personName } from "./following-view.js";
 
 export const ACTIVITY_TABS = [
@@ -147,7 +148,7 @@ export function tickerActivityCard(ticker, state, esc) {
   const count = (id) =>
     !a || a.error ? "" : id === "insiders" ? a.insiders.count : id === "funds" ? a.funds.filter((r) => r.change !== "sold").length : a.congress.count;
   const body = !a
-    ? `<p class="help">Loading who else trades ${esc(ticker)}…</p>`
+    ? listCardSkeleton({ statusText: `Loading who else trades ${esc(ticker)}…`, rows: 3 })
     : a.error
       ? `<p class="help">Couldn’t load this: ${esc(a.error)}</p>`
       : tab === "funds"

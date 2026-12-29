@@ -77,7 +77,8 @@ export function fileTree({ files, state, esc }) {
         : "")
     );
   };
-  const controls = `<div class="sidebar-view-switch" role="group" aria-label="File explorer view">${[
+  const homeNav = "";
+  const controls = `<div class="tree-files-head"><span class="tree-files-label">Documents</span><div class="sidebar-view-switch" role="group" aria-label="File explorer view">${[
     ["role", "By role"],
     ["folders", "Folders"],
   ]
@@ -85,7 +86,8 @@ export function fileTree({ files, state, esc }) {
       ([key, label]) =>
         `<button type="button" data-sidebar-mode="${key}" aria-pressed="${(state.sidebarMode || "role") === key}">${label}</button>`,
     )
-    .join("")}</div>`;
+    .join("")}</div></div>`;
+  const topNav = homeNav + findingsTree(state, esc) + controls;
   if (state.sidebarMode === "folders") {
     const root = {};
     for (const file of files) {
@@ -103,7 +105,7 @@ export function fileTree({ files, state, esc }) {
           .join("") + (node.$files || []).map((f) => row(f, true)).join("")
       );
     }
-    return controls + folders(root);
+    return topNav + folders(root);
   }
   const session = new Set(state.data.portfolio.session.selected),
     companies = new Map();
@@ -124,7 +126,7 @@ export function fileTree({ files, state, esc }) {
             (a, b) => (order[a.role] ?? 8) - (order[b.role] ?? 8) || b.sort_date.localeCompare(a.sort_date) || Number(b.role === "capture_archive") - Number(a.role === "capture_archive"),
           ),
         ),
-        session.has(symbol),
+        false,
         "Files for " + symbol,
       ) + `<button class="tree-company-link" data-ticker="${esc(symbol)}" aria-label="Open ${esc(symbol)} workspace"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3h8v8M13 3 4 12"/></svg></button></div>`,
     )
@@ -178,14 +180,28 @@ export function fileTree({ files, state, esc }) {
     const rows = imports.filter((f) => f.broker === broker).sort((a, b) => b.sort_date.localeCompare(a.sort_date));
     return group("imports:" + broker, `${esc(broker)} <span class="tree-folder-count">${rows.length}</span>`, list(rows), true);
   }).join("");
+  const section = (key, title, count, bodyHtml) =>
+    `<details class="tree-section-group" data-tree-key="${esc(key)}" ${expanded(key, true) ? "open" : ""}>` +
+    `<summary class="tree-section-summary">${title}${count == null ? "" : ` <span class="tree-folder-count">${count}</span>`}</summary>` +
+    `${bodyHtml}</details>`;
   return (
-    controls + findingsTree(state, esc) +
-    (`<section class="tree-role-section" aria-label="Companies"><h3>Companies</h3>` +
-      `${companyRows || '<p class="tree-empty">No company documents yet.</p>'}` +
-      `</section><section class="tree-role-section" aria-label="Research & Notes"><h3>Research &` +
-      ` Notes</h3>` +
-      `${researchRows || '<p class="tree-empty">Create a note or add research.</p>'}` +
-      `</section>${imports.length ? `<section class="tree-role-section" aria-label="Imported originals"><div class="hv-imports-tree-heading"><h3>Imported originals</h3><button type="button" class="text-button" data-action="import-history">History</button></div>${importRows}</section>` : ""}<section class="tree-role-section" aria-label="Policy & Setup"><h3>Policy &` +
+    topNav +
+    (`<section class="tree-role-section" aria-label="Holdings">${section(
+      "section:holdings",
+      "Holdings",
+      companies.size || null,
+      companyRows || '<p class="tree-empty">No holding documents yet.</p>',
+    )}</section><section class="tree-role-section" aria-label="Research & Notes">${section(
+      "section:research",
+      "Research &amp; Notes",
+      research.length || null,
+      researchRows || '<p class="tree-empty">Create a note or add research.</p>',
+    )}</section>${imports.length ? `<section class="tree-role-section" aria-label="Imported originals"><div class="hv-imports-tree-wrap">${section(
+      "section:imports",
+      "Imported originals",
+      null,
+      importRows,
+    )}<button type="button" class="text-button tree-section-action" data-action="import-history">History</button></div></section>` : ""}<section class="tree-role-section" aria-label="Policy & Setup"><h3>Policy &` +
       ` Setup</h3>` +
       `${policy.map((f) => row(f)).join("")}` +
       `</section>`) +

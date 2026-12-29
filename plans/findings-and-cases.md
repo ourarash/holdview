@@ -55,6 +55,7 @@ Rule-based findings are computed by code automatically; the user never runs a wo
 - **After data changes:** the next view uses the latest imports, prices, filings, news, policy, goals and case notes, including manual workspace edits.
 - **On the date:** snoozed findings and waiting cases come back when their date arrives, checked on view.
 - **"Check now":** a button on the queue refreshes findings and the facts sheet immediately.
+- **Dates:** each finding shows **Last checked** and the dates of the holdings, prices, tax lots or filing used. Mixed source dates appear as a range; missing dates show Unknown. Rechecking does not change source dates or create review-history entries.
 - **Findings kept from chat (Phase 1.1)** appear when the user keeps a suggestion or opens a case for it. Adding findings from brief sections follows in Phase 3.
 Cases arrive in Phase 1 as blank cases; workflows arrive in Phase 2 and only run when the user clicks **Convert to case** on a finding or group.
 

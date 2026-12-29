@@ -285,6 +285,33 @@ export function accountScopeBar(state, esc) {
     <div class="hv-selected-section"><input type="checkbox" data-hv-select-all aria-label="Include all accounts"${included.length === scopes.length ? " checked" : ""}><details class="hv-selected-bar"${state.accountListOpen === false ? "" : " open"}><summary class="hv-showing-label"><h3>Included accounts</h3>${icon()}</summary><div class="hv-selected-chips" role="group" aria-label="Account toggles">${chips}</div></details></div>
   </section>`;
 }
+export function formatAccountsSummary(state, accounts) {
+  if (!accounts?.length) return "";
+  const byBroker = new Map();
+  const known = state.data?.portfolio?.snapshot?.accounts || [];
+  for (const a of accounts) {
+    const info = known.find((x) => x.broker === a.broker && x.account === a.account);
+    const name = info?.nickname || info?.registration || a.account;
+    const list = byBroker.get(a.broker) || [];
+    if (!list.includes(name)) list.push(name);
+    byBroker.set(a.broker, list);
+  }
+  return [...byBroker.entries()].map(([broker, names]) => `${broker} (${names.join(", ")})`).join(", ");
+}
+
+export function compactAccountScopeBar(state, esc) {
+  const scopes = accountScopes(state), included = selected(state);
+  if (!scopes.length) return "";
+  const chips = included.map((a) =>
+    `<button type="button" class="hv-selected-chip" aria-pressed="true" aria-label="Exclude ${esc(a.broker + " " + a.name)}" data-hv-toggle-account="${esc(a.key)}" data-selected-account="${esc(a.key)}"><span class="hv-chip-name">${esc(a.broker)} · ${esc(a.name)}</span><span aria-hidden="true">×</span></button>`,
+  ).join("");
+  return `<section class="account-scope hv-account-scope" aria-label="Accounts shown">
+    <div class="account-scope-head"><h2 class="account-scope-label">Accounts</h2><div class="hv-account-actions">
+      <button type="button" class="pill-btn account-scope-toggle hv-scope-button" data-hv-menu aria-label="Include accounts" aria-controls="hvAccountsMenu" aria-expanded="${opened}"><span>Include accounts</span>${icon()}</button>
+    </div></div>
+    <div class="hv-broker-chips" role="group" aria-label="Included accounts">${chips || '<span class="help">No accounts included. Choose accounts above.</span>'}</div>
+  </section>`;
+}
 function panel() {
   return document.getElementById("hvAccountsMenu");
 }
@@ -385,6 +412,7 @@ function update(keys) {
     );
   } catch {}
   config.render();
+  config.onChange?.();
   sync();
 }
 function list(query = "") {

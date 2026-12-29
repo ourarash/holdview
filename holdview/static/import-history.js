@@ -1,4 +1,5 @@
 import { readableChanges } from "./import-changes.js";
+import { listCardSkeleton } from "./skeletons.js";
 let config,
   pending = [],
   timer = 0,
@@ -38,7 +39,7 @@ export async function mountImportHistory({ state, api, esc, navigate, root }) {
     historyHeader(
       "Import history",
       "Saved broker files and the changes recorded with each import.",
-    ) + '<section class="card"><p class="help">Loading imports…</p></section>';
+    ) + listCardSkeleton({ statusText: "Loading imports…", rows: 4 });
   const detail = tab !== "all" && tab !== "prices",
     payload = await api(
       "/api/import-history" + (detail ? "?id=" + encodeURIComponent(tab) : ""),

@@ -14,6 +14,7 @@ from .workspace import SOURCE_ROOT, state_file
 class StartupCache:
     VERSION = 1
     SECTIONS = ('signals', 'following', 'filings', 'home_radar', 'files', 'inbox')
+    LAZY_HEAVY = ('following', 'filings')
     VOLATILE = ('remote', 'jobs', 'market_refresh', 'merrill_batch', 'startup_cache')
 
     def __init__(self, workspace):
@@ -46,6 +47,15 @@ class StartupCache:
                             and isinstance(data.get('setup'), dict) and isinstance(data.get('research'), list)
                             and isinstance(data.get('files'), list)
                             and isinstance(value.get('saved_at'), str)):
+                        for key in self.LAZY_HEAVY:
+                            data.pop(key, None)
+                        data['following'] = None
+                        data['filings'] = []
+                        deferred = list(data.get('deferred') or [])
+                        for key in self.LAZY_HEAVY:
+                            if key not in deferred:
+                                deferred.append(key)
+                        data['deferred'] = deferred
                         self.data, self.saved_at = data, value['saved_at']
                 except (OSError, ValueError, TypeError, AttributeError):
                     pass  # A deleted, incompatible or damaged cache is just a cold start.
@@ -69,9 +79,16 @@ class StartupCache:
             snapshot['reviews_bodies_deferred'] = True
             # Keep completed sections available if the window closes during revalidation.
             for name in data.get('deferred', []):
-                if name in previous:
+                if name in previous and name not in self.LAZY_HEAVY:
                     snapshot[name] = previous[name]
-            snapshot.update(self.sections)
+            snapshot.update({k: v for k, v in self.sections.items() if k not in self.LAZY_HEAVY})
+            for key in self.LAZY_HEAVY:
+                snapshot['following' if key == 'following' else 'filings'] = None if key == 'following' else []
+            deferred = list(snapshot.get('deferred') or [])
+            for key in self.LAZY_HEAVY:
+                if key not in deferred:
+                    deferred.append(key)
+            snapshot['deferred'] = deferred
             self.data = deepcopy(snapshot)
             self.saved_at = now()
             self._write()
@@ -80,9 +97,12 @@ class StartupCache:
         with self.lock:
             if generation != self.generation:
                 return
-            self.sections.update(result)
+            light = {k: v for k, v in result.items() if k not in self.LAZY_HEAVY}
+            if not light:
+                return
+            self.sections.update(light)
             if self.data is not None:
-                self.data.update(deepcopy(result))
+                self.data.update(deepcopy(light))
                 self._write()
 
     def _write(self):
