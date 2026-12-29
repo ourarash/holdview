@@ -85,6 +85,17 @@ def test_stop_uses_the_same_remembered_workspace_when_not_explicit(tmp_path, mon
     assert calls == [(8792, {'expected_pid': record['pid'], 'expected_started': record['started']})]
 
 
+def test_stop_still_uses_the_port_when_the_last_workspace_is_missing(tmp_path, monkeypatch):
+    from holdview.workspace import remember_workspace
+    monkeypatch.chdir(tmp_path)
+    remember_workspace(tmp_path / 'moved')
+    calls = []
+    monkeypatch.setattr(commands, 'stop_server', lambda port, **kw: calls.append((port, kw)) or 'Stopped')
+    assert commands.main([]) == 0
+    assert calls == [(8788, {})]
+    assert not (tmp_path / 'moved').exists()
+
+
 def test_signals_only_a_verified_listener_and_waits_for_its_port_to_close(monkeypatch):
     snapshots = iter([{100}, {100}, {100}, set()])
     monkeypatch.setattr(commands, 'listening_pids', lambda port: next(snapshots))

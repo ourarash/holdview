@@ -22,12 +22,22 @@ def looks_like_workspace(path):
     return any((Path(path) / name).is_file() for name in ('accounts.csv', 'setup.md'))
 
 
+class MissingWorkspaceError(ValueError):
+    """The last opened workspace was moved, deleted, or is on an unmounted drive."""
+
+
 def last_workspace():
+    """Return the remembered folder, or None if nothing valid was remembered."""
     try:
         path = Path(json.loads(state_file().read_text(encoding='utf-8'))['last']).expanduser()
-        return path if path.is_dir() else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+    if not path.is_dir():
+        raise MissingWorkspaceError(
+            f'The last opened workspace folder is missing: {path}. Nothing was created. '
+            'If you moved it, use --data with its new path (or make run WORKSPACE=/new/path). '
+            'To start over with an empty workspace, use holdview new with a folder path.')
+    return path
 
 
 def remember_workspace(path):

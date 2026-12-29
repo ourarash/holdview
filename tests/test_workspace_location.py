@@ -110,12 +110,31 @@ def test_open_and_new_remember_only_the_selected_workspace(tmp_path, monkeypatch
     assert workspace.last_workspace() == selected
 
 
-def test_missing_and_invalid_remembered_state_fall_back(tmp_path, monkeypatch):
+def test_invalid_remembered_state_falls_back(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     target = workspace.state_file(); target.parent.mkdir(parents=True)
-    for content in ('{', '[]', '{"last": null}', '{"last": "/missing-synthetic-workspace"}'):
+    for content in ('{', '[]', '{"last": null}'):
         target.write_text(content)
         assert workspace.resolve_workspace() == workspace.default_workspace()
+
+
+@pytest.mark.parametrize('name', ['moved', 'home/holdview-workspace'])
+@pytest.mark.parametrize('command', [['serve', '--no-browser'], [], ['status']])
+def test_missing_last_workspace_is_refused_without_creating_anything(tmp_path, monkeypatch, capsys, name, command):
+    monkeypatch.setattr(Path, 'home', classmethod(lambda cls: tmp_path / 'home'))
+    monkeypatch.chdir(tmp_path)
+    missing = tmp_path / name
+    workspace.remember_workspace(missing)
+    saved = workspace.state_file().read_text()
+    with pytest.raises(SystemExit) as error:
+        main(command)
+    assert error.value.code == 1
+    assert f'workspace folder is missing: {missing}' in capsys.readouterr().err
+    assert not missing.exists() and not workspace.default_workspace().exists()
+    assert workspace.state_file().read_text() == saved
+    # Naming the new location still works.
+    moved = tmp_path / 'new-location'; moved.mkdir()
+    assert workspace.resolve_workspace(moved) == moved
 
 
 def test_state_cannot_be_written_inside_either_repository(tmp_path, monkeypatch):

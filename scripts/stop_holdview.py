@@ -14,7 +14,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from holdview.server_runtime import record_path, read_record, process_started, forget_server
-from holdview.workspace import resolve_workspace
+from holdview.workspace import MissingWorkspaceError, resolve_workspace
 
 
 OTHER_COMMANDS = {'init', 'demo', 'status', 'import', 'import-merrill', 'merrill-research',
@@ -129,7 +129,10 @@ def main(argv=None):
     if not 0 <= args.port <= 65535:
         parser.error('--port must be between 0 and 65535')
     try:
-        path = record_path(resolve_workspace(args.workspace), args.port)
+        try:
+            path = record_path(resolve_workspace(args.workspace), args.port)
+        except MissingWorkspaceError:
+            path = None  # Its server record is gone too; a running server can still be stopped by port.
         record = read_record(path) if path else None
         if record:
             print(stop_server(record['port'], expected_pid=record['pid'], expected_started=record['started']))

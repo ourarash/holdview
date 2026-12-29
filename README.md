@@ -74,6 +74,9 @@ Run `holdview open /path/to/workspace` once to open and remember a workspace,
 or `holdview new /path/to/empty-folder` to start one. Plain `holdview` and
 `holdview serve` prefer the current folder when it contains `accounts.csv` or
 `setup.md`, then the last workspace opened, then `~/holdview-workspace`.
+If the last workspace opened has been moved or deleted, Holdview stops with an
+error naming the missing folder instead of creating an empty one; pass its new
+path with `--data`.
 `--data PATH` always takes precedence. The last path is kept outside your code
 and workspace in `~/.local/state/holdview/workspaces.json` (under
 `$XDG_STATE_HOME/holdview` when set). `HOLDVIEW_STATE_HOME` can choose a different
